@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import {
+	ageOn,
+	categoryReviewDue,
+	daysUntilBirthday,
+	memberIssues,
+	normalizePhone,
+	type MemberDraft
+} from './members';
+
+const senior: MemberDraft = {
+	fullName: 'Asha Verma',
+	phone: '98765 43210',
+	joiningDate: '2026-04-01',
+	category: 'senior',
+	defaultBatchId: 'morning',
+	guardians: []
+};
+
+describe('memberIssues', () => {
+	it('accepts a senior with the required details', () => {
+		expect(memberIssues(senior)).toEqual([]);
+	});
+
+	it('reports each missing required detail by field', () => {
+		const issues = memberIssues({ ...senior, fullName: '  ', phone: '12', defaultBatchId: '' });
+		expect(issues.map((i) => i.field).sort()).toEqual(['defaultBatchId', 'fullName', 'phone']);
+	});
+
+	it('requires a guardian for a junior', () => {
+		const junior: MemberDraft = { ...senior, category: 'junior' };
+		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_required' }]);
+	});
+
+	it('accepts a junior whose guardian is another member or has a name and phone', () => {
+		const viaMember: MemberDraft = {
+			...senior,
+			category: 'junior',
+			guardians: [{ guardianMemberId: 'm-parent', relation: 'mother' }]
+		};
+		const viaContact: MemberDraft = {
+			...senior,
+			category: 'junior',
+			guardians: [{ name: 'Ravi Verma', phone: '+91 98765 00000', relation: 'father' }]
+		};
+		expect(memberIssues(viaMember)).toEqual([]);
+		expect(memberIssues(viaContact)).toEqual([]);
+	});
+
+	it('rejects a guardian with neither a linked member nor contact details', () => {
+		const junior: MemberDraft = { ...senior, category: 'junior', guardians: [{ name: 'Ravi' }] };
+		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_incomplete' }]);
+	});
+});
+
+describe('normalizePhone', () => {
+	it('stores Indian mobile numbers as +91 followed by ten digits', () => {
+		expect(normalizePhone('98765 43210')).toBe('+919876543210');
+		expect(normalizePhone('+91-98765-43210')).toBe('+919876543210');
+		expect(normalizePhone('09876543210')).toBe('+919876543210');
+	});
+
+	it('rejects numbers that are not ten-digit mobiles', () => {
+		expect(normalizePhone('12345')).toBeNull();
+	});
+});
+
+describe('category review', () => {
+	it('computes age on a date, before and after the birthday', () => {
+		expect(ageOn('2011-06-15', '2026-06-14')).toBe(14);
+		expect(ageOn('2011-06-15', '2026-06-15')).toBe(15);
+	});
+
+	it('suggests reviewing juniors aged 15 or 16, never changing category itself', () => {
+		expect(categoryReviewDue({ category: 'junior', dateOfBirth: '2011-06-15' }, '2026-06-15')).toBe(
+			true
+		);
+		expect(categoryReviewDue({ category: 'junior', dateOfBirth: '2011-06-15' }, '2026-06-14')).toBe(
+			false
+		);
+		expect(categoryReviewDue({ category: 'junior', dateOfBirth: '2008-01-01' }, '2026-06-15')).toBe(
+			false
+		);
+		expect(categoryReviewDue({ category: 'senior', dateOfBirth: '2011-06-15' }, '2026-06-15')).toBe(
+			false
+		);
+		expect(categoryReviewDue({ category: 'junior', dateOfBirth: null }, '2026-06-15')).toBe(false);
+	});
+});
+
+describe('daysUntilBirthday', () => {
+	it('is zero on the birthday and counts forward otherwise', () => {
+		expect(daysUntilBirthday('1990-06-15', '2026-06-15')).toBe(0);
+		expect(daysUntilBirthday('1990-06-15', '2026-06-10')).toBe(5);
+	});
+
+	it('wraps into next year once this year’s birthday has passed', () => {
+		expect(daysUntilBirthday('1990-01-02', '2026-12-30')).toBe(3);
+	});
+
+	it('celebrates 29 February birthdays on 28 February in other years', () => {
+		expect(daysUntilBirthday('2000-02-29', '2027-02-28')).toBe(0);
+		expect(daysUntilBirthday('2000-02-29', '2028-02-29')).toBe(0);
+	});
+});

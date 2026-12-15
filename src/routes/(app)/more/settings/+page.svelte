@@ -1,0 +1,30 @@
+<script lang="ts">
+	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import SaveBar from '#lib/components/app/SaveBar.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getSettings, saveSettings } from './settings.remote';
+
+	const settings = $derived(await getSettings());
+	const f = saveSettings.fields;
+</script>
+
+<PageHeader title={m.settings_title()} back="/more" />
+
+<form
+	{...saveSettings.enhance(async ({ submit }) => {
+		if (await submit()) location.reload();
+	})}
+	class="flex flex-col gap-6"
+>
+	<ChoiceCards
+		legend={m.settings_language()}
+		options={[
+			{ value: 'hi', label: 'हिंदी' },
+			{ value: 'en', label: 'English' }
+		]}
+		radio={(value: string) => f.locale.as('radio', value, settings.locale === value)}
+	/>
+
+	<SaveBar pending={saveSettings.pending > 0} />
+</form>

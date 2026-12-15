@@ -1,0 +1,45 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import * as Avatar from '#lib/components/ui/avatar/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import { initials } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
+
+	let {
+		member,
+		detail,
+		trailing
+	}: {
+		member: { id: string; fullName: string; category: 'junior' | 'senior'; status?: string };
+		detail?: string | null;
+		trailing?: Snippet;
+	} = $props();
+
+	const category = $derived(
+		member.category === 'junior' ? m.category_junior() : m.category_senior()
+	);
+	const inactive = $derived(member.status === 'inactive');
+</script>
+
+<Item.Root variant="outline" class={['flex-nowrap bg-card', inactive && 'opacity-60']}>
+	{#snippet child({ props })}
+		<a href="/members/{member.id}" {...props}>
+			<Item.Media>
+				<Avatar.Root class="size-12">
+					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
+						{initials(member.fullName)}
+					</Avatar.Fallback>
+				</Avatar.Root>
+			</Item.Media>
+			<Item.Content class="min-w-0">
+				<Item.Title class="text-base">{member.fullName}</Item.Title>
+				<Item.Description class="truncate">
+					{[category, inactive ? m.status_inactive() : null, detail].filter(Boolean).join(' · ')}
+				</Item.Description>
+			</Item.Content>
+			{@render trailing?.()}
+			<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+		</a>
+	{/snippet}
+</Item.Root>

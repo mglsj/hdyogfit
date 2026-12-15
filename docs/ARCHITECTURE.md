@@ -1,0 +1,11 @@
+# Technical architecture
+
+Single-tenant SvelteKit modular monolith on Cloudflare Workers with TypeScript, Svelte 5, stock shadcn-svelte and Bun for development. Use Better Auth with Google, Drizzle and Neon PostgreSQL, private R2 objects, Paraglide for translations and IndexedDB via Dexie for offline attendance.
+
+Keep remote functions thin. Validate input, session and access before invoking membership, attendance, finance or reporting services. Use explicit endpoints for auth, sync and downloads. Use an interactive transaction-capable connection for ledger posting. Render heavy exports in the browser from authorised datasets where practical.
+
+Target ₹0–500/month excluding domain. Benchmark cold starts, Worker CPU, database compute, storage and backup traffic before accepting the deployment. Avoid polling that keeps the database awake.
+
+## Recovery
+
+Run a scheduled job outside the request runtime. Encrypt daily PostgreSQL custom dumps and weekly independent snapshots with attachments, manifest and checksums for a dedicated studio Google Drive account. Include an owner-only backup download. Hold keys separately. Alert on failure. Proposed retention is 14 daily, 8 weekly and 12 monthly copies subject to quota. Restore into an isolated database and verify file hashes, row counts, balanced journals and member statements before cutover.

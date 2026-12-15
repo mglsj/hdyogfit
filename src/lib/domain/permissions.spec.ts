@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { can, type Actor } from './permissions';
+
+const owner: Actor = { role: 'owner', userId: 'u-owner', batchIds: [], memberIds: [] };
+const instructor: Actor = {
+	role: 'instructor',
+	userId: 'u-inst',
+	batchIds: ['morning'],
+	memberIds: []
+};
+const parent: Actor = { role: 'client', userId: 'u-parent', batchIds: [], memberIds: ['m-child'] };
+
+const child = { memberId: 'm-child', defaultBatchId: 'evening' };
+const morningAdult = { memberId: 'm-adult', defaultBatchId: 'morning' };
+
+describe('can', () => {
+	it('lets owners and instructors register members but not clients', () => {
+		expect(can(owner, 'member.register')).toBe(true);
+		expect(can(instructor, 'member.register')).toBe(true);
+		expect(can(parent, 'member.register')).toBe(false);
+	});
+
+	it('limits instructors to members of their assigned batches', () => {
+		expect(can(instructor, 'member.view', morningAdult)).toBe(true);
+		expect(can(instructor, 'member.view', child)).toBe(false);
+		expect(can(owner, 'member.view', child)).toBe(true);
+	});
+
+	it('lets a client see only members they were explicitly granted', () => {
+		expect(can(parent, 'member.view', child)).toBe(true);
+		expect(can(parent, 'member.view', morningAdult)).toBe(false);
+	});
+
+	it('keeps health notes, editing and studio settings with owners only', () => {
+		for (const action of [
+			'member.edit',
+			'member.privateNotes',
+			'access.manage',
+			'schedule.manage',
+			'packages.manage',
+			'finance.view'
+		] as const) {
+			expect(can(owner, action, morningAdult)).toBe(true);
+			expect(can(instructor, action, morningAdult)).toBe(false);
+			expect(can(parent, action, child)).toBe(false);
+		}
+	});
+
+	it('denies a member-scoped action when no member is given', () => {
+		expect(can(parent, 'member.view')).toBe(false);
+	});
+});

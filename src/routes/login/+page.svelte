@@ -1,0 +1,38 @@
+<script lang="ts">
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const errorMessage = $derived.by(() => {
+		if (!data.error) return null;
+		if (data.error.includes('revoked')) return m.login_error_revoked();
+		if (data.error.includes('not_invited') || data.error.includes('unable_to_create_user')) {
+			return m.login_error_not_invited();
+		}
+		return m.login_error_generic();
+	});
+</script>
+
+<main
+	class="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-8 p-6 text-center"
+>
+	<img src="/logo.webp" alt={m.app_name()} width="240" height="240" class="size-60" />
+	<p class="text-lg text-muted-foreground">{m.login_subtitle()}</p>
+
+	{#if errorMessage}
+		<Alert.Root variant="destructive" class="text-left">
+			<CircleAlert />
+			<Alert.Description>{errorMessage}</Alert.Description>
+		</Alert.Root>
+	{/if}
+
+	<form method="POST" class="w-full">
+		<Button type="submit" size="xl" class="w-full">
+			{data.provider === 'oidc' ? m.login_dev() : m.login_google()}
+		</Button>
+	</form>
+</main>

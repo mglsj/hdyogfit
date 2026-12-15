@@ -1,0 +1,38 @@
+# Development-only identity provider standing in for Google.
+# Every seeded user's password is: password
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: hdyogfit-dev
+    name: HD YogFit (dev)
+    secret: hdyogfit-dev-secret
+    redirectURIs:
+      - http://localhost:5173/api/auth/callback/dex
+      - http://localhost:4173/api/auth/callback/dex
+staticPasswords:
+  - email: owner@hdyogfit.test
+    hash: '$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
+    username: owner
+    userID: 'a1a1a1a1-0000-0000-0000-000000000001'
+  - email: owner2@hdyogfit.test
+    hash: '$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
+    username: owner2
+    userID: 'a1a1a1a1-0000-0000-0000-000000000002'
+  - email: instructor@hdyogfit.test
+    hash: '$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
+    username: instructor
+    userID: 'a1a1a1a1-0000-0000-0000-000000000003'
+  - email: parent@hdyogfit.test
+    hash: '$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
+    username: parent
+    userID: 'a1a1a1a1-0000-0000-0000-000000000004'
+  - email: stranger@hdyogfit.test
+    hash: '$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
+    username: stranger
+    userID: 'a1a1a1a1-0000-0000-0000-000000000005'

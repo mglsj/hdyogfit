@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test';
+import { signIn } from './fixtures';
+
+test.beforeEach(async ({ page }) => {
+	await signIn(page, 'owner');
+});
+
+test('an owner registers a senior with just the basic details', async ({ page }, testInfo) => {
+	const name = `Sunita ${testInfo.project.name}`;
+	await page.goto('/members');
+	await page.getByRole('link', { name: 'Add member' }).filter({ visible: true }).first().click();
+	await page.getByLabel('Full name').fill(name);
+	await page.getByLabel('Mobile number').fill('98765 43210');
+	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+	await expect(page.getByText('98765 43210')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+		'href',
+		'https://wa.me/919876543210'
+	);
+});
+
+test('a junior needs a guardian before they can be saved', async ({ page }, testInfo) => {
+	const name = `Kiran ${testInfo.project.name}`;
+	await page.goto('/members/new');
+	await page.getByLabel('Full name').fill(name);
+	await page.getByLabel('Mobile number').fill('9111111111');
+	await page.getByLabel('Junior', { exact: true }).check();
+	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('A junior needs a guardian')).toBeVisible();
+
+	await page.getByLabel('Choose the guardian').selectOption({ label: 'Meera Mehta' });
+	await page.getByLabel('Relation (for example: mother)').fill('mother');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Meera Mehta' })).toBeVisible();
+});
+
+test('a wrong mobile number is pointed out next to the field', async ({ page }) => {
+	await page.goto('/members/new');
+	await page.getByLabel('Full name').fill('Typo Person');
+	await page.getByLabel('Mobile number').fill('12345');
+	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Enter a 10-digit mobile number')).toBeVisible();
+	await expect(page.getByLabel('Mobile number')).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('members can be found by part of a name or a phone number', async ({ page }) => {
+	await page.goto('/members');
+	await page.getByLabel('Search by name or mobile').fill('mehta');
+	await expect(page.getByRole('link', { name: /Meera Mehta/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Neighbour Nair/ })).toHaveCount(0);
+	await page.getByLabel('Search by name or mobile').fill('2222222');
+	await expect(page.getByRole('link', { name: /Neighbour Nair/ })).toBeVisible();
+});
+
+test('an owner edits a member and keeps a private health note', async ({ page }) => {
+	await page.goto('/members');
+	await page.getByRole('link', { name: /Neighbour Nair/ }).click();
+	await page.getByRole('link', { name: 'Edit' }).click();
+	await page.getByText('More details').click();
+	await page.getByLabel('Health notes (private)').fill('Mild asthma');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Mild asthma')).toBeVisible();
+});

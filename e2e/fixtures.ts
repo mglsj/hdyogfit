@@ -1,0 +1,112 @@
+import { expect, type Page } from '@playwright/test';
+import type { Database } from '../src/lib/server/db/client';
+import {
+	batch,
+	batchSchedule,
+	family,
+	invitation,
+	invitationMember,
+	member,
+	memberGuardian
+} from '../src/lib/server/db/schema';
+import { seedPackages } from '../src/lib/server/services/packages';
+
+/** Synthetic studio: two batches, the five packages, a family and invited people (Dex users). */
+export async function seedStudio(database: Database) {
+	await seedPackages(database.db, '2026-04-01');
+	const [morning, evening] = await database.db
+		.insert(batch)
+		.values([
+			{ name: 'Morning', activeFrom: '2026-04-01', sort: 0 },
+			{ name: 'Evening', activeFrom: '2026-04-01', sort: 1 }
+		])
+		.returning({ id: batch.id });
+	await database.db.insert(batchSchedule).values([
+		{
+			batchId: morning.id,
+			effectiveFrom: '2026-04-01',
+			weekdays: [1, 2, 3, 4, 5, 6],
+			startTime: '05:45',
+			endTime: '06:45'
+		},
+		{
+			batchId: evening.id,
+			effectiveFrom: '2026-04-01',
+			weekdays: [1, 2, 3, 4, 5, 6],
+			startTime: '17:00',
+			endTime: '18:00'
+		}
+	]);
+	const [fam] = await database.db
+		.insert(family)
+		.values({ name: 'Mehta' })
+		.returning({ id: family.id });
+	const [mother, son, neighbour] = await database.db
+		.insert(member)
+		.values([
+			{
+				fullName: 'Meera Mehta',
+				phone: '+919111111111',
+				joiningDate: '2026-04-01',
+				category: 'senior',
+				defaultBatchId: morning.id,
+				familyId: fam.id
+			},
+			{
+				fullName: 'Arjun Mehta',
+				phone: '+919111111111',
+				joiningDate: '2026-04-01',
+				category: 'junior',
+				defaultBatchId: evening.id,
+				familyId: fam.id
+			},
+			{
+				fullName: 'Neighbour Nair',
+				phone: '+919222222222',
+				joiningDate: '2026-04-01',
+				category: 'senior',
+				defaultBatchId: evening.id
+			}
+		])
+		.returning({ id: member.id });
+	void neighbour;
+	await database.db
+		.insert(memberGuardian)
+		.values({ memberId: son.id, guardianMemberId: mother.id, relation: 'mother' });
+
+	await database.db.insert(invitation).values([
+		{ email: 'owner@hdyogfit.test', displayName: 'Owner One', role: 'owner' },
+		{ email: 'owner2@hdyogfit.test', displayName: 'Owner Two', role: 'owner' },
+		{ email: 'instructor@hdyogfit.test', displayName: 'Teacher Tara', role: 'instructor' }
+	]);
+	// The parent may see only their son, not the other adult in the family.
+	const [parent] = await database.db
+		.insert(invitation)
+		.values({ email: 'parent@hdyogfit.test', displayName: 'Parent Pooja', role: 'client' })
+		.returning({ id: invitation.id });
+	await database.db.insert(invitationMember).values({ invitationId: parent.id, memberId: son.id });
+}
+
+/** Signs in through the local Dex page (password "password") and picks a language on first visit. */
+export async function signIn(page: Page, user: string, language: 'English' | 'हिंदी' = 'English') {
+	await page.goto('/login');
+	await page.getByRole('button', { name: /sign in|साइन इन/i }).click();
+	await page.waitForURL(/localhost:5556/);
+	await page.locator('input[name=login]').fill(`${user}@hdyogfit.test`);
+	await page.locator('input[name=password]').fill('password');
+	await page.locator('button[type=submit]').click();
+	await page.waitForURL((url) => url.port === '4173' && !url.pathname.startsWith('/api/'));
+	if (new URL(page.url()).pathname === '/welcome') {
+		await page.getByRole('button', { name: language }).click();
+		await page.waitForURL((url) => url.pathname === '/');
+	}
+}
+
+/** The navigation that matches the viewport: bottom bar on phones, sidebar on tablets. */
+export function mainNav(page: Page) {
+	return page.getByRole('navigation').filter({ visible: true });
+}
+
+export async function expectNavItems(page: Page, labels: string[]) {
+	await expect(mainNav(page).getByRole('link')).toHaveText(labels);
+}

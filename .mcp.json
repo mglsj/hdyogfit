@@ -1,0 +1,10 @@
+{
+	"mcpServers": {
+		"svelte": {
+			"type": "stdio",
+			"command": "bun",
+			"env": {},
+			"args": ["x", "@sveltejs/mcp"]
+		}
+	}
+}

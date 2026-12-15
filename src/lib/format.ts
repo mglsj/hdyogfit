@@ -1,0 +1,64 @@
+import { getLocale } from '#lib/paraglide/runtime.js';
+import type { StudioDate } from '#lib/domain/calendar.ts';
+
+const intlLocale = () => (getLocale() === 'hi' ? 'hi-IN' : 'en-IN');
+
+function toUtcDate(date: StudioDate) {
+	const [y, m, d] = date.split('-').map(Number);
+	return new Date(Date.UTC(y, m - 1, d));
+}
+
+/** "Mon, 1 Jun 2026" in the current language. */
+export function formatDate(date: StudioDate, options: Intl.DateTimeFormatOptions = {}) {
+	return new Intl.DateTimeFormat(intlLocale(), {
+		weekday: 'short',
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		timeZone: 'UTC',
+		...options
+	}).format(toUtcDate(date));
+}
+
+/** "1 June" without the year, for birthdays. */
+export function formatDayMonth(date: StudioDate) {
+	return new Intl.DateTimeFormat(intlLocale(), {
+		day: 'numeric',
+		month: 'long',
+		timeZone: 'UTC'
+	}).format(toUtcDate(date));
+}
+
+/** "5:45 am" from "05:45". */
+export function formatTime(time: string) {
+	const [h, m] = time.split(':').map(Number);
+	return new Intl.DateTimeFormat(intlLocale(), {
+		hour: 'numeric',
+		minute: '2-digit',
+		timeZone: 'UTC'
+	}).format(new Date(Date.UTC(2000, 0, 1, h, m)));
+}
+
+export function initials(name: string) {
+	return name
+		.split(/\s+/)
+		.filter(Boolean)
+		.slice(0, 2)
+		.map((part) => part[0].toUpperCase())
+		.join('');
+}
+
+/** +919876543210 → 98765 43210 */
+export function formatPhone(phone: string) {
+	const digits = phone.replace(/^\+91/, '');
+	return digits.length === 10 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : phone;
+}
+
+export const whatsappLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`;
+
+/** Adds whole days to a studio date. */
+export function addDays(date: StudioDate, days: number): StudioDate {
+	const d = toUtcDate(date);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+}

@@ -1,0 +1,36 @@
+node_modules
+
+# Output
+.output
+.vercel
+.netlify
+.wrangler
+.cloudflare
+/.svelte-kit
+/build
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+!.env.test
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+# Playwright
+test-results
+playwright-report
+# Paraglide
+src/lib/paraglide
+project.inlang/cache/
+
+# Real studio data and credentials never go in git
+*.xlsx
+
+# Personal Claude Code settings
+.claude/settings.local.json

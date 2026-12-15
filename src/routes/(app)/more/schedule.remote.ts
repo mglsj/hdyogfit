@@ -1,0 +1,169 @@
+import * as v from 'valibot';
+import { error, redirect } from '@sveltejs/kit';
+import { command, form, query } from '$app/server';
+import { database, db } from '#lib/server/db/index.ts';
+import { guard, requireActor } from '#lib/server/guard.ts';
+import { listAccess } from '#lib/server/services/access.ts';
+import { authorize } from '#lib/server/services/errors.ts';
+import {
+	addCalendarException,
+	classesOnDates,
+	createBatch,
+	getBatch,
+	listBatches,
+	listCalendarExceptions,
+	removeCalendarException,
+	setBatchSchedule,
+	updateBatch
+} from '#lib/server/services/schedule.ts';
+import { studioToday } from '#lib/domain/calendar.ts';
+import { addDays } from '#lib/format.ts';
+
+const uuid = v.pipe(v.string(), v.uuid());
+const time = v.pipe(v.string(), v.regex(/^\d\d:\d\d$/));
+const date = v.pipe(v.string(), v.isoDate());
+const weekdays = v.optional(
+	v.array(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(1), v.maxValue(7))),
+	[]
+);
+const capacity = v.pipe(
+	v.optional(v.string(), ''),
+	v.transform((s) => (s.trim() ? Number(s) : null)),
+	v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))
+);
+const eligibility = v.picklist(['all', 'junior', 'senior']);
+
+function ownerOnly() {
+	const actor = requireActor();
+	return guard(() => {
+		authorize(actor, 'schedule.manage');
+		return actor;
+	});
+}
+
+/** People who can be assigned to teach a batch. */
+async function teachers() {
+	const actor = await ownerOnly();
+	const { people } = await listAccess(db, actor);
+	return people
+		.filter((p) => p.active && (p.role === 'instructor' || p.role === 'owner'))
+		.map((p) => ({ userId: p.userId, displayName: p.displayName }));
+}
+
+export const getBatches = query(async () => {
+	await ownerOnly();
+	return { today: studioToday(), batches: await listBatches(db), teachers: await teachers() };
+});
+
+export const getBatchDetail = query(uuid, async (id) => {
+	await ownerOnly();
+	const found = await getBatch(db, id);
+	if (!found) error(404);
+	return { today: studioToday(), batch: found, teachers: await teachers() };
+});
+
+export const addBatch = form(
+	v.object({
+		name: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+		capacity,
+		eligibility,
+		activeFrom: date,
+		weekdays,
+		startTime: time,
+		endTime: time,
+		instructorUserId: v.optional(v.string(), '')
+	}),
+	async (data, issue) => {
+		const actor = await ownerOnly();
+		await guard(
+			() =>
+				createBatch(database, actor, { ...data, instructorUserId: data.instructorUserId || null }),
+			issue
+		);
+		redirect(303, '/more/batches');
+	}
+);
+
+export const editBatch = form(
+	v.object({
+		id: uuid,
+		name: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+		capacity,
+		eligibility,
+		instructorUserId: v.optional(v.string(), ''),
+		activeUntil: v.optional(v.string(), '')
+	}),
+	async ({ id, ...data }, issue) => {
+		const actor = await ownerOnly();
+		await guard(
+			() =>
+				updateBatch(database, actor, id, {
+					...data,
+					instructorUserId: data.instructorUserId || null,
+					activeUntil: data.activeUntil || null
+				}),
+			issue
+		);
+		redirect(303, '/more/batches');
+	}
+);
+
+export const changeTiming = form(
+	v.object({ batchId: uuid, effectiveFrom: date, weekdays, startTime: time, endTime: time }),
+	async (data, issue) => {
+		const actor = await ownerOnly();
+		await guard(() => setBatchSchedule(database, actor, data), issue);
+		redirect(303, '/more/batches');
+	}
+);
+
+export const getCalendar = query(async () => {
+	const actor = await ownerOnly();
+	void actor;
+	const today = studioToday();
+	const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+	const [exceptions, classes, batches] = await Promise.all([
+		listCalendarExceptions(db, today, addDays(today, 365)),
+		classesOnDates(db, week),
+		listBatches(db)
+	]);
+	return {
+		today,
+		exceptions,
+		week: week.map((d) => ({ date: d, classes: classes.get(d) ?? [] })),
+		batches: batches.map((b) => ({ id: b.id, name: b.name }))
+	};
+});
+
+export const addException = form(
+	v.object({
+		kind: v.picklist(['holiday', 'cancelled', 'rescheduled', 'special']),
+		date,
+		batchId: v.optional(v.string(), ''),
+		startTime: v.optional(v.string(), ''),
+		endTime: v.optional(v.string(), ''),
+		reason: v.optional(v.string(), '')
+	}),
+	async (data, issue) => {
+		const actor = await ownerOnly();
+		await guard(
+			() =>
+				addCalendarException(database, actor, {
+					kind: data.kind,
+					date: data.date,
+					batchId: data.kind === 'holiday' ? null : data.batchId || null,
+					startTime: data.startTime || null,
+					endTime: data.endTime || null,
+					reason: data.reason
+				}),
+			issue
+		);
+		redirect(303, '/more/calendar');
+	}
+);
+
+export const deleteException = command(uuid, async (id) => {
+	const actor = await ownerOnly();
+	await guard(() => removeCalendarException(database, actor, id));
+	void getCalendar().refresh();
+});

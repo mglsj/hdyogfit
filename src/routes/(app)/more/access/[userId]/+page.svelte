@@ -1,0 +1,91 @@
+<script lang="ts">
+	import X from '@lucide/svelte/icons/x';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import Section from '#lib/components/app/Section.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getPerson, giveMemberAccess, removeMemberAccess, setAccessOn } from '../access.remote';
+	import { roleShort } from '../role-text.ts';
+	import type { PageProps } from './$types';
+
+	let { params }: PageProps = $props();
+	const data = $derived(await getPerson(params.userId));
+	const person = $derived(data.person);
+	const give = $derived(giveMemberAccess.for(params.userId));
+	let busy = $state(false);
+
+	async function run(action: () => Promise<unknown>) {
+		busy = true;
+		try {
+			await action();
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<PageHeader title={person.displayName} back="/more/access" />
+
+<div class="mb-6 flex flex-wrap items-center gap-2">
+	<Badge variant="secondary" class="text-sm">{roleShort(person.role)}</Badge>
+	{#if !person.active}<Badge variant="outline" class="text-sm">{m.access_off()}</Badge>{/if}
+	<span class="text-muted-foreground">{person.email}</span>
+</div>
+
+{#if person.role === 'client'}
+	<Section title={m.access_can_see()}>
+		{#each person.members as grant (grant.memberId)}
+			<Item.Root variant="outline" class="flex-nowrap bg-card">
+				<Item.Content><Item.Title class="text-base">{grant.fullName}</Item.Title></Item.Content>
+				<Item.Actions>
+					<Button
+						variant="destructive"
+						size="icon-lg"
+						aria-label={m.remove()}
+						disabled={busy}
+						onclick={() =>
+							run(() => removeMemberAccess({ userId: person.userId, memberId: grant.memberId }))}
+					>
+						<X />
+					</Button>
+				</Item.Actions>
+			</Item.Root>
+		{:else}
+			<p class="rounded-xl border p-4 text-muted-foreground">{m.access_sees_nobody()}</p>
+		{/each}
+
+		{#if data.otherMembers.length}
+			<form {...give} class="flex gap-2">
+				<input {...give.fields.userId.as('hidden', person.userId)} />
+				<NativeSelect
+					class="w-full"
+					aria-label={m.access_give()}
+					{...give.fields.memberId.as('select')}
+				>
+					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
+					{#each data.otherMembers as member (member.id)}
+						<NativeSelectOption value={member.id}>{member.fullName}</NativeSelectOption>
+					{/each}
+				</NativeSelect>
+				<Button type="submit" size="lg" class="h-11" disabled={give.pending > 0}>
+					{m.access_give()}
+				</Button>
+			</form>
+		{/if}
+	</Section>
+{/if}
+
+{#if !data.isSelf}
+	<Button
+		variant={person.active ? 'destructive' : 'default'}
+		size="xl"
+		class="mt-6 w-full"
+		disabled={busy}
+		onclick={() => run(() => setAccessOn({ userId: person.userId, active: !person.active }))}
+	>
+		{person.active ? m.access_turn_off() : m.access_turn_on()}
+	</Button>
+{/if}

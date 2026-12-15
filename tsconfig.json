@@ -1,0 +1,19 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"strict": true,
+		// Only generated Paraglide output is JavaScript here.
+		"checkJs": false,
+		"types": ["$app/types", "node"]
+	},
+	"exclude": ["src/service-worker"],
+	"include": [
+		"src",
+		"vite.config.ts",
+		"prettier.config.js",
+		"eslint.config.js",
+		"playwright.config.ts",
+		".cloudflare/types",
+		"drizzle.config.ts"
+	]
+}
