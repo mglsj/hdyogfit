@@ -3,6 +3,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
+	import ReasonField from '#lib/components/app/ReasonField.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
@@ -52,6 +53,7 @@
 				<Field.Error errors={f.effectiveFrom.issues()} />
 			</Field.Field>
 		</Field.Group>
+		<ReasonField input={f.reason.as('text')} />
 		<SaveBar pending={form.pending > 0} issues={f.allIssues()?.filter((i) => !i.path?.length)} />
 	</form>
 </Section>

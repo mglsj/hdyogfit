@@ -31,7 +31,21 @@ export type RegisterMemberInput = {
 	emergencyPhone?: string | null;
 	/** Health and other sensitive notes. Owners only. */
 	privateNote?: string | null;
+	/** Why an existing record changed, kept in the audit log. */
+	reason?: string | null;
 };
+
+/** Whether the actor may see this member: the in-memory twin of visibleMembers. */
+function canSee(actor: Actor, target: { id: string; defaultBatchId: string | null }) {
+	switch (actor.role) {
+		case 'owner':
+			return true;
+		case 'instructor':
+			return target.defaultBatchId !== null && actor.batchIds.includes(target.defaultBatchId);
+		case 'client':
+			return actor.memberIds.includes(target.id);
+	}
+}
 
 /** SQL condition limiting members to what the actor may see. */
 export function visibleMembers(actor: Actor): SQL | undefined {
@@ -47,17 +61,46 @@ export function visibleMembers(actor: Actor): SQL | undefined {
 
 const blankToNull = (value: string | null | undefined) => (value?.trim() ? value.trim() : null);
 
-async function validate(tx: Db, input: RegisterMemberInput) {
+/**
+ * Server-side rules for a member record. `selfId` is the member being edited, if any.
+ * Everything a non-owner links to (batch, family, guardian) must be inside their scope.
+ */
+async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId?: string) {
 	const [issue] = memberIssues(input);
 	if (issue) throw new RuleError(issue.code, issue.field);
 
 	const [chosen] = await tx.select().from(batch).where(eq(batch.id, input.defaultBatchId));
 	if (!chosen) throw new RuleError('required', 'defaultBatchId');
+	if (actor.role === 'instructor' && !actor.batchIds.includes(chosen.id)) {
+		throw new RuleError('batch_not_yours', 'defaultBatchId');
+	}
 	if (chosen.eligibility !== 'all' && chosen.eligibility !== input.category) {
 		throw new RuleError('batch_not_eligible', 'defaultBatchId');
 	}
 	if (input.emergencyPhone?.trim() && !normalizePhone(input.emergencyPhone)) {
 		throw new RuleError('invalid_phone', 'emergencyPhone');
+	}
+
+	for (const guardian of input.guardians) {
+		if (!guardian.guardianMemberId) continue;
+		const [linked] = await tx
+			.select({ id: member.id, category: member.category, defaultBatchId: member.defaultBatchId })
+			.from(member)
+			.where(eq(member.id, guardian.guardianMemberId));
+		const eligible =
+			linked && linked.id !== selfId && linked.category === 'senior' && canSee(actor, linked);
+		if (!eligible) throw new RuleError('guardian_not_eligible', 'guardianMemberId');
+	}
+
+	if (input.family.kind === 'existing') {
+		// Owners may use any family; others only one that already includes someone they can see.
+		const [found] = await tx
+			.select({ id: family.id })
+			.from(family)
+			.leftJoin(member, eq(member.familyId, family.id))
+			.where(and(eq(family.id, input.family.familyId), visibleMembers(actor)))
+			.limit(1);
+		if (!found) throw new RuleError('family_not_found', 'familyId');
 	}
 }
 
@@ -130,7 +173,7 @@ export async function registerMember(database: Database, actor: Actor, input: Re
 		throw new ForbiddenError('member.privateNotes');
 	}
 	return database.transaction(async (tx) => {
-		await validate(tx, input);
+		await validate(tx, actor, input);
 		const familyId = await resolveFamily(tx, input.family);
 		const [created] = await tx
 			.insert(member)
@@ -151,12 +194,19 @@ export async function updateMember(
 ) {
 	authorize(actor, 'member.edit');
 	await database.transaction(async (tx) => {
-		await validate(tx, input);
+		const [existing] = await tx.select({ id: member.id }).from(member).where(eq(member.id, id));
+		if (!existing) throw new RuleError('not_found');
+		await validate(tx, actor, input, id);
 		const familyId = await resolveFamily(tx, input.family);
 		await tx.update(member).set(memberValues(input, familyId)).where(eq(member.id, id));
 		await writeGuardians(tx, id, input.guardians);
 		await writePrivateNote(tx, actor, id, input.privateNote);
-		await audit(tx, actor, { action: 'member.update', entity: 'member', entityId: id });
+		await audit(tx, actor, {
+			action: 'member.update',
+			entity: 'member',
+			entityId: id,
+			reason: blankToNull(input.reason)
+		});
 	});
 }
 
@@ -164,12 +214,18 @@ export async function setMemberStatus(
 	database: Database,
 	actor: Actor,
 	id: string,
-	status: 'active' | 'inactive'
+	status: 'active' | 'inactive',
+	reason?: string | null
 ) {
 	authorize(actor, 'member.edit');
 	await database.transaction(async (tx) => {
 		await tx.update(member).set({ status }).where(eq(member.id, id));
-		await audit(tx, actor, { action: `member.${status}`, entity: 'member', entityId: id });
+		await audit(tx, actor, {
+			action: `member.${status}`,
+			entity: 'member',
+			entityId: id,
+			reason: blankToNull(reason)
+		});
 	});
 }
 
@@ -222,11 +278,26 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 			family: true,
 			defaultBatch: true,
 			guardians: {
-				with: { guardianMember: { columns: { id: true, fullName: true, phone: true } } }
+				with: {
+					guardianMember: {
+						columns: { id: true, fullName: true, phone: true, defaultBatchId: true }
+					}
+				}
 			}
 		}
 	});
 	if (!found) return null;
+
+	// Being linked as a guardian doesn't share that adult's contact details with everyone
+	// who can see the child: only people who can see the guardian themselves get the phone.
+	const guardians = found.guardians.map(({ guardianMember, ...link }) => ({
+		...link,
+		guardianMember: guardianMember && {
+			id: guardianMember.id,
+			fullName: guardianMember.fullName,
+			phone: canSee(actor, guardianMember) ? guardianMember.phone : null
+		}
+	}));
 
 	let privateNote: string | null = null;
 	if (can(actor, 'member.privateNotes')) {
@@ -236,11 +307,13 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 			.where(eq(memberPrivateNote.memberId, id));
 		privateNote = note?.note ?? null;
 	}
-	return { ...found, privateNote };
+	return { ...found, guardians, privateNote };
 }
 
+/** Families to pick from: all for owners, otherwise only those with someone the actor can see. */
 export async function listFamilies(db: Db, actor: Actor) {
 	authorize(actor, 'member.register');
+	const scope = visibleMembers(actor);
 	return db
 		.select({
 			id: family.id,
@@ -250,7 +323,38 @@ export async function listFamilies(db: Db, actor: Actor) {
 		.from(family)
 		.leftJoin(member, eq(member.familyId, family.id))
 		.groupBy(family.id)
+		.having(scope ? sql`bool_or(${scope})` : undefined)
 		.orderBy(asc(sql`lower(${family.name})`));
+}
+
+/**
+ * What the add/edit form may offer this actor: batches still running (only their own for
+ * instructors), families they can use, and senior members they can see as guardians.
+ * These are the same rules `validate` enforces when the form is saved.
+ */
+export async function memberFormChoices(db: Db, actor: Actor, today: StudioDate) {
+	authorize(actor, 'member.register');
+	const [batches, families, seniors] = await Promise.all([
+		db
+			.select({
+				id: batch.id,
+				name: batch.name,
+				eligibility: batch.eligibility,
+				activeUntil: batch.activeUntil
+			})
+			.from(batch)
+			.orderBy(asc(batch.sort), asc(batch.createdAt)),
+		listFamilies(db, actor),
+		listMembers(db, actor, { category: 'senior' })
+	]);
+	return {
+		batches: batches
+			.filter((b) => !b.activeUntil || b.activeUntil >= today)
+			.filter((b) => actor.role !== 'instructor' || actor.batchIds.includes(b.id))
+			.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
+		families,
+		guardianCandidates: seniors.map((m) => ({ id: m.id, fullName: m.fullName }))
+	};
 }
 
 /** A family with only the members the actor may see. */

@@ -27,6 +27,10 @@ export async function inviteUser(database: Database, actor: Actor, input: Invite
 	const email = normalizeEmail(input.email);
 	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new RuleError('invalid_email', 'email');
 	if (!input.displayName.trim()) throw new RuleError('required', 'displayName');
+	// A member/parent login that can see nobody is useless and confusing.
+	if (input.role === 'client' && input.memberIds.length === 0) {
+		throw new RuleError('client_needs_member', 'memberIds');
+	}
 
 	return database.transaction(async (tx) => {
 		const [existingUser] = await tx
@@ -147,6 +151,30 @@ export async function loadActor(db: Db, userId: string): Promise<Actor | null> {
 	return actor;
 }
 
+/**
+ * The Actor for a user who is signing in. If their invitation was never bound to them
+ * (the first sign-in's claim failed part way), finish the claim now instead of locking
+ * them out. People whose access was switched off stay out.
+ */
+export async function loadOrClaimActor(database: Database, userId: string): Promise<Actor | null> {
+	const actor = await loadActor(database.db, userId);
+	if (actor) return actor;
+	if (await getProfile(database.db, userId)) return null;
+
+	const [signedUp] = await database.db
+		.select({ email: user.email, emailVerified: user.emailVerified })
+		.from(user)
+		.where(eq(user.id, userId));
+	if (!signedUp?.emailVerified) return null;
+	try {
+		await claimInvitation(database, { userId, email: signedUp.email });
+	} catch (e) {
+		if (e instanceof RuleError) return null;
+		throw e;
+	}
+	return loadActor(database.db, userId);
+}
+
 export async function getProfile(db: Db, userId: string) {
 	const [profile] = await db.select().from(userProfile).where(eq(userProfile.userId, userId));
 	return profile ?? null;
@@ -168,6 +196,12 @@ export async function grantMemberAccess(
 ) {
 	authorize(actor, 'access.manage');
 	await database.transaction(async (tx) => {
+		// Staff see members through their role; a grant only means something for a client.
+		const [target] = await tx
+			.select({ role: userProfile.role })
+			.from(userProfile)
+			.where(eq(userProfile.userId, userId));
+		if (target?.role !== 'client') throw new RuleError('grant_clients_only');
 		await tx
 			.insert(memberGrant)
 			.values({ userId, memberId, grantedBy: actor.userId })
@@ -205,7 +239,8 @@ export async function setUserActive(
 	database: Database,
 	actor: Actor,
 	userId: string,
-	active: boolean
+	active: boolean,
+	reason?: string | null
 ) {
 	authorize(actor, 'access.manage');
 	if (userId === actor.userId && !active) throw new RuleError('cannot_disable_self');
@@ -214,7 +249,8 @@ export async function setUserActive(
 		await audit(tx, actor, {
 			action: active ? 'access.enable' : 'access.disable',
 			entity: 'user',
-			entityId: userId
+			entityId: userId,
+			reason: reason?.trim() || null
 		});
 	});
 }

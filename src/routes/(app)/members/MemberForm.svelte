@@ -5,7 +5,9 @@
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { categoryLabel, optionsOf } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
+	import ReasonField from '#lib/components/app/ReasonField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 	import type { createMember, getMemberFormOptions } from './members.remote';
@@ -16,11 +18,14 @@
 	let {
 		form,
 		options,
-		extra
+		extra,
+		showReason = false
 	}: {
 		form: MemberFormRemote;
 		options: Options;
 		/** Extra fields such as the hidden id when editing. */ extra?: Snippet;
+		/** Ask why the record changed (when editing). */
+		showReason?: boolean;
 	} = $props();
 
 	const f = $derived(form.fields);
@@ -50,10 +55,7 @@
 		<Field.Field>
 			<ChoiceCards
 				legend={m.form_category()}
-				options={[
-					{ value: 'senior', label: m.category_senior() },
-					{ value: 'junior', label: m.category_junior() }
-				]}
+				options={optionsOf(categoryLabel)}
 				radio={(value: string) => f.category.as('radio', value)}
 			/>
 			<Field.Description>{m.form_category_hint()}</Field.Description>
@@ -196,6 +198,10 @@
 			{/if}
 		</Field.Group>
 	</details>
+
+	{#if showReason}
+		<ReasonField input={f.reason.as('text')} />
+	{/if}
 
 	<SaveBar pending={form.pending > 0} issues={formIssues} />
 </form>

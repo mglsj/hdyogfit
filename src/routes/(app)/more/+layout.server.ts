@@ -1,8 +1,15 @@
-import { ownerOnly } from '../owner-only';
+import type { Action } from '#lib/domain/permissions.ts';
+import { requirePermission } from '../require-permission';
 import type { LayoutServerLoad } from './$types';
 
-// Settings is open to everyone; the rest of /more is owner-only.
+/** Sections of /more and who may open them. The menu and Settings are open to everyone. */
+const SECTIONS: [prefix: string, action: Action][] = [
+	['/more/batches', 'schedule.manage'],
+	['/more/calendar', 'schedule.manage'],
+	['/more/access', 'access.manage']
+];
+
 export const load: LayoutServerLoad = (event) => {
-	const path = event.url.pathname;
-	if (path !== '/more' && !path.startsWith('/more/settings')) ownerOnly(event);
+	const section = SECTIONS.find(([prefix]) => event.url.pathname.startsWith(prefix));
+	if (section) requirePermission(event, section[1]);
 };

@@ -15,7 +15,7 @@ import { getRequestEvent } from '$app/server';
 import { database, db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
 import { oidcPlugin, socialProviders } from '#lib/server/auth-options.ts';
-import { checkLogin, claimInvitation, loadActor } from '#lib/server/services/access.ts';
+import { checkLogin, claimInvitation, loadOrClaimActor } from '#lib/server/services/access.ts';
 
 const providerEnv = {
 	AUTH_PROVIDER,
@@ -50,15 +50,21 @@ export const auth = betterAuth({
 					if (!result.ok) return false;
 				},
 				after: async (user) => {
-					await claimInvitation(database, { userId: user.id, email: user.email });
+					try {
+						await claimInvitation(database, { userId: user.id, email: user.email });
+					} catch (e) {
+						// The user row already exists. Don't fail the sign-in here: the session
+						// hook below retries the claim, so a hiccup can't lock them out for good.
+						console.error('Claiming invitation failed; will retry at session start', e);
+					}
 				}
 			}
 		},
 		session: {
 			create: {
-				// Switched-off people can't sign back in.
+				// Switched-off people can't sign back in; an unfinished invitation is finished here.
 				before: async (session) => {
-					if (!(await loadActor(db, session.userId))) return false;
+					if (!(await loadOrClaimActor(database, session.userId))) return false;
 				}
 			}
 		}

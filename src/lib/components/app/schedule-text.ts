@@ -23,11 +23,3 @@ export function weekdaysText(days: number[]) {
 export function timingText(s: { weekdays: number[]; startTime: string; endTime: string }) {
 	return `${weekdaysText(s.weekdays)} · ${formatTime(s.startTime)} – ${formatTime(s.endTime)}`;
 }
-
-export function eligibilityText(e: 'all' | 'junior' | 'senior') {
-	return e === 'all'
-		? m.eligibility_all()
-		: e === 'junior'
-			? m.eligibility_junior()
-			: m.eligibility_senior();
-}

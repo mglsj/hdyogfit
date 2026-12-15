@@ -11,7 +11,8 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { authorize, RuleError } from './errors';
 
-export type Eligibility = 'all' | 'junior' | 'senior';
+export type { Eligibility } from '#lib/domain/calendar.ts';
+import type { Eligibility } from '#lib/domain/calendar.ts';
 
 export type BatchInput = {
 	name: string;
@@ -116,11 +117,39 @@ export async function updateBatch(
 	});
 }
 
-/** Adds a new timetable version from a date. Earlier dates keep their old timings. */
-export async function setBatchSchedule(database: Database, actor: Actor, input: ScheduleInput) {
+/**
+ * Adds a new timetable version from a date. Timetables that already applied are history
+ * (attendance will hang off them), so a change can only start today or later, and a
+ * version that has already started can't be rewritten.
+ */
+export async function setBatchSchedule(
+	database: Database,
+	actor: Actor,
+	input: ScheduleInput & { reason?: string | null },
+	today: StudioDate
+) {
 	authorize(actor, 'schedule.manage');
 	checkTimes(input.startTime, input.endTime, input.weekdays);
+	if (input.effectiveFrom < today) throw new RuleError('schedule_date_in_past', 'effectiveFrom');
 	await database.transaction(async (tx) => {
+		const [found] = await tx
+			.select({ id: batch.id })
+			.from(batch)
+			.where(eq(batch.id, input.batchId));
+		if (!found) throw new RuleError('not_found');
+		const [started] = await tx
+			.select({ id: batchSchedule.id })
+			.from(batchSchedule)
+			.where(
+				and(
+					eq(batchSchedule.batchId, input.batchId),
+					eq(batchSchedule.effectiveFrom, input.effectiveFrom)
+				)
+			);
+		if (started && input.effectiveFrom <= today) {
+			throw new RuleError('schedule_date_in_past', 'effectiveFrom');
+		}
+
 		const values = {
 			weekdays: input.weekdays,
 			startTime: input.startTime,
@@ -134,11 +163,13 @@ export async function setBatchSchedule(database: Database, actor: Actor, input: 
 				target: [batchSchedule.batchId, batchSchedule.effectiveFrom],
 				set: values
 			});
+		const { reason, ...data } = input;
 		await audit(tx, actor, {
 			action: 'batch.schedule',
 			entity: 'batch',
 			entityId: input.batchId,
-			data: input
+			reason: reason?.trim() || null,
+			data
 		});
 	});
 }
@@ -183,11 +214,16 @@ export async function addCalendarException(
 export async function removeCalendarException(database: Database, actor: Actor, id: string) {
 	authorize(actor, 'schedule.manage');
 	await database.transaction(async (tx) => {
-		await tx.delete(calendarException).where(eq(calendarException.id, id));
+		// Keep what was removed in the log, so a cancelled holiday can be explained later.
+		const [removed] = await tx
+			.delete(calendarException)
+			.where(eq(calendarException.id, id))
+			.returning();
 		await audit(tx, actor, {
 			action: 'calendar.remove',
 			entity: 'calendar_exception',
-			entityId: id
+			entityId: id,
+			data: removed ?? null
 		});
 	});
 }

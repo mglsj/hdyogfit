@@ -44,7 +44,7 @@
 </script>
 
 <PageHeader title={m.member_edit_title()} back="/members/{member.id}" />
-<MemberForm form={form as unknown as typeof createMember} {options}>
+<MemberForm form={form as unknown as typeof createMember} {options} showReason>
 	{#snippet extra()}
 		<input {...form.fields.id.as('hidden', member.id)} />
 	{/snippet}

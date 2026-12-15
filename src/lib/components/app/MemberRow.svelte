@@ -5,6 +5,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { initials } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { categoryLabel } from '#lib/components/app/labels.ts';
 
 	let {
 		member,
@@ -16,9 +17,7 @@
 		trailing?: Snippet;
 	} = $props();
 
-	const category = $derived(
-		member.category === 'junior' ? m.category_junior() : m.category_senior()
-	);
+	const category = $derived(categoryLabel[member.category]());
 	const inactive = $derived(member.status === 'inactive');
 </script>
 

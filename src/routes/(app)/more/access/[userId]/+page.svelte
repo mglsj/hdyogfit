@@ -8,7 +8,7 @@
 	import Section from '#lib/components/app/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getPerson, giveMemberAccess, removeMemberAccess, setAccessOn } from '../access.remote';
-	import { roleShort } from '../role-text.ts';
+	import { roleShortLabel } from '#lib/components/app/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -30,7 +30,7 @@
 <PageHeader title={person.displayName} back="/more/access" />
 
 <div class="mb-6 flex flex-wrap items-center gap-2">
-	<Badge variant="secondary" class="text-sm">{roleShort(person.role)}</Badge>
+	<Badge variant="secondary" class="text-sm">{roleShortLabel[person.role]()}</Badge>
 	{#if !person.active}<Badge variant="outline" class="text-sm">{m.access_off()}</Badge>{/if}
 	<span class="text-muted-foreground">{person.email}</span>
 </div>

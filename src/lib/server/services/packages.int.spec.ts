@@ -74,3 +74,21 @@ describe('packages service', () => {
 		).rejects.toBeInstanceOf(ForbiddenError);
 	});
 });
+
+describe('package prices: unknown package', () => {
+	it('refuses a price for a package that does not exist', async () => {
+		await expect(
+			setPackagePrice(
+				database,
+				owner,
+				{
+					packageId: 'no_such_package',
+					effectiveFrom: '2027-04-01',
+					perClassPaise: 1,
+					monthlyPaise: 1
+				},
+				'2026-06-01'
+			)
+		).rejects.toEqual(new RuleError('not_found'));
+	});
+});

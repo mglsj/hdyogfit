@@ -13,6 +13,10 @@ const dateFormatter = new Intl.DateTimeFormat('en-CA', {
 /** ISO weekday: 1 = Monday … 7 = Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
+/** Who a batch is open to. */
+export const ELIGIBILITIES = ['all', 'junior', 'senior'] as const;
+export type Eligibility = (typeof ELIGIBILITIES)[number];
+
 export type ScheduleVersion = {
 	effectiveFrom: StudioDate;
 	weekdays: number[];
@@ -52,10 +56,16 @@ export function weekdayOf(date: StudioDate): Weekday {
 	return (day === 0 ? 7 : day) as Weekday;
 }
 
-/** The schedule version in force on a date: the latest one that has started. */
-export function scheduleOn(batch: BatchPlan, date: StudioDate): ScheduleVersion | undefined {
-	let current: ScheduleVersion | undefined;
-	for (const version of batch.schedules) {
+/**
+ * The version in force on a date: the latest one that has started. Timetables and prices
+ * are both kept as dated versions, so past dates always read the version they had.
+ */
+export function versionOn<T extends { effectiveFrom: StudioDate }>(
+	versions: readonly T[],
+	date: StudioDate
+): T | undefined {
+	let current: T | undefined;
+	for (const version of versions) {
 		if (
 			version.effectiveFrom <= date &&
 			(!current || version.effectiveFrom > current.effectiveFrom)
@@ -64,6 +74,11 @@ export function scheduleOn(batch: BatchPlan, date: StudioDate): ScheduleVersion 
 		}
 	}
 	return current;
+}
+
+/** The schedule version in force on a date. */
+export function scheduleOn(batch: BatchPlan, date: StudioDate): ScheduleVersion | undefined {
+	return versionOn(batch.schedules, date);
 }
 
 /** Every class planned for one studio date, in batch order. */

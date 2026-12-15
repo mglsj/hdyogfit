@@ -27,9 +27,10 @@ export const changePrice = form(
 		packageId: v.string(),
 		effectiveFrom: v.pipe(v.string(), v.isoDate()),
 		perClass: v.string(),
-		monthly: v.string()
+		monthly: v.string(),
+		reason: v.optional(v.string(), '')
 	}),
-	async ({ packageId, effectiveFrom, perClass, monthly }, issue) => {
+	async ({ packageId, effectiveFrom, perClass, monthly, reason }, issue) => {
 		const actor = requireActor();
 		const perClassPaise = rupeesToPaise(perClass);
 		const monthlyPaise = rupeesToPaise(monthly);
@@ -40,7 +41,7 @@ export const changePrice = form(
 				setPackagePrice(
 					database,
 					actor,
-					{ packageId, effectiveFrom, perClassPaise, monthlyPaise },
+					{ packageId, effectiveFrom, perClassPaise, monthlyPaise, reason },
 					studioToday()
 				),
 			issue

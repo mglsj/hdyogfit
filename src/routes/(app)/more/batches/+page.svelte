@@ -4,7 +4,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
-	import { eligibilityText, timingText } from '#lib/components/app/schedule-text.ts';
+	import { timingText } from '#lib/components/app/schedule-text.ts';
+	import { eligibilityLabel } from '#lib/components/app/labels.ts';
 	import { scheduleOn } from '#lib/domain/calendar.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getBatches } from '../schedule.remote';
@@ -35,7 +36,7 @@
 							</Item.Description>{/if}
 						<Item.Description>
 							{[
-								eligibilityText(batch.eligibility),
+								eligibilityLabel[batch.eligibility](),
 								teacherName(batch.instructorUserId),
 								batch.capacity ? `${m.batch_capacity()}: ${batch.capacity}` : null
 							]

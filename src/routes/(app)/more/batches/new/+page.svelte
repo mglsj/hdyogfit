@@ -3,6 +3,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { eligibilityLabel, optionsOf } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import WeekdayPicker from '#lib/components/app/WeekdayPicker.svelte';
@@ -46,11 +47,7 @@
 		<ChoiceCards
 			legend={m.batch_eligibility()}
 			columns={1}
-			options={[
-				{ value: 'all', label: m.eligibility_all() },
-				{ value: 'junior', label: m.eligibility_junior() },
-				{ value: 'senior', label: m.eligibility_senior() }
-			]}
+			options={optionsOf(eligibilityLabel)}
 			radio={(value: string) => f.eligibility.as('radio', value, value === 'all')}
 		/>
 		<Field.Field>

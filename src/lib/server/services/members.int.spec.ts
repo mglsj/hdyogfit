@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { auditEvent } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	getFamily,
 	getMember,
+	listFamilies,
 	listMembers,
 	registerMember,
 	updateMember,
@@ -159,5 +162,105 @@ describe('members service', () => {
 		await expect(updateMember(database, instructor, id, senior())).rejects.toBeInstanceOf(
 			ForbiddenError
 		);
+	});
+});
+
+describe('members service: scope and guardian rules', () => {
+	const child = (guardianMemberId: string, overrides: Partial<RegisterMemberInput> = {}) =>
+		senior({
+			fullName: 'Kabir Verma',
+			category: 'junior',
+			family: { kind: 'none' },
+			guardians: [{ guardianMemberId, relation: 'mother' }],
+			...overrides
+		});
+
+	it('lets an instructor register only into a batch they teach', async () => {
+		await expect(
+			registerMember(database, instructor, senior({ defaultBatchId: eveningId }))
+		).rejects.toEqual(new RuleError('batch_not_yours', 'defaultBatchId'));
+	});
+
+	it('shows an instructor only the families of members they can see', async () => {
+		await registerMember(database, owner, senior({ family: { kind: 'new', name: 'Morning Fam' } }));
+		await registerMember(
+			database,
+			owner,
+			senior({ defaultBatchId: eveningId, family: { kind: 'new', name: 'Evening Fam' } })
+		);
+		expect((await listFamilies(database.db, instructor)).map((f) => f.name)).toEqual([
+			'Morning Fam'
+		]);
+		expect((await listFamilies(database.db, owner)).map((f) => f.name)).toEqual([
+			'Evening Fam',
+			'Morning Fam'
+		]);
+	});
+
+	it('refuses a family that does not exist or is out of the instructor’s scope', async () => {
+		await expect(
+			registerMember(
+				database,
+				owner,
+				senior({ family: { kind: 'existing', familyId: crypto.randomUUID() } })
+			)
+		).rejects.toEqual(new RuleError('family_not_found', 'familyId'));
+
+		const evening = await registerMember(database, owner, senior({ defaultBatchId: eveningId }));
+		const familyId = (await getMember(database.db, owner, evening.id))!.familyId!;
+		await expect(
+			registerMember(database, instructor, senior({ family: { kind: 'existing', familyId } }))
+		).rejects.toEqual(new RuleError('family_not_found', 'familyId'));
+	});
+
+	it('accepts only another senior member as a guardian', async () => {
+		const parent = await registerMember(database, owner, senior());
+		const kid = await registerMember(database, owner, child(parent.id));
+
+		await expect(
+			registerMember(database, owner, child(kid.id, { fullName: 'Sibling' }))
+		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardianMemberId'));
+		await expect(updateMember(database, owner, kid.id, child(kid.id))).rejects.toEqual(
+			new RuleError('guardian_not_eligible', 'guardianMemberId')
+		);
+		await expect(
+			registerMember(database, owner, child(crypto.randomUUID(), { fullName: 'Nobody' }))
+		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardianMemberId'));
+	});
+
+	it('does not let an instructor link a guardian they cannot see', async () => {
+		const outsider = await registerMember(database, owner, senior({ defaultBatchId: eveningId }));
+		await expect(registerMember(database, instructor, child(outsider.id))).rejects.toEqual(
+			new RuleError('guardian_not_eligible', 'guardianMemberId')
+		);
+	});
+
+	it('hides a guardian’s phone from someone who cannot see that guardian', async () => {
+		const parent = await registerMember(database, owner, senior({ phone: '9111111111' }));
+		const kid = await registerMember(database, owner, child(parent.id, { phone: '9222222222' }));
+		const otherParent: Actor = { ...owner, role: 'client', memberIds: [kid.id] };
+
+		const seen = await getMember(database.db, otherParent, kid.id);
+		expect(seen?.guardians[0].guardianMember).toEqual(
+			expect.objectContaining({ fullName: 'Asha Verma', phone: null })
+		);
+		const ownerView = await getMember(database.db, owner, kid.id);
+		expect(ownerView?.guardians[0].guardianMember?.phone).toBe('+919111111111');
+	});
+
+	it('refuses to edit a member that does not exist', async () => {
+		await expect(updateMember(database, owner, crypto.randomUUID(), senior())).rejects.toEqual(
+			new RuleError('not_found')
+		);
+	});
+
+	it('records the reason given for an edit', async () => {
+		const { id } = await registerMember(database, owner, senior());
+		await updateMember(database, owner, id, { ...senior(), reason: 'Moved house' });
+		const [event] = await database.db
+			.select()
+			.from(auditEvent)
+			.where(eq(auditEvent.action, 'member.update'));
+		expect(event.reason).toBe('Moved house');
 	});
 });

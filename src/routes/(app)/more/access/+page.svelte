@@ -10,7 +10,7 @@
 	import Section from '#lib/components/app/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cancelInvite, getAccess } from './access.remote';
-	import { roleShort } from './role-text.ts';
+	import { roleShortLabel } from '#lib/components/app/labels.ts';
 
 	const access = $derived(await getAccess());
 	let cancelling = $state<string | null>(null);
@@ -45,7 +45,7 @@
 				<Item.Content class="min-w-0">
 					<Item.Title class="text-base">{pending.displayName}</Item.Title>
 					<Item.Description class="truncate">
-						{pending.email} · {roleShort(pending.role)}
+						{pending.email} · {roleShortLabel[pending.role]()}
 					</Item.Description>
 				</Item.Content>
 				<Item.Actions>
@@ -76,7 +76,7 @@
 						</Item.Description>
 					</Item.Content>
 					<Badge variant={person.active ? 'secondary' : 'outline'}>
-						{person.active ? roleShort(person.role) : m.access_off()}
+						{person.active ? roleShortLabel[person.role]() : m.access_off()}
 					</Badge>
 					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
 				</a>

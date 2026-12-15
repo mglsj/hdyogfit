@@ -13,6 +13,7 @@
 	import { categoryReviewDue } from '#lib/domain/members.ts';
 	import { formatDate, formatDayMonth, formatPhone, initials, whatsappLink } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { categoryLabel } from '#lib/components/app/labels.ts';
 	import { changeMemberStatus, getMemberProfile } from '../members.remote';
 	import type { PageProps } from './$types';
 
@@ -54,7 +55,7 @@
 	</Avatar.Root>
 	<div class="flex flex-wrap gap-2">
 		<Badge variant="secondary" class="text-sm">
-			{member.category === 'junior' ? m.category_junior() : m.category_senior()}
+			{categoryLabel[member.category]()}
 		</Badge>
 		{#if member.status === 'inactive'}<Badge variant="outline" class="text-sm">
 				{m.status_inactive()}

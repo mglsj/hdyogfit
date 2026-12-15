@@ -1,4 +1,4 @@
-import type { StudioDate } from './calendar';
+import { versionOn, type StudioDate } from './calendar';
 
 export type PriceVersion = {
 	effectiveFrom: StudioDate;
@@ -6,18 +6,9 @@ export type PriceVersion = {
 	monthlyPaise: number;
 };
 
-/** The price version in force on a date: the latest one that has started. */
+/** The price version in force on a date. */
 export function priceOn<T extends PriceVersion>(versions: T[], date: StudioDate): T | undefined {
-	let current: T | undefined;
-	for (const version of versions) {
-		if (
-			version.effectiveFrom <= date &&
-			(!current || version.effectiveFrom > current.effectiveFrom)
-		) {
-			current = version;
-		}
-	}
-	return current;
+	return versionOn(versions, date);
 }
 
 const wholeRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });

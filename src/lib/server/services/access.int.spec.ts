@@ -8,6 +8,7 @@ import {
 	inviteUser,
 	listAccess,
 	loadActor,
+	loadOrClaimActor,
 	revokeInvitation,
 	revokeMemberAccess,
 	setUserActive
@@ -106,7 +107,7 @@ describe('access service', () => {
 			email: 'late@example.com',
 			displayName: 'Late',
 			role: 'client',
-			memberIds: []
+			memberIds: [childId]
 		});
 		await revokeInvitation(database, owner, id);
 		expect(
@@ -141,7 +142,7 @@ describe('access service', () => {
 				email: 'father@example.com',
 				displayName: 'x',
 				role: 'client',
-				memberIds: []
+				memberIds: [childId]
 			})
 		).rejects.toEqual(new RuleError('already_has_access', 'email'));
 	});
@@ -167,7 +168,7 @@ describe('access service', () => {
 			email: 'p@example.com',
 			displayName: 'P',
 			role: 'client',
-			memberIds: []
+			memberIds: [childId]
 		});
 		const access = await listAccess(database.db, owner);
 		expect(access.people.map((p) => p.email)).toContain('father@example.com');
@@ -183,5 +184,46 @@ describe('access service', () => {
 				memberIds: []
 			})
 		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('access service: who can be given what', () => {
+	it('only gives member access to members and parents (client logins)', async () => {
+		const teacher = await createUserWithRole(database, 'instructor');
+		await expect(grantMemberAccess(database, owner, teacher.userId, childId)).rejects.toEqual(
+			new RuleError('grant_clients_only')
+		);
+	});
+
+	it('refuses to invite a member or parent without choosing who they can see', async () => {
+		await expect(
+			inviteUser(database, owner, {
+				email: 'nobody@example.test',
+				displayName: 'Nobody',
+				role: 'client',
+				memberIds: []
+			})
+		).rejects.toEqual(new RuleError('client_needs_member', 'memberIds'));
+	});
+
+	it('finishes an invitation on the next sign-in if the first claim did not complete', async () => {
+		await inviteUser(database, owner, {
+			email: 'late@example.test',
+			displayName: 'Late Parent',
+			role: 'client',
+			memberIds: [childId]
+		});
+		// The user row exists but the after-create claim never ran.
+		const userId = await signUp('late@example.test');
+		expect(await loadActor(database.db, userId)).toBeNull();
+
+		const actor = await loadOrClaimActor(database, userId);
+		expect(actor).toMatchObject({ role: 'client', memberIds: [childId] });
+	});
+
+	it('still keeps switched-off people out', async () => {
+		const parent = await inviteAndSignIn('off@example.test', [childId]);
+		await setUserActive(database, owner, parent.userId, false, 'Left the studio');
+		expect(await loadOrClaimActor(database, parent.userId)).toBeNull();
 	});
 });

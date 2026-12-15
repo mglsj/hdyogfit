@@ -91,6 +91,8 @@ export type PriceInput = {
 	effectiveFrom: StudioDate;
 	perClassPaise: number;
 	monthlyPaise: number;
+	/** Why the price changed, kept in the audit log. */
+	reason?: string | null;
 };
 
 /**
@@ -109,6 +111,8 @@ export async function setPackagePrice(
 		throw new RuleError('negative_price', 'monthlyPaise');
 
 	await database.transaction(async (tx) => {
+		const [found] = await tx.select({ id: pkg.id }).from(pkg).where(eq(pkg.id, input.packageId));
+		if (!found) throw new RuleError('not_found');
 		const [started] = await tx
 			.select({ id: packagePrice.id })
 			.from(packagePrice)
@@ -133,11 +137,13 @@ export async function setPackagePrice(
 				target: [packagePrice.packageId, packagePrice.effectiveFrom],
 				set: values
 			});
+		const { reason, ...data } = input;
 		await audit(tx, actor, {
 			action: 'package.price',
 			entity: 'package',
 			entityId: input.packageId,
-			data: input
+			reason: reason?.trim() || null,
+			data
 		});
 	});
 }

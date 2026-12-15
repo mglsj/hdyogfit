@@ -16,7 +16,7 @@ import {
 	setBatchSchedule,
 	updateBatch
 } from '#lib/server/services/schedule.ts';
-import { studioToday } from '#lib/domain/calendar.ts';
+import { ELIGIBILITIES, studioToday } from '#lib/domain/calendar.ts';
 import { addDays } from '#lib/format.ts';
 
 const uuid = v.pipe(v.string(), v.uuid());
@@ -31,9 +31,10 @@ const capacity = v.pipe(
 	v.transform((s) => (s.trim() ? Number(s) : null)),
 	v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))
 );
-const eligibility = v.picklist(['all', 'junior', 'senior']);
+const eligibility = v.picklist(ELIGIBILITIES);
 
-function ownerOnly() {
+/** The signed-in actor, if they may change batches and the calendar. */
+function requireScheduleManager() {
 	const actor = requireActor();
 	return guard(() => {
 		authorize(actor, 'schedule.manage');
@@ -43,7 +44,7 @@ function ownerOnly() {
 
 /** People who can be assigned to teach a batch. */
 async function teachers() {
-	const actor = await ownerOnly();
+	const actor = await requireScheduleManager();
 	const { people } = await listAccess(db, actor);
 	return people
 		.filter((p) => p.active && (p.role === 'instructor' || p.role === 'owner'))
@@ -51,12 +52,12 @@ async function teachers() {
 }
 
 export const getBatches = query(async () => {
-	await ownerOnly();
+	await requireScheduleManager();
 	return { today: studioToday(), batches: await listBatches(db), teachers: await teachers() };
 });
 
 export const getBatchDetail = query(uuid, async (id) => {
-	await ownerOnly();
+	await requireScheduleManager();
 	const found = await getBatch(db, id);
 	if (!found) error(404);
 	return { today: studioToday(), batch: found, teachers: await teachers() };
@@ -74,7 +75,7 @@ export const addBatch = form(
 		instructorUserId: v.optional(v.string(), '')
 	}),
 	async (data, issue) => {
-		const actor = await ownerOnly();
+		const actor = await requireScheduleManager();
 		await guard(
 			() =>
 				createBatch(database, actor, { ...data, instructorUserId: data.instructorUserId || null }),
@@ -94,7 +95,7 @@ export const editBatch = form(
 		activeUntil: v.optional(v.string(), '')
 	}),
 	async ({ id, ...data }, issue) => {
-		const actor = await ownerOnly();
+		const actor = await requireScheduleManager();
 		await guard(
 			() =>
 				updateBatch(database, actor, id, {
@@ -109,16 +110,23 @@ export const editBatch = form(
 );
 
 export const changeTiming = form(
-	v.object({ batchId: uuid, effectiveFrom: date, weekdays, startTime: time, endTime: time }),
+	v.object({
+		batchId: uuid,
+		effectiveFrom: date,
+		weekdays,
+		startTime: time,
+		endTime: time,
+		reason: v.optional(v.string(), '')
+	}),
 	async (data, issue) => {
-		const actor = await ownerOnly();
-		await guard(() => setBatchSchedule(database, actor, data), issue);
+		const actor = await requireScheduleManager();
+		await guard(() => setBatchSchedule(database, actor, data, studioToday()), issue);
 		redirect(303, '/more/batches');
 	}
 );
 
 export const getCalendar = query(async () => {
-	const actor = await ownerOnly();
+	const actor = await requireScheduleManager();
 	void actor;
 	const today = studioToday();
 	const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
@@ -145,7 +153,7 @@ export const addException = form(
 		reason: v.optional(v.string(), '')
 	}),
 	async (data, issue) => {
-		const actor = await ownerOnly();
+		const actor = await requireScheduleManager();
 		await guard(
 			() =>
 				addCalendarException(database, actor, {
@@ -163,7 +171,7 @@ export const addException = form(
 );
 
 export const deleteException = command(uuid, async (id) => {
-	const actor = await ownerOnly();
+	const actor = await requireScheduleManager();
 	await guard(() => removeCalendarException(database, actor, id));
 	void getCalendar().refresh();
 });

@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import { kindLabel } from '#lib/components/app/labels.ts';
 	import Section from '#lib/components/app/Section.svelte';
 	import { formatDate, formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -13,12 +14,6 @@
 	const data = $derived(await getCalendar());
 	const batchName = (id: string | null) =>
 		id ? (data.batches.find((b) => b.id === id)?.name ?? '') : m.all_batches();
-	const kindLabel = {
-		holiday: m.kind_holiday,
-		cancelled: m.kind_cancelled,
-		rescheduled: m.kind_rescheduled,
-		special: m.kind_special
-	};
 	let removing = $state<string | null>(null);
 
 	async function remove(id: string) {

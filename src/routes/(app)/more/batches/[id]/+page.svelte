@@ -3,8 +3,10 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { eligibilityLabel, optionsOf } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
+	import ReasonField from '#lib/components/app/ReasonField.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import WeekdayPicker from '#lib/components/app/WeekdayPicker.svelte';
 	import { timingText } from '#lib/components/app/schedule-text.ts';
@@ -52,6 +54,7 @@
 			<Input id="effectiveFrom" {...t.effectiveFrom.as('date', data.today)} />
 			<Field.Description>{m.batch_change_hint()}</Field.Description>
 		</Field.Field>
+		<ReasonField input={t.reason.as('text')} />
 		<SaveBar pending={timing.pending > 0} issues={t.allIssues()?.filter((i) => !i.path?.length)} />
 	</form>
 </Section>
@@ -67,11 +70,7 @@
 		<ChoiceCards
 			legend={m.batch_eligibility()}
 			columns={1}
-			options={[
-				{ value: 'all', label: m.eligibility_all() },
-				{ value: 'junior', label: m.eligibility_junior() },
-				{ value: 'senior', label: m.eligibility_senior() }
-			]}
+			options={optionsOf(eligibilityLabel)}
 			radio={(value: string) => d.eligibility.as('radio', value, batch.eligibility === value)}
 		/>
 		<Field.Field>

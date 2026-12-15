@@ -3,6 +3,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { kindLabel, optionsOf } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -21,12 +22,7 @@
 	<ChoiceCards
 		legend={m.calendar_kind()}
 		columns={1}
-		options={[
-			{ value: 'holiday', label: m.kind_holiday() },
-			{ value: 'cancelled', label: m.kind_cancelled() },
-			{ value: 'rescheduled', label: m.kind_rescheduled() },
-			{ value: 'special', label: m.kind_special() }
-		]}
+		options={optionsOf(kindLabel)}
 		radio={(value: string) => f.kind.as('radio', value, value === 'holiday')}
 	/>
 

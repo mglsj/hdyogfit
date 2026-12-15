@@ -6,16 +6,16 @@ import { formIssues, guard, requireActor } from '#lib/server/guard.ts';
 import {
 	getFamily,
 	getMember,
-	listFamilies,
 	listMembers,
+	memberFormChoices,
 	registerMember,
 	setMemberStatus,
 	updateMember,
 	type RegisterMemberInput
 } from '#lib/server/services/members.ts';
-import { listBatches } from '#lib/server/services/schedule.ts';
 import { can } from '#lib/domain/permissions.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
+import { CATEGORIES } from '#lib/domain/members.ts';
 
 export const getMembers = query(
 	v.object({ search: v.optional(v.string()) }),
@@ -47,21 +47,10 @@ export const getFamilyProfile = query(v.pipe(v.string(), v.uuid()), async (id) =
 /** Everything the add/edit form needs to offer as choices. */
 export const getMemberFormOptions = query(async () => {
 	const actor = requireActor();
-	const [batches, families, members] = await Promise.all([
-		listBatches(db),
-		guard(() => listFamilies(db, actor)),
-		listMembers(db, actor, {})
-	]);
 	const today = studioToday();
 	return {
 		today,
-		batches: batches
-			.filter((b) => !b.activeUntil || b.activeUntil >= today)
-			.map((b) => ({ id: b.id, name: b.name, eligibility: b.eligibility })),
-		families,
-		guardianCandidates: members
-			.filter((m) => m.category === 'senior')
-			.map((m) => ({ id: m.id, fullName: m.fullName })),
+		...(await guard(() => memberFormChoices(db, actor, today))),
 		canWriteNotes: can(actor, 'member.privateNotes')
 	};
 });
@@ -72,7 +61,7 @@ const memberForm = v.object({
 	fullName: v.string(),
 	phone: v.string(),
 	joiningDate: v.string(),
-	category: v.picklist(['junior', 'senior']),
+	category: v.picklist(CATEGORIES),
 	defaultBatchId: v.string(),
 	familyKind: v.optional(v.picklist(['none', 'new', 'existing']), 'none'),
 	familyId: optionalText,
@@ -88,7 +77,9 @@ const memberForm = v.object({
 	address: optionalText,
 	emergencyName: optionalText,
 	emergencyPhone: optionalText,
-	privateNote: v.optional(v.string())
+	privateNote: v.optional(v.string()),
+	// Only shown when editing: why the record changed, for the audit log.
+	reason: optionalText
 });
 
 type MemberForm = v.InferOutput<typeof memberForm>;
@@ -136,7 +127,8 @@ function toInput(data: MemberForm): RegisterMemberInput {
 		address: data.address,
 		emergencyName: data.emergencyName,
 		emergencyPhone: data.emergencyPhone,
-		privateNote: data.privateNote
+		privateNote: data.privateNote,
+		reason: data.reason
 	};
 }
 

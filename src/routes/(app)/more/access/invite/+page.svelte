@@ -2,6 +2,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { optionsOf, roleLabel } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,11 +33,7 @@
 	<ChoiceCards
 		legend={m.access_role()}
 		columns={1}
-		options={[
-			{ value: 'client', label: m.role_client() },
-			{ value: 'instructor', label: m.role_instructor() },
-			{ value: 'owner', label: m.role_owner() }
-		]}
+		options={optionsOf(roleLabel)}
 		radio={(value: string) => f.role.as('radio', value, value === 'client')}
 	/>
 
@@ -55,6 +52,7 @@
 						</span>{/if}
 				</label>
 			{/each}
+			<Field.Error errors={f.memberIds.issues()} />
 		</fieldset>
 	{/if}
 

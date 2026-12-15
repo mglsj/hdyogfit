@@ -1,4 +1,4 @@
-import { ownerOnly } from '../owner-only';
+import { requirePermission } from '../require-permission';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = (event) => ownerOnly(event);
+export const load: LayoutServerLoad = (event) => requirePermission(event, 'finance.view');
