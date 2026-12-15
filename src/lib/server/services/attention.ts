@@ -1,0 +1,189 @@
+import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import type { Database, Db } from '../db/client';
+import {
+	attendance,
+	attendanceOp,
+	attendanceReview,
+	classSession,
+	member,
+	membership,
+	membershipMember,
+	membershipPeriod
+} from '../db/schema';
+import { coverageOn } from '#lib/domain/billing.ts';
+import type { StudioDate } from '#lib/domain/calendar.ts';
+import type { Actor } from '#lib/domain/permissions.ts';
+import { addDays } from '#lib/format.ts';
+import { audit } from './audit';
+import { rebillDay } from './billing';
+import { authorize, RuleError } from './errors';
+import { runningOn } from './memberships';
+
+const ABSENT_STREAK = 7;
+const INACTIVE_DAYS = 30;
+const RENEWAL_NOTICE_DAYS = 7;
+
+/** Members an owner should follow up with today. */
+export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
+	authorize(actor, 'billing.manage');
+
+	const active = await db
+		.select({ id: member.id, fullName: member.fullName, joiningDate: member.joiningDate })
+		.from(member)
+		.where(eq(member.status, 'active'))
+		.orderBy(asc(member.fullName));
+	const ids = active.map((m) => m.id);
+	if (ids.length === 0) return { renewals: [], inactive: [], absentStreak: [] };
+
+	// Who is on which running membership.
+	const plans = await db
+		.select({
+			memberId: membershipMember.memberId,
+			membershipId: membership.id,
+			kind: membership.kind
+		})
+		.from(membershipMember)
+		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+		.where(and(inArray(membershipMember.memberId, ids), runningOn(today)));
+	const planOf = new Map(plans.map((p) => [p.memberId, p]));
+
+	// Monthly renewals due within a week (or a month that has just run out).
+	const monthlyIds = [
+		...new Set(plans.filter((p) => p.kind === 'monthly').map((p) => p.membershipId))
+	];
+	const periods = monthlyIds.length
+		? await db
+				.select()
+				.from(membershipPeriod)
+				.where(inArray(membershipPeriod.membershipId, monthlyIds))
+		: [];
+	const renewals = [];
+	for (const person of active) {
+		const plan = planOf.get(person.id);
+		if (plan?.kind !== 'monthly') continue;
+		const own = periods.filter((p) => p.membershipId === plan.membershipId);
+		const renewsOn = (coverageOn(own, today) ?? own.at(-1))?.to;
+		if (renewsOn && renewsOn <= addDays(today, RENEWAL_NOTICE_DAYS) && !coverageOn(own, renewsOn)) {
+			renewals.push({ ...person, renewsOn });
+		}
+	}
+
+	// Per-class members (or not yet on any plan) who haven't come for 30 days.
+	const lastVisits = await db
+		.select({ memberId: attendance.memberId, last: sql<string>`max(${attendance.date})` })
+		.from(attendance)
+		.where(and(inArray(attendance.memberId, ids), eq(attendance.status, 'present')))
+		.groupBy(attendance.memberId);
+	const lastOf = new Map(lastVisits.map((v) => [v.memberId, v.last]));
+	const since = addDays(today, -INACTIVE_DAYS);
+	const inactive = active
+		.filter((m) => planOf.get(m.id)?.kind !== 'monthly')
+		.map((m) => ({ ...m, lastVisit: lastOf.get(m.id) ?? null }))
+		.filter((m) => (m.lastVisit ?? m.joiningDate) <= since);
+
+	// Seven absences in a row in their own classes.
+	const recent = await db
+		.select({ memberId: attendance.memberId, status: attendance.status, date: attendance.date })
+		.from(attendance)
+		.where(
+			and(
+				inArray(attendance.memberId, ids),
+				gte(attendance.date, addDays(today, -ABSENT_STREAK * 3))
+			)
+		)
+		.orderBy(desc(attendance.date));
+	const absentStreak = active.filter((m) => {
+		const marks = recent.filter((r) => r.memberId === m.id).slice(0, ABSENT_STREAK);
+		return marks.length === ABSENT_STREAK && marks.every((r) => r.status === 'absent');
+	});
+
+	return { renewals, inactive, absentStreak };
+}
+
+/** Marks that weren't applied automatically, oldest first. */
+export async function attendanceReviews(db: Db, actor: Actor) {
+	authorize(actor, 'billing.manage');
+	return db
+		.select({
+			id: attendanceReview.id,
+			detail: attendanceReview.reason,
+			intended: attendanceOp.intended,
+			memberId: attendanceOp.memberId,
+			fullName: member.fullName,
+			date: classSession.date,
+			sessionId: classSession.id
+		})
+		.from(attendanceReview)
+		.innerJoin(attendanceOp, eq(attendanceOp.opId, attendanceReview.opId))
+		.innerJoin(member, eq(member.id, attendanceOp.memberId))
+		.innerJoin(classSession, eq(classSession.id, attendanceOp.sessionId))
+		.where(eq(attendanceReview.status, 'open'))
+		.orderBy(asc(attendanceReview.createdAt));
+}
+
+/** An owner's decision on a held-back mark: apply it as it was meant, or let it go. */
+export async function resolveAttendanceReview(
+	database: Database,
+	actor: Actor,
+	reviewId: string,
+	decision: 'apply' | 'dismiss'
+) {
+	authorize(actor, 'billing.manage');
+	await database.transaction(async (tx) => {
+		const [review] = await tx
+			.select({
+				status: attendanceReview.status,
+				opId: attendanceReview.opId,
+				memberId: attendanceOp.memberId,
+				sessionId: attendanceOp.sessionId,
+				intended: attendanceOp.intended,
+				date: classSession.date
+			})
+			.from(attendanceReview)
+			.innerJoin(attendanceOp, eq(attendanceOp.opId, attendanceReview.opId))
+			.innerJoin(classSession, eq(classSession.id, attendanceOp.sessionId))
+			.where(eq(attendanceReview.id, reviewId))
+			.for('update', { of: attendanceReview });
+		if (!review) throw new RuleError('not_found');
+		if (review.status !== 'open') throw new RuleError('already_resolved');
+
+		if (decision === 'apply') {
+			const [current] = await tx
+				.select()
+				.from(attendance)
+				.where(and(eq(attendance.memberId, review.memberId), eq(attendance.date, review.date)))
+				.for('update');
+			if (current) {
+				await tx
+					.update(attendance)
+					.set({
+						status: review.intended,
+						sessionId: review.sessionId,
+						version: current.version + 1,
+						updatedBy: actor.userId,
+						updatedAt: new Date()
+					})
+					.where(eq(attendance.id, current.id));
+			} else {
+				await tx.insert(attendance).values({
+					memberId: review.memberId,
+					date: review.date,
+					sessionId: review.sessionId,
+					status: review.intended,
+					updatedBy: actor.userId
+				});
+			}
+			await rebillDay(tx, actor, review.memberId, review.date);
+		}
+		await tx
+			.update(attendanceReview)
+			.set({ status: 'resolved', resolvedBy: actor.userId, resolvedAt: new Date() })
+			.where(eq(attendanceReview.id, reviewId));
+		await audit(tx, actor, {
+			action: `attendance.review.${decision}`,
+			entity: 'attendance',
+			entityId: review.memberId,
+			data: { reviewId, date: review.date, intended: review.intended }
+		});
+	});
+}

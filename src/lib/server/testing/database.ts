@@ -13,6 +13,15 @@ export function testDatabase(): Database {
 
 const TABLES = [
 	'audit_event',
+	'attendance_review',
+	'attendance_op',
+	'renewal_review',
+	'charge',
+	'attendance',
+	'class_session',
+	'membership_period',
+	'membership_member',
+	'membership',
 	'calendar_exception',
 	'batch_schedule',
 	'package_price',

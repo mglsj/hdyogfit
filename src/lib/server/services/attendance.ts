@@ -1,0 +1,451 @@
+import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import type { Database, Db } from '../db/client';
+import {
+	attendance,
+	attendanceOp,
+	attendanceReview,
+	batch,
+	classSession,
+	member,
+	membership,
+	membershipMember,
+	membershipPeriod
+} from '../db/schema';
+import { coverageOn, renewalSoon } from '#lib/domain/billing.ts';
+import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
+import { can, type Actor } from '#lib/domain/permissions.ts';
+import { audit } from './audit';
+import { rebillDay } from './billing';
+import { authorize, RuleError } from './errors';
+import { runningOn } from './memberships';
+import { classesOn } from './schedule';
+
+/** One mark or undo, as a device queued it. */
+export type MarkOp = {
+	/** Made by the device, so a retry can be recognised. */
+	opId: string;
+	sessionId: string;
+	memberId: string;
+	intended: 'present' | 'absent';
+	/** The attendance version the device was looking at (0 when there was none). */
+	baseVersion: number;
+};
+
+export type MarkResult = {
+	opId: string;
+	/** `failed`: something unexpected went wrong; nothing was recorded, so the device retries. */
+	result: 'applied' | 'unchanged' | 'review' | 'rejected' | 'failed';
+	/** Why it went to review or was rejected. */
+	detail: string | null;
+	status: 'present' | 'absent' | null;
+	version: number;
+};
+
+async function getSession(db: Db, sessionId: string) {
+	const [found] = await db
+		.select({
+			id: classSession.id,
+			batchId: classSession.batchId,
+			batchName: batch.name,
+			eligibility: batch.eligibility,
+			date: classSession.date,
+			startTime: classSession.startTime,
+			endTime: classSession.endTime,
+			status: classSession.status
+		})
+		.from(classSession)
+		.innerJoin(batch, eq(batch.id, classSession.batchId))
+		.where(eq(classSession.id, sessionId));
+	return found ?? null;
+}
+
+type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
+
+/**
+ * Keeps a class session in step with the calendar: a holiday or cancellation declared after
+ * the roster was opened cancels it, and lifting one reopens it.
+ */
+async function reconcile(db: Db, session: Session): Promise<Session['status']> {
+	if (session.status === 'closed') return 'closed';
+	const planned = (await classesOn(db, session.date)).find((c) => c.batchId === session.batchId);
+	const status = !planned || planned.status === 'cancelled' ? 'cancelled' : 'open';
+	if (status !== session.status) {
+		await db.update(classSession).set({ status }).where(eq(classSession.id, session.id));
+	}
+	return status;
+}
+
+/**
+ * The roster for one batch on one studio date: its own members, plus anyone from another
+ * batch who was marked here. Opening it creates the class session the marks attach to.
+ */
+export async function openRoster(
+	database: Database,
+	actor: Actor,
+	batchId: string,
+	date: StudioDate
+) {
+	authorize(actor, 'attendance.mark', undefined, batchId);
+	const planned = (await classesOn(database.db, date)).find((c) => c.batchId === batchId);
+	if (!planned) throw new RuleError('no_class');
+
+	await database.db
+		.insert(classSession)
+		.values({
+			batchId,
+			date,
+			startTime: planned.startTime,
+			endTime: planned.endTime,
+			status: planned.status === 'cancelled' ? 'cancelled' : 'open'
+		})
+		.onConflictDoNothing();
+	const [{ id: sessionId }] = await database.db
+		.select({ id: classSession.id })
+		.from(classSession)
+		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
+	const found = await getSession(database.db, sessionId);
+	const session = { ...found, status: await reconcile(database.db, found) };
+
+	const marksHere = await database.db
+		.select({ memberId: attendance.memberId })
+		.from(attendance)
+		.where(eq(attendance.sessionId, sessionId));
+	const people = await database.db
+		.select({
+			id: member.id,
+			fullName: member.fullName,
+			category: member.category,
+			defaultBatchId: member.defaultBatchId
+		})
+		.from(member)
+		.where(
+			or(
+				and(eq(member.defaultBatchId, batchId), eq(member.status, 'active')),
+				marksHere.length
+					? inArray(
+							member.id,
+							marksHere.map((m) => m.memberId)
+						)
+					: sql`false`
+			)
+		)
+		.orderBy(asc(sql`lower(${member.fullName})`));
+
+	const marks = people.length
+		? await database.db
+				.select({
+					memberId: attendance.memberId,
+					sessionId: attendance.sessionId,
+					status: attendance.status,
+					version: attendance.version,
+					batchName: batch.name
+				})
+				.from(attendance)
+				.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
+				.innerJoin(batch, eq(batch.id, classSession.batchId))
+				.where(
+					and(
+						inArray(
+							attendance.memberId,
+							people.map((p) => p.id)
+						),
+						eq(attendance.date, date)
+					)
+				)
+		: [];
+
+	const flags = await renewalFlags(
+		database.db,
+		people.map((p) => p.id),
+		date
+	);
+	const entries = [];
+	for (const person of people) {
+		const markRow = marks.find((m) => m.memberId === person.id);
+		const here = markRow ? markRow.sessionId === sessionId : false;
+		entries.push({
+			memberId: person.id,
+			fullName: person.fullName,
+			category: person.category,
+			visitor: person.defaultBatchId !== batchId,
+			status: markRow?.status ?? null,
+			here,
+			/** Where they attended instead, if it was another batch. */
+			elsewhere: markRow && !here && markRow.status === 'present' ? markRow.batchName : null,
+			version: markRow?.version ?? 0,
+			renewal: flags.get(person.id) ?? null
+		});
+	}
+	return { session, entries };
+}
+
+/**
+ * A gentle reminder for staff, for everyone on a roster at once: the monthly membership
+ * has run out, or renews within a week.
+ */
+async function renewalFlags(db: Db, memberIds: string[], date: StudioDate) {
+	const flags = new Map<string, 'expired' | 'soon'>();
+	if (memberIds.length === 0) return flags;
+	const plans = await db
+		.select({ memberId: membershipMember.memberId, membershipId: membership.id })
+		.from(membershipMember)
+		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+		.where(
+			and(
+				inArray(membershipMember.memberId, memberIds),
+				eq(membership.kind, 'monthly'),
+				runningOn(date)
+			)
+		);
+	if (plans.length === 0) return flags;
+	const periods = await db
+		.select()
+		.from(membershipPeriod)
+		.where(
+			inArray(
+				membershipPeriod.membershipId,
+				plans.map((p) => p.membershipId)
+			)
+		);
+	for (const plan of plans) {
+		const covered = coverageOn(
+			periods.filter((p) => p.membershipId === plan.membershipId),
+			date
+		);
+		if (!covered) flags.set(plan.memberId, 'expired');
+		else if (renewalSoon(covered.to, date)) flags.set(plan.memberId, 'soon');
+	}
+	return flags;
+}
+
+/** Active members from other batches who may join this class (eligibility allowing). */
+export async function findVisitors(db: Db, actor: Actor, sessionId: string, search: string) {
+	const session = await getSession(db, sessionId);
+	if (!session) throw new RuleError('not_found');
+	authorize(actor, 'attendance.mark', undefined, session.batchId);
+	const text = search.trim();
+	if (text.length < 2) return [];
+	return db
+		.select({
+			id: member.id,
+			fullName: member.fullName,
+			category: member.category,
+			// So a mark made on them later isn't mistaken for one made on stale data.
+			version: sql<number>`coalesce(${attendance.version}, 0)`.mapWith(Number),
+			status: attendance.status
+		})
+		.from(member)
+		.leftJoin(
+			attendance,
+			and(eq(attendance.memberId, member.id), eq(attendance.date, session.date))
+		)
+		.where(
+			and(
+				eq(member.status, 'active'),
+				ne(member.defaultBatchId, session.batchId),
+				ilike(member.fullName, `%${text}%`),
+				session.eligibility === 'all' ? undefined : eq(member.category, session.eligibility)
+			)
+		)
+		.orderBy(asc(member.fullName))
+		.limit(10);
+}
+
+/**
+ * Applies marks queued by a device, each on its own so one failure doesn't block the
+ * rest. Retries of the same op get the first answer back. Nothing another device did is
+ * ever silently overwritten: a mark made on stale data goes to review instead.
+ */
+export async function applyMarks(
+	database: Database,
+	actor: Actor,
+	date: StudioDate,
+	ops: MarkOp[],
+	today: StudioDate = studioToday()
+): Promise<MarkResult[]> {
+	const results: MarkResult[] = [];
+	for (const op of ops) {
+		try {
+			results.push(await applyMark(database, actor, date, op, today));
+		} catch (error) {
+			// Nothing was recorded for this one; answer the rest and let the device retry it.
+			console.error('attendance mark failed', op.opId, error);
+			results.push({ opId: op.opId, result: 'failed', detail: null, status: null, version: 0 });
+		}
+	}
+	return results;
+}
+
+async function applyMark(
+	database: Database,
+	actor: Actor,
+	date: StudioDate,
+	op: MarkOp,
+	today: StudioDate
+): Promise<MarkResult> {
+	return database.transaction(async (tx) => {
+		// One change at a time per person and day, so devices sending together can't both insert.
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${op.memberId} || ${date}))`);
+		const [seen] = await tx.select().from(attendanceOp).where(eq(attendanceOp.opId, op.opId));
+		if (seen) return answerFor(tx, seen);
+
+		const finish = async (
+			result: Exclude<MarkResult['result'], 'failed'>,
+			detail: string | null
+		) => {
+			await tx.insert(attendanceOp).values({
+				opId: op.opId,
+				memberId: op.memberId,
+				sessionId: op.sessionId,
+				intended: op.intended,
+				result,
+				detail,
+				submittedBy: actor.userId
+			});
+			if (result === 'review') {
+				await tx.insert(attendanceReview).values({ opId: op.opId, reason: detail ?? 'conflict' });
+			}
+			const [current] = await tx
+				.select()
+				.from(attendance)
+				.where(and(eq(attendance.memberId, op.memberId), eq(attendance.date, date)));
+			return {
+				opId: op.opId,
+				result,
+				detail,
+				status: current?.status ?? null,
+				version: current?.version ?? 0
+			};
+		};
+
+		const session = await getSession(tx, op.sessionId);
+		if (!session || session.date !== date) return finish('rejected', 'wrong_session');
+		if (!can(actor, 'attendance.mark', undefined, session.batchId))
+			return finish('rejected', 'forbidden');
+		const status = await reconcile(tx, session);
+		if (status === 'cancelled') return finish('rejected', 'class_cancelled');
+		const [person] = await tx
+			.select({ id: member.id, status: member.status, category: member.category })
+			.from(member)
+			.where(eq(member.id, op.memberId));
+		if (!person) return finish('rejected', 'unknown_member');
+
+		const [current] = await tx
+			.select()
+			.from(attendance)
+			.where(and(eq(attendance.memberId, op.memberId), eq(attendance.date, date)))
+			.for('update');
+		const currentVersion = current?.version ?? 0;
+
+		// Same outcome already recorded (two phones marked the same person): merge.
+		const alreadyThere =
+			(op.intended === 'absent' && (!current || current.status === 'absent')) ||
+			(op.intended === 'present' &&
+				current?.status === 'present' &&
+				current.sessionId === op.sessionId);
+		if (alreadyThere) return finish('unchanged', null);
+
+		if (status === 'closed') return finish('review', 'late_after_close');
+		// Teachers take today's attendance; anything sent on a later day is checked by an owner.
+		if (actor.role !== 'owner' && date !== today) return finish('review', 'late_sync');
+		if (currentVersion !== op.baseVersion) return finish('review', 'changed_on_another_device');
+		// A mark or undo here must not move or clear attendance taken in another class.
+		if (current?.status === 'present' && current.sessionId !== op.sessionId) {
+			return finish('review', 'present_in_another_class');
+		}
+		const eligible =
+			person.status === 'active' &&
+			(session.eligibility === 'all' || session.eligibility === person.category);
+		if (op.intended === 'present' && !eligible) return finish('review', 'not_eligible');
+
+		if (current) {
+			await tx
+				.update(attendance)
+				.set({
+					status: op.intended,
+					sessionId: op.sessionId,
+					version: current.version + 1,
+					updatedBy: actor.userId,
+					updatedAt: new Date()
+				})
+				.where(eq(attendance.id, current.id));
+		} else {
+			await tx.insert(attendance).values({
+				memberId: op.memberId,
+				date,
+				sessionId: op.sessionId,
+				status: op.intended,
+				updatedBy: actor.userId
+			});
+		}
+		await rebillDay(tx, actor, op.memberId, date);
+		return finish('applied', null);
+	});
+}
+
+async function answerFor(db: Db, seen: typeof attendanceOp.$inferSelect): Promise<MarkResult> {
+	const [session] = await db
+		.select({ date: classSession.date })
+		.from(classSession)
+		.where(eq(classSession.id, seen.sessionId));
+	const [current] = session
+		? await db
+				.select()
+				.from(attendance)
+				.where(and(eq(attendance.memberId, seen.memberId), eq(attendance.date, session.date)))
+		: [];
+	return {
+		opId: seen.opId,
+		result: seen.result,
+		detail: seen.detail,
+		status: current?.status ?? null,
+		version: current?.version ?? 0
+	};
+}
+
+/**
+ * Ends a class: everyone expected who wasn't marked anywhere that day becomes absent.
+ * Members who came to another batch keep their attendance there.
+ */
+export async function closeSession(
+	database: Database,
+	actor: Actor,
+	sessionId: string,
+	today: StudioDate = studioToday()
+) {
+	const session = await getSession(database.db, sessionId);
+	if (!session) throw new RuleError('not_found');
+	authorize(actor, 'attendance.mark', undefined, session.batchId);
+	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
+	if ((await reconcile(database.db, session)) !== 'open') throw new RuleError('class_not_open');
+
+	await database.transaction(async (tx) => {
+		const expected = await tx
+			.select({ id: member.id })
+			.from(member)
+			.where(and(eq(member.defaultBatchId, session.batchId), eq(member.status, 'active')));
+		if (expected.length) {
+			await tx
+				.insert(attendance)
+				.values(
+					expected.map((m) => ({
+						memberId: m.id,
+						date: session.date,
+						sessionId,
+						status: 'absent' as const,
+						updatedBy: actor.userId
+					}))
+				)
+				.onConflictDoNothing();
+		}
+		await tx
+			.update(classSession)
+			.set({ status: 'closed', closedBy: actor.userId, closedAt: new Date() })
+			.where(eq(classSession.id, sessionId));
+		await audit(tx, actor, {
+			action: 'session.close',
+			entity: 'class_session',
+			entityId: sessionId
+		});
+	});
+}

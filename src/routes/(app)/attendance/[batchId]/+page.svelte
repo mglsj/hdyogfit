@@ -1,0 +1,429 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { browser } from '$app/env';
+	import Check from '@lucide/svelte/icons/check';
+	import CloudOff from '@lucide/svelte/icons/cloud-off';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import { readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
+	import { studioToday } from '#lib/domain/calendar.ts';
+	import { formatTime } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { cn } from '#lib/utils.js';
+	import { closeClass, getRoster, searchVisitors } from '../attendance.remote';
+	import { attendanceSync } from '../sync.svelte';
+	import type { PageProps } from './$types';
+
+	type Roster = Awaited<ReturnType<typeof getRoster>>;
+	type Entry = Roster['entries'][number];
+	type Visitor = Awaited<ReturnType<typeof searchVisitors>>[number];
+
+	let { data, params }: PageProps = $props();
+
+	// The roster is fetched in the browser only, so the page itself holds no member data
+	// and can be kept for opening offline.
+	const sync = $derived(browser ? attendanceSync(data.userId) : null);
+	let roster = $state<Roster | null>(null);
+	let fromCopy = $state(false);
+	let problem = $state<string | null>(null);
+	let loading = $state(true);
+
+	/** Fetches the roster; `again` skips the copy the app already holds. */
+	async function load(again = false) {
+		try {
+			const query = getRoster({ batchId: params.batchId });
+			if (again) await query.refresh();
+			const fresh = await query;
+			roster = fresh;
+			fromCopy = false;
+			problem = null;
+			writeCache(localStorage, rosterKey(data.userId, params.batchId, fresh.session.date), fresh);
+			keepPageForOffline();
+		} catch (e) {
+			const status = (e as { status?: number }).status;
+			if (status && status < 500) {
+				problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
+			} else {
+				const copy = readCache<Roster>(
+					localStorage,
+					rosterKey(data.userId, params.batchId, studioToday())
+				);
+				if (copy) {
+					roster = copy;
+					fromCopy = true;
+				} else {
+					problem = m.attendance_no_copy();
+				}
+			}
+		} finally {
+			loading = false;
+		}
+	}
+
+	/**
+	 * Opening a class from the list is an in-app navigation the service worker never sees,
+	 * so store this page (which holds no member data) for opening offline later.
+	 */
+	function keepPageForOffline() {
+		void globalThis.caches
+			?.open('pages')
+			// Not location: during an in-app navigation it can still show the previous page.
+			.then((cache) => cache.add(`/attendance/${params.batchId}`))
+			.catch(() => {});
+	}
+
+	onMount(() => {
+		void load();
+		return sync?.onSynced(() => void load(true));
+	});
+
+	const pending = $derived(
+		roster ? (sync?.queue.filter((q) => q.sessionId === roster?.session.id) ?? []) : []
+	);
+
+	/** This phone's newest unsent tick for someone, if any. */
+	function lastQueued(memberId: string) {
+		return [...pending].reverse().find((q) => q.memberId === memberId);
+	}
+
+	/** What the screen shows: this phone's unsent tick wins over the last known state. */
+	function shown(entry: Entry): 'present' | 'absent' | null {
+		const queued = lastQueued(entry.memberId);
+		if (queued) return queued.intended;
+		return entry.here ? entry.status : null;
+	}
+
+	/** Visitors ticked on this phone who aren't on the roster yet. */
+	const queuedVisitors = $derived(
+		pending.filter(
+			(q) =>
+				q === lastQueued(q.memberId) &&
+				q.intended === 'present' &&
+				!roster?.entries.some((e) => e.memberId === q.memberId)
+		)
+	);
+
+	const open = $derived(roster?.session.status === 'open');
+	const presentCount = $derived(
+		(roster?.entries.filter((e) => shown(e) === 'present').length ?? 0) + queuedVisitors.length
+	);
+	const totalCount = $derived((roster?.entries.length ?? 0) + queuedVisitors.length);
+
+	function toggle(entry: Entry) {
+		if (!roster || !sync) return;
+		sync.mark({
+			date: roster.session.date,
+			batchId: params.batchId,
+			sessionId: roster.session.id,
+			memberId: entry.memberId,
+			intended: shown(entry) === 'present' ? 'absent' : 'present',
+			baseVersion: entry.version,
+			fullName: entry.fullName
+		});
+	}
+
+	// Someone from another batch.
+	let search = $state('');
+	let visitors = $state<Visitor[]>([]);
+	let searched = $state(false);
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function onSearch() {
+		clearTimeout(searchTimer);
+		searched = false;
+		if (search.trim().length < 2 || !roster) {
+			visitors = [];
+			return;
+		}
+		const sessionId = roster.session.id;
+		searchTimer = setTimeout(() => void findVisitorsNow(sessionId), 300);
+	}
+
+	async function findVisitorsNow(sessionId: string) {
+		try {
+			visitors = await searchVisitors({ sessionId, search });
+		} catch {
+			visitors = [];
+		}
+		searched = true;
+	}
+
+	function addVisitor(visitor: Visitor) {
+		if (!roster || !sync) return;
+		sync.mark({
+			date: roster.session.date,
+			batchId: params.batchId,
+			sessionId: roster.session.id,
+			memberId: visitor.id,
+			intended: 'present',
+			baseVersion: visitor.version,
+			fullName: visitor.fullName
+		});
+		search = '';
+		visitors = [];
+	}
+
+	// Finishing the class.
+	let confirmFinish = $state(false);
+	let finishing = $state(false);
+	async function finish() {
+		if (!roster) return;
+		finishing = true;
+		try {
+			await closeClass(roster.session.id);
+			confirmFinish = false;
+			await load(true);
+		} catch (e) {
+			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
+		} finally {
+			finishing = false;
+		}
+	}
+
+	const savedAt = $derived(
+		sync?.lastSync
+			? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(
+					sync.lastSync
+				)
+			: null
+	);
+</script>
+
+<PageHeader title={roster?.session.batchName ?? m.attendance_title()} back="/attendance" />
+
+{#if roster}
+	<p class="-mt-3 mb-3 text-muted-foreground">
+		{formatTime(roster.session.startTime)} – {formatTime(roster.session.endTime)}
+		· {open ? m.attendance_open() : m.attendance_done()}
+	</p>
+{/if}
+
+<!-- Is everything saved? Always visible, in plain words. -->
+{#if sync}
+	<div
+		class={cn(
+			'sticky top-0 z-30 -mx-4 mb-4 flex items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
+			pending.length || !sync.online ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'
+		)}
+		role="status"
+		aria-live="polite"
+	>
+		{#if !sync.online}<CloudOff class="size-5 shrink-0" />{/if}
+		<div class="flex-1 text-base">
+			{#if sync.queue.length}
+				<p class="font-medium">
+					{sync.queue.length === 1
+						? m.attendance_waiting_one()
+						: m.attendance_waiting({ count: sync.queue.length })}
+				</p>
+			{:else}
+				<p class="font-medium">{m.attendance_all_saved()}</p>
+			{/if}
+			{#if savedAt}<p class="text-sm text-muted-foreground">
+					{m.attendance_saved_at({ time: savedAt })}
+				</p>{/if}
+		</div>
+		{#if sync.queue.length}
+			<Button variant="outline" size="lg" onclick={() => sync.flush()} disabled={sync.sending}>
+				<RefreshCw class={cn(sync.sending && 'animate-spin')} data-icon="inline-start" />
+				{m.attendance_send_now()}
+			</Button>
+		{/if}
+	</div>
+{/if}
+
+{#if sync && !sync.online}
+	<Alert.Root class="mb-4">
+		<Alert.Description class="text-base">
+			{fromCopy ? m.attendance_offline_copy() : m.attendance_offline()}
+		</Alert.Description>
+	</Alert.Root>
+{/if}
+
+{#if sync?.problems.length}
+	<Alert.Root variant="destructive" class="mb-4">
+		<Alert.Description class="flex flex-col gap-2 text-base">
+			{#each sync.problems as p (p.opId)}
+				<p>
+					{p.result === 'review'
+						? m.attendance_review({ name: p.fullName ?? '' })
+						: m.attendance_rejected({ name: p.fullName ?? '' })}
+				</p>
+			{/each}
+			<Button variant="outline" class="self-start" onclick={() => sync.dismissProblems()}>
+				{m.attendance_ok()}
+			</Button>
+		</Alert.Description>
+	</Alert.Root>
+{/if}
+
+{#if problem}
+	<Alert.Root class="mb-4">
+		<Alert.Description class="text-base">{problem}</Alert.Description>
+	</Alert.Root>
+{/if}
+
+{#if loading}
+	<p class="text-muted-foreground">…</p>
+{:else if roster}
+	{#if roster.session.status === 'cancelled'}
+		<Alert.Root><Alert.Description>{m.attendance_cancelled_today()}</Alert.Description></Alert.Root>
+	{:else}
+		<p class="mb-2 text-lg font-medium">
+			{m.attendance_count({ present: presentCount, total: totalCount })}
+		</p>
+
+		<ul class="flex flex-col gap-2">
+			{#each roster.entries as entry (entry.memberId)}
+				{@const state = shown(entry)}
+				<li>
+					{#if entry.elsewhere}
+						<div class="flex min-h-16 items-center gap-3 rounded-xl border bg-muted px-4 py-3">
+							<span class="flex-1 text-lg">{entry.fullName}</span>
+							<span class="text-muted-foreground">
+								{m.attendance_came_to({ batch: entry.elsewhere })}
+							</span>
+						</div>
+					{:else}
+						<button
+							type="button"
+							aria-pressed={state === 'present'}
+							onclick={() => toggle(entry)}
+							class={cn(
+								'flex min-h-16 w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-colors active:scale-[0.99]',
+								state === 'present'
+									? 'border-primary bg-primary/10'
+									: 'border-border bg-card hover:bg-muted'
+							)}
+						>
+							<span class="flex flex-1 flex-col">
+								<span class="text-lg font-medium">{entry.fullName}</span>
+								<span class="flex flex-wrap gap-1">
+									{#if entry.visitor}<Badge variant="secondary">
+											{m.attendance_visitor()}
+										</Badge>{/if}
+									{#if entry.renewal === 'soon'}<Badge variant="outline">
+											{m.attendance_renewal_soon()}
+										</Badge>{/if}
+									{#if entry.renewal === 'expired'}<Badge variant="destructive">
+											{m.attendance_renewal_expired()}
+										</Badge>{/if}
+									{#if state === 'absent'}<span class="text-sm text-muted-foreground">
+											{m.attendance_absent()}
+										</span>{/if}
+								</span>
+							</span>
+							<span
+								class={cn(
+									'flex size-11 shrink-0 items-center justify-center rounded-full border-2',
+									state === 'present'
+										? 'border-primary bg-primary text-primary-foreground'
+										: 'border-muted-foreground/40'
+								)}
+							>
+								{#if state === 'present'}<Check class="size-7" strokeWidth={3} />{/if}
+							</span>
+							<span class="sr-only">
+								{state === 'present' ? m.attendance_here() : m.attendance_not_marked()}
+							</span>
+						</button>
+					{/if}
+				</li>
+			{/each}
+			{#each queuedVisitors as q (q.opId)}
+				<li>
+					<div
+						class="flex min-h-16 items-center gap-3 rounded-xl border-2 border-primary bg-primary/10 px-4 py-3"
+					>
+						<span class="flex flex-1 flex-col">
+							<span class="text-lg font-medium">{q.fullName}</span>
+							<Badge variant="secondary" class="self-start">{m.attendance_visitor()}</Badge>
+						</span>
+						<span
+							class="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
+						>
+							<Check class="size-7" strokeWidth={3} />
+						</span>
+					</div>
+				</li>
+			{/each}
+		</ul>
+
+		{#if open && !fromCopy}
+			<section class="mt-6 rounded-xl border p-4">
+				<label for="visitor-search" class="mb-2 flex items-center gap-2 text-base font-medium">
+					<UserPlus class="size-5" />
+					{m.attendance_visitor_title()}
+				</label>
+				<Input
+					id="visitor-search"
+					class="h-12 text-base"
+					placeholder={m.attendance_visitor_search()}
+					autocomplete="off"
+					bind:value={search}
+					oninput={onSearch}
+				/>
+				{#if visitors.length}
+					<ul class="mt-2 flex flex-col gap-1">
+						{#each visitors as visitor (visitor.id)}
+							<li>
+								<Button
+									variant="outline"
+									size="xl"
+									class="w-full justify-start"
+									onclick={() => addVisitor(visitor)}
+								>
+									<UserPlus data-icon="inline-start" />
+									{visitor.fullName}
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{:else if searched}
+					<p class="mt-2 text-muted-foreground">{m.attendance_visitor_none()}</p>
+				{/if}
+			</section>
+		{/if}
+
+		{#if open}
+			<div class="mt-6">
+				{#if pending.length}
+					<p class="mb-2 text-muted-foreground">{m.attendance_finish_wait()}</p>
+				{/if}
+				<Button
+					size="xl"
+					class="w-full"
+					disabled={pending.length > 0 || fromCopy}
+					onclick={() => (confirmFinish = true)}
+				>
+					{m.attendance_finish()}
+				</Button>
+			</div>
+		{:else if roster.session.status === 'closed'}
+			<p class="mt-6 text-muted-foreground">{m.attendance_finished()}</p>
+		{/if}
+	{/if}
+{/if}
+
+<AlertDialog.Root bind:open={confirmFinish}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.attendance_finish_title()}</AlertDialog.Title>
+			<AlertDialog.Description class="text-base">
+				{m.attendance_finish_body()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action class="h-12" onclick={finish} disabled={finishing}>
+				{m.attendance_finish()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

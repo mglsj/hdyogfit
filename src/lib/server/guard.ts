@@ -51,3 +51,14 @@ export async function guard<T>(fn: () => T | Promise<T>, issue?: unknown): Promi
 		throw e;
 	}
 }
+
+/** Like `guard`, for queries and commands: rule failures become 400s with translated text. */
+export async function guardCall<T>(fn: () => T | Promise<T>): Promise<T> {
+	try {
+		return await fn();
+	} catch (e) {
+		if (e instanceof ForbiddenError) error(403, m.not_allowed());
+		if (e instanceof RuleError) error(400, ruleMessage(e.code));
+		throw e;
+	}
+}

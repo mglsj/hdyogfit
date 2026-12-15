@@ -1,0 +1,558 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { attendance, charge, membership, packagePrice, renewalReview } from '../db/schema';
+import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { applyMarks, closeSession, openRoster, type MarkOp } from './attendance';
+import { openRenewalReviews, resolveRenewal } from './billing';
+import { createMembership, endMembership, membershipsOf } from './memberships';
+import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
+import { seedPackages } from './packages';
+import { addCalendarException, createBatch } from './schedule';
+import { ForbiddenError, RuleError } from './errors';
+import type { Actor } from '#lib/domain/permissions.ts';
+
+const database = testDatabase();
+let owner: Actor;
+let instructor: Actor;
+let morningId: string;
+let eveningId: string;
+let parentId: string;
+let childId: string;
+
+// A Monday and the Tuesday after it.
+const MONDAY = '2026-06-01';
+const TUESDAY = '2026-06-02';
+
+const batch = (
+	name: string,
+	startTime: string,
+	endTime: string,
+	instructorUserId: string | null
+) => ({
+	name,
+	capacity: null,
+	eligibility: 'all' as const,
+	activeFrom: '2026-04-01',
+	weekdays: [1, 2, 3, 4, 5, 6],
+	startTime,
+	endTime,
+	instructorUserId
+});
+
+beforeEach(async () => {
+	await resetDatabase(database);
+	owner = await createUserWithRole(database, 'owner');
+	instructor = await createUserWithRole(database, 'instructor');
+	await seedPackages(database.db, '2026-04-01');
+	morningId = (await createBatch(database, owner, batch('Morning', '05:45', '06:45', null))).id;
+	eveningId = (
+		await createBatch(database, owner, batch('Evening', '17:00', '18:00', instructor.userId))
+	).id;
+	instructor = { ...instructor, batchIds: [eveningId] };
+	const base: RegisterMemberInput = {
+		fullName: 'Meera Mehta',
+		phone: '9111111111',
+		joiningDate: '2026-04-01',
+		category: 'senior',
+		defaultBatchId: morningId,
+		family: { kind: 'none' },
+		guardians: []
+	};
+	parentId = (await registerMember(database, owner, base)).id;
+	childId = (
+		await registerMember(database, owner, {
+			...base,
+			fullName: 'Arjun Mehta',
+			category: 'junior',
+			defaultBatchId: eveningId,
+			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
+		})
+	).id;
+});
+
+const mark = (
+	sessionId: string,
+	memberId: string,
+	intended: 'present' | 'absent' = 'present',
+	baseVersion = 0
+): MarkOp => ({ opId: crypto.randomUUID(), sessionId, memberId, intended, baseVersion });
+
+async function dayCharges(memberId: string, date: string) {
+	const [m] = await membershipsOf(database.db, memberId);
+	const rows = await database.db
+		.select()
+		.from(charge)
+		.where(and(eq(charge.membershipId, m.id), eq(charge.date, date)));
+	return rows.map((r) => r.amountPaise);
+}
+
+describe('roster', () => {
+	it('lists a batch’s members for a day and records one mark', async () => {
+		const roster = await openRoster(database, owner, morningId, MONDAY);
+		expect(roster.entries.map((e) => e.fullName)).toEqual(['Meera Mehta']);
+
+		const [result] = await applyMarks(database, owner, MONDAY, [mark(roster.session.id, parentId)]);
+		expect(result).toMatchObject({ result: 'applied', version: 1 });
+		const after = await openRoster(database, owner, morningId, MONDAY);
+		expect(after.entries[0]).toMatchObject({ status: 'present', here: true, version: 1 });
+	});
+
+	it('answers a retried mark with the first result instead of repeating it', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const op = mark(session.id, parentId);
+		const [first] = await applyMarks(database, owner, MONDAY, [op]);
+		const [retry] = await applyMarks(database, owner, MONDAY, [op]);
+		expect(retry).toEqual(first);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
+	});
+
+	it('keeps exactly one mark and one charge when two devices mark the same person', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const [a] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		const [b] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		expect(a.result).toBe('applied');
+		expect(b.result).toBe('unchanged');
+		const rows = await database.db
+			.select()
+			.from(attendance)
+			.where(eq(attendance.memberId, parentId));
+		expect(rows).toHaveLength(1);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
+	});
+
+	it('keeps one mark and one charge when two devices send at the same instant', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const results = await Promise.all([
+			applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]),
+			applyMarks(database, owner, MONDAY, [mark(session.id, parentId)])
+		]);
+		expect(
+			results
+				.flat()
+				.map((r) => r.result)
+				.sort()
+		).toEqual(['applied', 'unchanged']);
+		const rows = await database.db
+			.select()
+			.from(attendance)
+			.where(eq(attendance.memberId, parentId));
+		expect(rows).toHaveLength(1);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
+	});
+
+	it('sends contradictory marks from another device to review instead of overwriting', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		// A second phone, still showing nobody marked, tries to undo.
+		const [stale] = await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId, 'absent', 0)
+		]);
+		expect(stale.result).toBe('review');
+		const after = await openRoster(database, owner, morningId, MONDAY);
+		expect(after.entries[0].status).toBe('present');
+	});
+
+	it('allows one attendance per member per day across batches', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(morning.session.id, parentId)]);
+		const [second] = await applyMarks(database, owner, MONDAY, [
+			mark(evening.session.id, parentId, 'present', 1)
+		]);
+		expect(second.result).toBe('review');
+	});
+
+	it('lets a member from another batch attend, and never marks them absent at home', async () => {
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, parentId)]);
+
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		expect(morning.entries[0]).toMatchObject({
+			status: 'present',
+			here: false,
+			elsewhere: 'Evening'
+		});
+		await closeSession(database, owner, morning.session.id);
+		const rows = await database.db
+			.select()
+			.from(attendance)
+			.where(eq(attendance.memberId, parentId));
+		expect(rows.map((r) => r.status)).toEqual(['present']);
+	});
+
+	it('marks everyone left unmarked as absent when the class is closed', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await closeSession(database, owner, session.id);
+		const after = await openRoster(database, owner, morningId, MONDAY);
+		expect(after.session.status).toBe('closed');
+		expect(after.entries[0].status).toBe('absent');
+	});
+
+	it('sends marks that arrive after the class was closed to review', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await closeSession(database, owner, session.id);
+		const [late] = await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId, 'present', 1)
+		]);
+		expect(late.result).toBe('review');
+	});
+
+	it('lets an instructor take only their own batch, even on a retry', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		await expect(openRoster(database, instructor, morningId, MONDAY)).rejects.toBeInstanceOf(
+			ForbiddenError
+		);
+		const [result] = await applyMarks(database, instructor, MONDAY, [
+			mark(morning.session.id, parentId)
+		]);
+		expect(result.result).toBe('rejected');
+	});
+
+	it('rejects a mark sent for a different day than its class', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const [result] = await applyMarks(database, owner, TUESDAY, [mark(session.id, parentId)]);
+		expect(result.result).toBe('rejected');
+	});
+
+	it('refuses a roster on a day the batch has no class', async () => {
+		await expect(openRoster(database, owner, morningId, '2026-06-07')).rejects.toEqual(
+			new RuleError('no_class')
+		);
+	});
+});
+
+describe('day rates', () => {
+	beforeEach(async () => {
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [parentId, childId],
+			startDate: '2026-04-01'
+		});
+	});
+
+	it('leaves ₹20 due when the child joins after the parent paid ₹50', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(morning.session.id, parentId)]);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId)]);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000, 2000]);
+	});
+
+	it('bills a pair once when both arrive at the same instant', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await Promise.all([
+			applyMarks(database, owner, MONDAY, [mark(morning.session.id, parentId)]),
+			applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId)])
+		]);
+		const total = (await dayCharges(parentId, MONDAY)).reduce((a, b) => a + b, 0);
+		expect(total).toBe(7000);
+	});
+
+	it('reverses the difference when the child’s attendance is undone', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [
+			mark(morning.session.id, parentId),
+			mark(evening.session.id, childId)
+		]);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId, 'absent', 1)]);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000, 2000, -2000]);
+	});
+
+	it('charges unpaired relatives their own rate', async () => {
+		const neighbour = await registerMember(database, owner, {
+			fullName: 'Neighbour Nair',
+			phone: '9222222222',
+			joiningDate: '2026-04-01',
+			category: 'senior',
+			defaultBatchId: morningId,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, neighbour.id)]);
+		expect(await dayCharges(neighbour.id, MONDAY)).toEqual([5000]);
+	});
+});
+
+describe('renewal review', () => {
+	let membershipId: string;
+
+	beforeEach(async () => {
+		membershipId = (
+			await createMembership(database, owner, {
+				kind: 'monthly',
+				packageId: 'senior',
+				memberIds: [parentId],
+				startDate: '2026-04-15'
+			})
+		).id;
+	});
+
+	async function attendAfterExpiry() {
+		// Paid 15 April – 15 May; comes again on 1 June.
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		return (await openRenewalReviews(database.db, owner))[0];
+	}
+
+	it('keeps attendance after expiry and asks an owner what to do, without creating debt', async () => {
+		const review = await attendAfterExpiry();
+		expect(review).toMatchObject({ memberId: parentId, date: MONDAY, membershipId });
+		const charges = await database.db
+			.select()
+			.from(charge)
+			.where(eq(charge.membershipId, membershipId));
+		expect(charges.map((c) => c.kind)).toEqual(['month']);
+	});
+
+	it('renews from expiry when the visit falls in the next month', async () => {
+		const { session } = await openRoster(database, owner, morningId, '2026-05-20');
+		await applyMarks(database, owner, '2026-05-20', [mark(session.id, parentId)]);
+		const [review] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, review.id, { decision: 'renew_from_expiry' });
+		const [m] = await membershipsOf(database.db, parentId);
+		expect(m.periods.map((p) => [p.from, p.to])).toEqual([
+			['2026-04-15', '2026-05-15'],
+			['2026-05-15', '2026-06-15']
+		]);
+		expect(await openRenewalReviews(database.db, owner)).toEqual([]);
+	});
+
+	it('restarts from the visit, setting a new renewal day', async () => {
+		const review = await attendAfterExpiry();
+		await resolveRenewal(database, owner, review.id, { decision: 'restart' });
+		const [m] = await membershipsOf(database.db, parentId);
+		expect(m.anchorDate).toBe(MONDAY);
+		expect(m.periods.at(-1)).toMatchObject({ from: MONDAY, to: '2026-07-01' });
+	});
+
+	it('can charge the single visit, or waive it with a reason', async () => {
+		const review = await attendAfterExpiry();
+		await expect(resolveRenewal(database, owner, review.id, { decision: 'waive' })).rejects.toEqual(
+			new RuleError('reason_required', 'reason')
+		);
+		await resolveRenewal(database, owner, review.id, { decision: 'charge_once' });
+		const visits = await database.db
+			.select()
+			.from(charge)
+			.where(and(eq(charge.membershipId, membershipId), eq(charge.kind, 'visit')));
+		expect(visits.map((v) => v.amountPaise)).toEqual([5000]);
+	});
+
+	it('does not let an instructor renew, even by retrying', async () => {
+		const review = await attendAfterExpiry();
+		await expect(
+			resolveRenewal(database, instructor, review.id, { decision: 'renew_from_expiry' })
+		).rejects.toBeInstanceOf(ForbiddenError);
+		const [still] = await database.db
+			.select()
+			.from(renewalReview)
+			.where(eq(renewalReview.id, review.id));
+		expect(still.status).toBe('open');
+	});
+
+	it('withdraws the question when the visit is undone', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId, 'absent', 1)]);
+		expect(await openRenewalReviews(database.db, owner)).toEqual([]);
+	});
+});
+
+describe('safety checks on queued marks', () => {
+	it('never lets an undo in one class clear attendance from another', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, parentId)]);
+		const [undo] = await applyMarks(database, owner, MONDAY, [
+			mark(morning.session.id, parentId, 'absent', 1)
+		]);
+		expect(undo).toMatchObject({ result: 'review', detail: 'present_in_another_class' });
+		const after = await openRoster(database, owner, eveningId, MONDAY);
+		expect(after.entries.find((e) => e.memberId === parentId)?.status).toBe('present');
+	});
+
+	it('sends a teacher’s marks that arrive on a later day to the owner', async () => {
+		const { session } = await openRoster(database, instructor, eveningId, MONDAY);
+		const [late] = await applyMarks(
+			database,
+			instructor,
+			MONDAY,
+			[mark(session.id, childId)],
+			TUESDAY
+		);
+		expect(late).toMatchObject({ result: 'review', detail: 'late_sync' });
+		await expect(closeSession(database, instructor, session.id, TUESDAY)).rejects.toEqual(
+			new RuleError('class_not_today')
+		);
+		const [onTime] = await applyMarks(
+			database,
+			instructor,
+			MONDAY,
+			[mark(session.id, childId)],
+			MONDAY
+		);
+		expect(onTime.result).toBe('applied');
+	});
+
+	it('follows a holiday declared after the roster was opened', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await addCalendarException(database, owner, {
+			date: MONDAY,
+			batchId: null,
+			kind: 'holiday',
+			reason: 'Festival'
+		});
+		const [result] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		expect(result).toMatchObject({ result: 'rejected', detail: 'class_cancelled' });
+		await expect(closeSession(database, owner, session.id)).rejects.toEqual(
+			new RuleError('class_not_open')
+		);
+		expect((await openRoster(database, owner, morningId, MONDAY)).session.status).toBe('cancelled');
+	});
+
+	it('asks the owner about people who may no longer join the class', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await setMemberStatus(database, owner, parentId, 'inactive');
+		const [inactive] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		expect(inactive).toMatchObject({ result: 'review', detail: 'not_eligible' });
+
+		const kidsId = (
+			await createBatch(database, owner, {
+				...batch('Kids', '16:00', '16:45', null),
+				eligibility: 'junior'
+			})
+		).id;
+		const kids = await openRoster(database, owner, kidsId, MONDAY);
+		const neighbour = await registerMember(database, owner, {
+			fullName: 'Neighbour Nair',
+			phone: '9222222222',
+			joiningDate: '2026-04-01',
+			category: 'senior',
+			defaultBatchId: morningId,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const [adult] = await applyMarks(database, owner, MONDAY, [
+			mark(kids.session.id, neighbour.id)
+		]);
+		expect(adult).toMatchObject({ result: 'review', detail: 'not_eligible' });
+	});
+
+	it('answers every mark even when one of them fails, and lets the failed one retry', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await database.db.delete(packagePrice).where(eq(packagePrice.packageId, 'junior'));
+		const child = mark(evening.session.id, childId);
+		const results = await applyMarks(database, owner, MONDAY, [
+			child,
+			mark(morning.session.id, parentId)
+		]);
+		expect(results.map((r) => r.result)).toEqual(['failed', 'applied']);
+
+		await seedPackages(database.db, '2026-04-01');
+		const [retry] = await applyMarks(database, owner, MONDAY, [child]);
+		expect(retry.result).toBe('applied');
+	});
+
+	it('shows staff when a monthly membership renews within a week', async () => {
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'senior',
+			memberIds: [parentId],
+			startDate: '2026-05-05'
+		});
+		const { entries } = await openRoster(database, owner, morningId, MONDAY);
+		expect(entries.find((e) => e.memberId === parentId)?.renewal).toBe('soon');
+	});
+});
+
+describe('default per-class membership', () => {
+	it('starts on the visit, not overlapping a plan that ended before it', async () => {
+		const { id } = await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'senior',
+			memberIds: [parentId],
+			startDate: '2026-04-01'
+		});
+		await endMembership(database, owner, id, '2026-05-01');
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		const [latest] = await membershipsOf(database.db, parentId);
+		expect(latest).toMatchObject({ startDate: MONDAY, endedOn: null });
+	});
+
+	it('stops where an already planned membership begins', async () => {
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'senior',
+			memberIds: [parentId],
+			startDate: '2026-07-01'
+		});
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		const plans = await database.db.select().from(membership);
+		expect(plans.find((p) => p.kind === 'per_class')).toMatchObject({
+			startDate: MONDAY,
+			endedOn: '2026-07-01'
+		});
+	});
+});
+
+describe('renewal review corrections', () => {
+	let membershipId: string;
+	beforeEach(async () => {
+		membershipId = (
+			await createMembership(database, owner, {
+				kind: 'monthly',
+				packageId: 'senior',
+				memberIds: [parentId],
+				startDate: '2026-04-15'
+			})
+		).id;
+	});
+
+	async function visit(date: string) {
+		const { session } = await openRoster(database, owner, morningId, date);
+		await applyMarks(database, owner, date, [mark(session.id, parentId)]);
+		return session;
+	}
+
+	it('takes back a one-class charge when that visit is undone', async () => {
+		const session = await visit(MONDAY);
+		const [review] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, review.id, { decision: 'charge_once' });
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId, 'absent', 1)]);
+		const visits = await database.db
+			.select()
+			.from(charge)
+			.where(and(eq(charge.membershipId, membershipId), eq(charge.kind, 'visit')));
+		expect(visits.map((v) => v.amountPaise)).toEqual([5000, -5000]);
+	});
+
+	it('never adds a month that overlaps one already paid', async () => {
+		await visit('2026-05-18');
+		await visit(MONDAY);
+		const reviews = await openRenewalReviews(database.db, owner);
+		const later = reviews.find((r) => r.date === MONDAY)!;
+		const earlier = reviews.find((r) => r.date === '2026-05-18')!;
+		await resolveRenewal(database, owner, later.id, { decision: 'restart' });
+		await expect(
+			resolveRenewal(database, owner, earlier.id, { decision: 'restart' })
+		).rejects.toEqual(new RuleError('overlaps_paid_month', 'decision'));
+		// Renewing from the old date would run into June, which is already paid.
+		await expect(
+			resolveRenewal(database, owner, earlier.id, { decision: 'renew_from_expiry' })
+		).rejects.toEqual(new RuleError('overlaps_paid_month', 'decision'));
+		await resolveRenewal(database, owner, earlier.id, { decision: 'charge_once' });
+		const [m] = await membershipsOf(database.db, parentId);
+		expect(m.periods.map((p) => [p.from, p.to])).toEqual([
+			['2026-04-15', '2026-05-15'],
+			[MONDAY, '2026-07-01']
+		]);
+	});
+});

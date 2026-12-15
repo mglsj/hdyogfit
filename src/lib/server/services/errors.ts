@@ -20,6 +20,11 @@ export class RuleError extends Error {
 }
 
 /** Throws ForbiddenError unless the actor may perform the action. */
-export function authorize(actor: Actor, action: Action, member?: MemberTarget): void {
-	if (!can(actor, action, member)) throw new ForbiddenError(action);
+export function authorize(
+	actor: Actor,
+	action: Action,
+	member?: MemberTarget,
+	batchId?: string
+): void {
+	if (!can(actor, action, member, batchId)) throw new ForbiddenError(action);
 }

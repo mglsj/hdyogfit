@@ -110,3 +110,37 @@ export function mainNav(page: Page) {
 export async function expectNavItems(page: Page, labels: string[]) {
 	await expect(mainNav(page).getByRole('link')).toHaveText(labels);
 }
+
+/** The e2e database, for arranging and checking what a journey can't see on screen. */
+export async function e2eDatabase() {
+	const { createDatabase } = await import('../src/lib/server/db/client');
+	const { E2E_DATABASE_URL } = await import('../playwright.config');
+	return createDatabase(E2E_DATABASE_URL);
+}
+
+/** A fresh synthetic adult in a batch, so journeys don't share attendance between runs. */
+export async function addMember(fullName: string, batchName: string) {
+	const database = await e2eDatabase();
+	const { eq } = await import('drizzle-orm');
+	const [found] = await database.db.select().from(batch).where(eq(batch.name, batchName));
+	const [created] = await database.db
+		.insert(member)
+		.values({
+			fullName,
+			phone: '+919333333333',
+			joiningDate: '2026-04-01',
+			category: 'senior',
+			defaultBatchId: found.id
+		})
+		.returning({ id: member.id });
+	return created.id;
+}
+
+/** True on Sundays in India, when the seeded batches have no class. */
+export function isStudioSunday() {
+	const weekday = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'Asia/Kolkata',
+		weekday: 'short'
+	}).format(new Date());
+	return weekday === 'Sun';
+}

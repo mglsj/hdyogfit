@@ -50,3 +50,18 @@ describe('can', () => {
 		expect(can(parent, 'member.view')).toBe(false);
 	});
 });
+
+describe('can: attendance and billing', () => {
+	it('lets staff take attendance, instructors only for their own batches', () => {
+		expect(can(owner, 'attendance.mark', undefined, 'evening')).toBe(true);
+		expect(can(instructor, 'attendance.mark', undefined, 'morning')).toBe(true);
+		expect(can(instructor, 'attendance.mark', undefined, 'evening')).toBe(false);
+		expect(can(parent, 'attendance.mark', undefined, 'evening')).toBe(false);
+	});
+
+	it('keeps renewals, memberships and charges with owners', () => {
+		expect(can(owner, 'billing.manage')).toBe(true);
+		expect(can(instructor, 'billing.manage')).toBe(false);
+		expect(can(parent, 'billing.manage')).toBe(false);
+	});
+});

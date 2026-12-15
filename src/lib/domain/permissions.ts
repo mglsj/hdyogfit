@@ -21,10 +21,19 @@ export type Action =
 	| 'access.manage'
 	| 'schedule.manage'
 	| 'packages.manage'
-	| 'finance.view';
+	| 'finance.view'
+	/** Take a batch's attendance (pass the batch id). */
+	| 'attendance.mark'
+	/** Memberships, renewals and charges. */
+	| 'billing.manage';
 
 /** The single source of truth for who may do what (docs/PERMISSIONS.md). */
-export function can(actor: Actor, action: Action, member?: MemberTarget): boolean {
+export function can(
+	actor: Actor,
+	action: Action,
+	member?: MemberTarget,
+	batchId?: string
+): boolean {
 	if (actor.role === 'owner') return true;
 
 	switch (action) {
@@ -36,6 +45,10 @@ export function can(actor: Actor, action: Action, member?: MemberTarget): boolea
 				return member.defaultBatchId !== null && actor.batchIds.includes(member.defaultBatchId);
 			}
 			return actor.memberIds.includes(member.memberId);
+		case 'attendance.mark':
+			return (
+				actor.role === 'instructor' && batchId !== undefined && actor.batchIds.includes(batchId)
+			);
 		default:
 			return false;
 	}

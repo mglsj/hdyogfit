@@ -15,6 +15,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { categoryLabel } from '#lib/components/app/labels.ts';
 	import { changeMemberStatus, getMemberProfile } from '../members.remote';
+	import PlanSection from './PlanSection.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -127,6 +128,8 @@
 		{/if}
 	</dl>
 </Section>
+
+<PlanSection memberId={member.id} />
 
 {#if member.guardians.length}
 	<Section title={m.member_guardians()}>

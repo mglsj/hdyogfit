@@ -1,27 +1,41 @@
 <script lang="ts">
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { onMount } from 'svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ClassCard from '#lib/components/app/ClassCard.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getHome } from '../home.remote';
+	import { getTodayClasses } from './attendance.remote';
 
-	const home = $derived(await getHome());
+	const today = $derived(await getTodayClasses());
+
+	// Keep this list for opening offline, also when reached by an in-app link.
+	onMount(() => {
+		void globalThis.caches
+			?.open('pages')
+			.then((cache) => cache.add('/attendance'))
+			.catch(() => {});
+	});
 </script>
 
 <PageHeader title={m.attendance_title()} />
 
-<Alert.Root class="mb-4">
-	<Alert.Description>{m.attendance_coming()}</Alert.Description>
-</Alert.Root>
+<p class="mb-1 text-lg font-medium">{formatDate(today.today, { weekday: 'long' })}</p>
+<p class="mb-4 text-muted-foreground">{m.attendance_pick_class()}</p>
 
-{#if home.kind === 'staff'}
-	<p class="mb-2 text-muted-foreground">{formatDate(home.today, { weekday: 'long' })}</p>
-	<div class="flex flex-col gap-2">
-		{#each home.classes as session (session.batchId)}
-			<ClassCard {session} memberCount={session.memberCount} />
+<div class="flex flex-col gap-2">
+	{#each today.classes as session (session.batchId)}
+		{#if session.status === 'cancelled'}
+			<ClassCard {session} />
 		{:else}
-			<p class="rounded-xl border p-4 text-muted-foreground">{m.home_no_classes()}</p>
-		{/each}
-	</div>
-{/if}
+			<a href="/attendance/{session.batchId}" class="relative block rounded-xl">
+				<ClassCard {session} />
+				<ChevronRight
+					class="pointer-events-none absolute top-1/2 right-4 size-6 -translate-y-1/2 text-muted-foreground"
+				/>
+			</a>
+		{/if}
+	{:else}
+		<p class="rounded-xl border p-4 text-muted-foreground">{m.home_no_classes()}</p>
+	{/each}
+</div>

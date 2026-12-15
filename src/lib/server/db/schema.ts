@@ -285,7 +285,223 @@ export const auditEvent = pgTable(
 	(t) => [index('audit_event_entity').on(t.entity, t.entityId)]
 );
 
+// ─── Memberships ─────────────────────────────────────────────────────────────
+
+/**
+ * How a member (or an owner-chosen pair) pays: per class, or monthly. Pairs are always
+ * picked explicitly by an owner, never inferred from families.
+ */
+export const membership = pgTable(
+	'membership',
+	{
+		id: id(),
+		kind: text('kind', { enum: ['per_class', 'monthly'] }).notNull(),
+		packageId: text('package_id')
+			.notNull()
+			.references(() => pkg.id),
+		/** A negotiated recurring rate (per class or per month) replacing the package price. */
+		customRatePaise: integer('custom_rate_paise'),
+		/** Monthly only: the day renewals anchor to. A restart sets a new anchor. */
+		anchorDate: studioDate('anchor_date'),
+		startDate: studioDate('start_date').notNull(),
+		endedOn: studioDate('ended_on'),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		check('membership_kind', sql`${t.kind} in ('per_class','monthly')`),
+		check('membership_rate', sql`${t.customRatePaise} is null or ${t.customRatePaise} >= 0`),
+		check('membership_anchor', sql`${t.kind} <> 'monthly' or ${t.anchorDate} is not null`)
+	]
+);
+
+export const membershipMember = pgTable(
+	'membership_member',
+	{
+		membershipId: uuid('membership_id')
+			.notNull()
+			.references(() => membership.id, { onDelete: 'cascade' }),
+		memberId: uuid('member_id')
+			.notNull()
+			.references(() => member.id, { onDelete: 'cascade' })
+	},
+	(t) => [
+		primaryKey({ columns: [t.membershipId, t.memberId] }),
+		index('membership_member_member').on(t.memberId)
+	]
+);
+
+/** A paid month of a monthly membership: covers `from` up to, not including, `to`. */
+export const membershipPeriod = pgTable(
+	'membership_period',
+	{
+		id: id(),
+		membershipId: uuid('membership_id')
+			.notNull()
+			.references(() => membership.id, { onDelete: 'cascade' }),
+		from: studioDate('from_date').notNull(),
+		to: studioDate('to_date').notNull(),
+		amountPaise: integer('amount_paise').notNull(),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		uniqueIndex('membership_period_from').on(t.membershipId, t.from),
+		check('membership_period_range', sql`${t.from} < ${t.to}`)
+	]
+);
+
+// ─── Attendance ──────────────────────────────────────────────────────────────
+
+/** One class of one batch on one studio date, created when its roster is first opened. */
+export const classSession = pgTable(
+	'class_session',
+	{
+		id: id(),
+		batchId: uuid('batch_id')
+			.notNull()
+			.references(() => batch.id),
+		date: studioDate('date').notNull(),
+		startTime: text('start_time').notNull(),
+		endTime: text('end_time').notNull(),
+		status: text('status', { enum: ['open', 'closed', 'cancelled'] })
+			.default('open')
+			.notNull(),
+		closedBy: uuid('closed_by').references(() => user.id, { onDelete: 'set null' }),
+		closedAt: timestamp('closed_at', { withTimezone: true }),
+		createdAt: createdAt()
+	},
+	(t) => [uniqueIndex('class_session_batch_date').on(t.batchId, t.date)]
+);
+
+/**
+ * At most one attendance per member per studio date, across all batches. `version`
+ * rises with every change so devices can tell when they acted on stale data.
+ */
+export const attendance = pgTable(
+	'attendance',
+	{
+		id: id(),
+		memberId: uuid('member_id')
+			.notNull()
+			.references(() => member.id, { onDelete: 'cascade' }),
+		date: studioDate('date').notNull(),
+		sessionId: uuid('session_id')
+			.notNull()
+			.references(() => classSession.id),
+		status: text('status', { enum: ['present', 'absent'] }).notNull(),
+		version: integer('version').default(1).notNull(),
+		updatedBy: uuid('updated_by').references(() => user.id, { onDelete: 'set null' }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => [
+		uniqueIndex('attendance_member_date').on(t.memberId, t.date),
+		index('attendance_session').on(t.sessionId)
+	]
+);
+
+/** Every mark/undo a device sent, by its own id, so retries are answered, not repeated. */
+export const attendanceOp = pgTable('attendance_op', {
+	opId: uuid('op_id').primaryKey(),
+	memberId: uuid('member_id').notNull(),
+	sessionId: uuid('session_id').notNull(),
+	intended: text('intended', { enum: ['present', 'absent'] }).notNull(),
+	result: text('result', { enum: ['applied', 'unchanged', 'review', 'rejected'] }).notNull(),
+	detail: text('detail'),
+	submittedBy: uuid('submitted_by').references(() => user.id, { onDelete: 'set null' }),
+	createdAt: createdAt()
+});
+
+/** Marks that couldn't be applied safely and wait for an owner. */
+export const attendanceReview = pgTable(
+	'attendance_review',
+	{
+		id: id(),
+		opId: uuid('op_id')
+			.notNull()
+			.references(() => attendanceOp.opId),
+		reason: text('reason').notNull(),
+		status: text('status', { enum: ['open', 'resolved'] })
+			.default('open')
+			.notNull(),
+		resolvedBy: uuid('resolved_by').references(() => user.id, { onDelete: 'set null' }),
+		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+		createdAt: createdAt()
+	},
+	(t) => [uniqueIndex('attendance_review_op').on(t.opId)]
+);
+
+// ─── Charges (posted to the ledger in gate 4) ────────────────────────────────
+
+/**
+ * Money a membership owes, only ever written by the server. Daily charges are deltas:
+ * their sum for a membership and date is what that day costs.
+ */
+export const charge = pgTable(
+	'charge',
+	{
+		id: id(),
+		membershipId: uuid('membership_id')
+			.notNull()
+			.references(() => membership.id),
+		date: studioDate('date').notNull(),
+		kind: text('kind', { enum: ['day', 'visit', 'month'] }).notNull(),
+		amountPaise: integer('amount_paise').notNull(),
+		note: text('note'),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [index('charge_membership_date').on(t.membershipId, t.date)]
+);
+
+/** Attendance on an expired monthly membership, waiting for an owner's decision. */
+export const renewalReview = pgTable(
+	'renewal_review',
+	{
+		id: id(),
+		membershipId: uuid('membership_id')
+			.notNull()
+			.references(() => membership.id, { onDelete: 'cascade' }),
+		memberId: uuid('member_id')
+			.notNull()
+			.references(() => member.id, { onDelete: 'cascade' }),
+		date: studioDate('date').notNull(),
+		status: text('status', { enum: ['open', 'resolved'] })
+			.default('open')
+			.notNull(),
+		decision: text('decision', {
+			enum: ['renew_from_expiry', 'restart', 'charge_once', 'waive', 'withdrawn']
+		}),
+		reason: text('reason'),
+		decidedBy: uuid('decided_by').references(() => user.id, { onDelete: 'set null' }),
+		decidedAt: timestamp('decided_at', { withTimezone: true }),
+		createdAt: createdAt()
+	},
+	(t) => [uniqueIndex('renewal_review_visit').on(t.membershipId, t.memberId, t.date)]
+);
+
 // ─── Relations ───────────────────────────────────────────────────────────────
+
+export const membershipRelations = relations(membership, ({ one, many }) => ({
+	package: one(pkg, { fields: [membership.packageId], references: [pkg.id] }),
+	members: many(membershipMember),
+	periods: many(membershipPeriod)
+}));
+
+export const membershipMemberRelations = relations(membershipMember, ({ one }) => ({
+	membership: one(membership, {
+		fields: [membershipMember.membershipId],
+		references: [membership.id]
+	}),
+	member: one(member, { fields: [membershipMember.memberId], references: [member.id] })
+}));
+
+export const membershipPeriodRelations = relations(membershipPeriod, ({ one }) => ({
+	membership: one(membership, {
+		fields: [membershipPeriod.membershipId],
+		references: [membership.id]
+	})
+}));
 
 export const familyRelations = relations(family, ({ many }) => ({ members: many(member) }));
 

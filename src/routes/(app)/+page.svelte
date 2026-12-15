@@ -10,6 +10,7 @@
 	import { formatDate, formatDayMonth } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getHome } from './home.remote';
+	import OwnerAttention from './OwnerAttention.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -45,6 +46,8 @@
 		<UserPlus data-icon="inline-start" />
 		{m.home_add_member()}
 	</Button>
+
+	{#if data.role === 'owner'}<OwnerAttention />{/if}
 
 	<Section title={m.home_today()}>
 		{#each home.classes as session (session.batchId)}
