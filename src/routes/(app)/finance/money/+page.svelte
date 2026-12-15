@@ -12,12 +12,15 @@
 	const f = $derived(addMovement.fields);
 	const kind = $derived(f.kind.value());
 	const needsOwner = $derived(kind === 'investment' || kind === 'withdrawal');
+	// One id per visit: a retried save after a lost answer doesn't move money twice.
+	const opId = crypto.randomUUID();
 	const needsMethod = $derived(needsOwner || kind === 'opening');
 </script>
 
 <PageHeader title={m.move_title()} back="/finance" />
 
 <form {...addMovement} class="flex flex-col gap-6" novalidate>
+	<input {...f.opId.as('hidden', opId)} />
 	<ChoiceCards
 		legend={m.move_kind()}
 		columns={1}

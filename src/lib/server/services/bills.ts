@@ -1,10 +1,12 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { allocation, bill, charge, member, membership, membershipMember, pkg } from '../db/schema';
-import type { StudioDate } from '#lib/domain/calendar.ts';
+import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { addDays } from '#lib/format.ts';
-import { creditOf, nextDocumentNumber, partyOfMembers, postJournal, type Party } from './ledger';
+import { creditOf, nextDocumentNumber, postJournal, type Party } from './ledger';
+import { studioDetails } from './studio';
+import { partyLabel } from './parties';
 
 export type BillKind = 'day' | 'visit' | 'month';
 
@@ -40,7 +42,13 @@ async function billFor(db: Db, input: ChargeInput) {
 	if (existing) return existing;
 
 	const [plan] = await db
-		.select({ kind: membership.kind, nameEn: pkg.nameEn, nameHi: pkg.nameHi, packageId: pkg.id })
+		.select({
+			kind: membership.kind,
+			party: membership.party,
+			nameEn: pkg.nameEn,
+			nameHi: pkg.nameHi,
+			packageId: pkg.id
+		})
 		.from(membership)
 		.innerJoin(pkg, eq(pkg.id, membership.packageId))
 		.where(eq(membership.id, input.membershipId));
@@ -51,10 +59,8 @@ async function billFor(db: Db, input: ChargeInput) {
 		.where(eq(membershipMember.membershipId, input.membershipId))
 		.orderBy(asc(member.fullName));
 	const billed = input.kind === 'visit' ? people.filter((p) => p.id === input.memberId) : people;
-	const party = await partyOfMembers(
-		db,
-		people.map((p) => p.id)
-	);
+	const party = plan.party;
+	const payer = await partyLabel(db, party);
 	const serviceTo = input.serviceTo ?? addDays(input.date, 1);
 	const [created] = await db
 		.insert(bill)
@@ -72,7 +78,10 @@ async function billFor(db: Db, input: ChargeInput) {
 				package: { id: plan.packageId, nameEn: plan.nameEn, nameHi: plan.nameHi },
 				plan: plan.kind,
 				serviceFrom: input.date,
-				serviceTo
+				serviceTo,
+				// Fixed at issue, so later renames or new studio details don't change old bills.
+				payer: { name: payer.name, members: payer.members.map((p) => p.fullName) },
+				studio: await studioDetails(db)
 			}
 		})
 		.returning();
@@ -121,21 +130,33 @@ export async function postCharge(db: Db, actor: Actor, input: ChargeInput) {
 
 /** What a bill comes to, what has been settled on it, and what is still due. */
 export async function billTotals(db: Db, billIds: string[]) {
-	if (billIds.length === 0) return new Map<string, { total: number; paid: number; due: number }>();
-	const totals = await db
-		.select({ billId: charge.billId, total: sql<number>`sum(${charge.amountPaise})::int` })
-		.from(charge)
-		.where(inArray(charge.billId, billIds))
-		.groupBy(charge.billId);
-	const paid = await db
-		.select({ billId: allocation.billId, paid: sql<number>`sum(${allocation.amountPaise})::int` })
-		.from(allocation)
-		.where(inArray(allocation.billId, billIds))
-		.groupBy(allocation.billId);
 	const result = new Map<string, { total: number; paid: number; due: number }>();
+	const totals = new Map<string, number>();
+	const paid = new Map<string, number>();
+	// In slices, so a long history stays well inside the database's parameter limit.
+	for (let i = 0; i < billIds.length; i += 1000) {
+		const ids = billIds.slice(i, i + 1000);
+		const [charged, settled] = await Promise.all([
+			db
+				.select({ billId: charge.billId, total: sql<number>`sum(${charge.amountPaise})::int` })
+				.from(charge)
+				.where(inArray(charge.billId, ids))
+				.groupBy(charge.billId),
+			db
+				.select({
+					billId: allocation.billId,
+					paid: sql<number>`sum(${allocation.amountPaise})::int`
+				})
+				.from(allocation)
+				.where(inArray(allocation.billId, ids))
+				.groupBy(allocation.billId)
+		]);
+		for (const row of charged) totals.set(row.billId, row.total);
+		for (const row of settled) paid.set(row.billId, row.paid);
+	}
 	for (const id of billIds) {
-		const total = totals.find((t) => t.billId === id)?.total ?? 0;
-		const settled = paid.find((p) => p.billId === id)?.paid ?? 0;
+		const total = totals.get(id) ?? 0;
+		const settled = paid.get(id) ?? 0;
 		result.set(id, { total, paid: settled, due: total - settled });
 	}
 	return result;
@@ -159,10 +180,18 @@ export async function settleBill(db: Db, actor: Actor, billId: string, date: Stu
 		});
 		await db.insert(allocation).values({ billId, source: 'release', amountPaise: due, journalId });
 	} else if (due > 0) {
-		const use = Math.min(due, await creditOf(db, target.party));
+		// Credit is used no earlier than it existed: a backdated charge takes today's credit
+		// today, so past month-end balances stay as they were.
+		const today = studioToday();
+		const on = date > today ? date : today;
+		const available = Math.min(
+			await creditOf(db, target.party),
+			await creditOf(db, target.party, on)
+		);
+		const use = Math.min(due, available);
 		if (use > 0) {
 			const journalId = await postJournal(db, actor, {
-				date,
+				date: on,
 				kind: 'credit_apply',
 				sourceType: 'bill',
 				sourceId: billId,

@@ -50,7 +50,8 @@
 				...(s.note ? [s.note] : []),
 				...(receipt.voidedAt ? [m.doc_voided({ reason: receipt.voidReason ?? '' })] : [])
 			],
-			footer: m.doc_footer()
+			footer: m.doc_footer(),
+			pageLabel: (page: number, total: number) => m.doc_page({ page, total })
 		};
 	});
 </script>

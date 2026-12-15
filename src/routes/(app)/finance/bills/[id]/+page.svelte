@@ -64,7 +64,8 @@
 						caption: m.doc_qr_caption({ amount: formatRupees(bill.due) })
 					}
 				: undefined,
-		footer: m.doc_footer()
+		footer: m.doc_footer(),
+		pageLabel: (page: number, total: number) => m.doc_page({ page, total })
 	});
 
 	const settlementText = (s: (typeof bill.settlements)[number]) =>

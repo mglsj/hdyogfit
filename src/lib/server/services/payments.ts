@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, ilike, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import { allocation, bill, family, member, moneyMovement, payment, paymentLeg } from '../db/schema';
 import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
@@ -7,14 +7,7 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { billTotals, lockParty, openBills } from './bills';
 import { authorize, RuleError } from './errors';
-import {
-	assertOpen,
-	creditOf,
-	nextDocumentNumber,
-	postJournal,
-	reverseJournal,
-	type Party
-} from './ledger';
+import { assertOpen, creditOf, nextDocumentNumber, postJournal, type Party } from './ledger';
 
 export type PaymentInput = {
 	/** Made by the owner's device: a retried save returns the first receipt. */
@@ -23,39 +16,18 @@ export type PaymentInput = {
 	receivedOn: StudioDate;
 	cashPaise: number;
 	upiPaise: number;
-	/** Owner's own choice of bills; otherwise the oldest are settled first. */
+	/**
+	 * The owner's own choice of bills (an empty list keeps it all as credit); left out, the
+	 * oldest bills are settled first.
+	 */
 	allocations?: Allocation[];
 	note?: string | null;
 };
 
-/** A payer's name for documents: the family name, or the member's name. */
-export async function partyLabel(db: Db, party: Party) {
-	const [type, id] = party.split(':');
-	if (type === 'family') {
-		const [found] = await db.select({ name: family.name }).from(family).where(eq(family.id, id));
-		const people = await db
-			.select({ id: member.id, fullName: member.fullName })
-			.from(member)
-			.where(eq(member.familyId, id))
-			.orderBy(asc(member.fullName));
-		return { name: found ? `${found.name} family` : party, members: people };
-	}
-	const [found] = await db
-		.select({ id: member.id, fullName: member.fullName })
-		.from(member)
-		.where(eq(member.id, id));
-	return { name: found?.fullName ?? party, members: found ? [found] : [] };
-}
-
-/** The payer a member's bills go to. */
-export async function partyOfMember(db: Db, memberId: string): Promise<Party> {
-	const [found] = await db
-		.select({ familyId: member.familyId })
-		.from(member)
-		.where(eq(member.id, memberId));
-	if (!found) throw new RuleError('not_found');
-	return found.familyId ? `family:${found.familyId}` : `member:${memberId}`;
-}
+import { partyLabel, partyLabels } from './parties';
+import { studioDetails } from './studio';
+export { partyLabel } from './parties';
+export { partyOfMember } from './ledger';
 
 function tender(cash: number, upi: number) {
 	try {
@@ -92,7 +64,7 @@ export async function recordPayment(database: Database, actor: Actor, input: Pay
 
 		const open = await openBills(tx, input.party);
 		let chosen: Allocation[];
-		if (input.allocations?.length) {
+		if (input.allocations) {
 			chosen = input.allocations.filter((a) => a.amount !== 0);
 			const sum = chosen.reduce((s, a) => s + a.amount, 0);
 			const fits = chosen.every((a) => {
@@ -151,7 +123,8 @@ export async function recordPayment(database: Database, actor: Actor, input: Pay
 				return { number: b.number, serviceFrom: b.serviceFrom, amount: a.amount };
 			}),
 			credit: excess,
-			note: input.note?.trim() || null
+			note: input.note?.trim() || null,
+			studio: await studioDetails(tx)
 		};
 		const [saved] = await tx
 			.update(payment)
@@ -189,19 +162,48 @@ export async function voidPayment(
 			.select()
 			.from(allocation)
 			.where(and(eq(allocation.paymentId, paymentId), eq(allocation.source, 'payment')));
-		const allocated = settled.reduce((s, a) => s + a.amountPaise, 0);
-		// The part that became credit must still be there to take back.
-		if ((await creditOf(tx, found.party)) < found.totalPaise - allocated) {
+		// Take back from each bill only what is still paid on it: if a bill went down after
+		// this payment, the difference was moved to credit and must come back from there.
+		const paidNow = await billTotals(
+			tx,
+			settled.map((a) => a.billId)
+		);
+		const fromBills = settled.map((a) => {
+			const totals = paidNow.get(a.billId)!;
+			const amount = Math.max(0, Math.min(a.amountPaise, totals.paid));
+			totals.paid -= amount;
+			return { billId: a.billId, amount };
+		});
+		const fromReceivables = fromBills.reduce((sum, b) => sum + b.amount, 0);
+		const fromCredit = found.totalPaise - fromReceivables;
+		if ((await creditOf(tx, found.party)) < fromCredit) {
 			throw new RuleError('credit_already_used');
 		}
-		const journalId = await reverseJournal(tx, actor, found.journalId!, today, reason.trim());
-		if (settled.length) {
+		const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, paymentId));
+		const journalId = await postJournal(tx, actor, {
+			date: today,
+			kind: 'payment_void',
+			sourceType: 'payment',
+			sourceId: paymentId,
+			memo: reason.trim(),
+			reversesId: found.journalId,
+			lines: [
+				{ account: 'receivables', party: found.party, debit: fromReceivables },
+				{ account: 'customer_advances', party: found.party, debit: fromCredit },
+				...legs.map((l) => ({
+					account: l.method === 'cash' ? 'cash' : 'bank',
+					credit: l.amountPaise
+				}))
+			]
+		});
+		const voided = fromBills.filter((b) => b.amount > 0);
+		if (voided.length) {
 			await tx.insert(allocation).values(
-				settled.map((a) => ({
-					billId: a.billId,
+				voided.map((b) => ({
+					billId: b.billId,
 					paymentId,
 					source: 'void' as const,
-					amountPaise: -a.amountPaise,
+					amountPaise: -b.amount,
 					journalId
 				}))
 			);
@@ -224,6 +226,8 @@ export async function refundCredit(
 	database: Database,
 	actor: Actor,
 	input: {
+		/** Made by the owner's device, so a retried refund isn't paid out twice. */
+		opId: string;
 		party: Party;
 		amountPaise: number;
 		method: 'cash' | 'bank';
@@ -238,12 +242,18 @@ export async function refundCredit(
 	}
 	await database.transaction(async (tx) => {
 		await lockParty(tx, input.party);
+		const [earlier] = await tx
+			.select({ id: moneyMovement.id })
+			.from(moneyMovement)
+			.where(eq(moneyMovement.opId, input.opId));
+		if (earlier) return;
 		if ((await creditOf(tx, input.party)) < input.amountPaise) {
 			throw new RuleError('not_enough_credit');
 		}
 		const [movement] = await tx
 			.insert(moneyMovement)
 			.values({
+				opId: input.opId,
 				kind: 'refund',
 				movedOn: input.date,
 				amountPaise: input.amountPaise,
@@ -362,25 +372,31 @@ export async function findPayers(db: Db, actor: Actor, search: string) {
 	return [...parties.values()];
 }
 
-/** Payers who owe something, largest first. */
-export async function payersWithDues(db: Db, actor: Actor) {
+/** Payers who owe something, largest first, worked out in the database. */
+export async function payersWithDues(db: Db, actor: Actor, limit?: number) {
 	authorize(actor, 'billing.manage');
-	const rows = await db
-		.select({ party: bill.party, id: bill.id })
-		.from(bill)
-		.where(gt(bill.issuedOn, '1900-01-01'));
-	const totals = await billTotals(
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- raw results are untyped on the shared Db type
+	const rows = (await db.execute(sql`
+		with bill_due as (
+			select b.party,
+				coalesce((select sum(c.amount_paise) from charge c where c.bill_id = b.id), 0)
+				- coalesce((select sum(a.amount_paise) from allocation a where a.bill_id = b.id), 0) as due
+			from bill b
+		)
+		select party, sum(due)::int as due from bill_due where due > 0
+		group by party order by sum(due) desc
+	`)) as unknown as { rows: { party: string; due: number }[] };
+	const owing = rows.rows.map((r) => ({
+		party: r.party,
+		due: Number(r.due)
+	}));
+	const shown = limit === undefined ? owing : owing.slice(0, limit);
+	const labels = await partyLabels(
 		db,
-		rows.map((r) => r.id)
+		shown.map((o) => o.party)
 	);
-	const due = new Map<Party, number>();
-	for (const r of rows) {
-		const d = totals.get(r.id)!.due;
-		if (d > 0) due.set(r.party, (due.get(r.party) ?? 0) + d);
-	}
-	const result = [];
-	for (const [party, amount] of due) {
-		result.push({ party, due: amount, name: (await partyLabel(db, party)).name });
-	}
-	return result.sort((a, b) => b.due - a.due);
+	return {
+		count: owing.length,
+		payers: shown.map((o) => ({ ...o, name: labels.get(o.party)!.name }))
+	};
 }

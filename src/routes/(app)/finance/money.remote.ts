@@ -5,12 +5,8 @@ import { and, asc, eq } from 'drizzle-orm';
 import { database, db } from '#lib/server/db/index.ts';
 import { userProfile } from '#lib/server/db/schema.ts';
 import { formIssues, guard, guardCall, requireActor, ruleMessage } from '#lib/server/guard.ts';
-import {
-	billDocument,
-	receiptDocument,
-	saveStudioDetails,
-	studioDetails
-} from '#lib/server/services/documents.ts';
+import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
+import { saveStudioDetails, studioDetails } from '#lib/server/services/studio.ts';
 import { authorize } from '#lib/server/services/errors.ts';
 import {
 	addExpenseCategory,
@@ -67,7 +63,7 @@ export const getMoneyMonth = query(month, async (m) => {
 			moneySummary(db, actor, from, to),
 			listExpenses(db, actor, from, to),
 			dueReminders(db, actor, today),
-			payersWithDues(db, actor),
+			payersWithDues(db, actor, 8),
 			lockedMonths(db)
 		])
 	);
@@ -77,8 +73,8 @@ export const getMoneyMonth = query(month, async (m) => {
 		summary,
 		expenses,
 		reminders,
-		owing: owing.slice(0, 8),
-		owingCount: owing.length,
+		owing: owing.payers,
+		owingCount: owing.count,
 		locked: locks.some((l) => l.month === m)
 	};
 });
@@ -99,8 +95,8 @@ export const setMonthLock = command(
 export const searchPayers = query(v.string(), async (text) => {
 	const actor = requireActor();
 	if (!text.trim()) {
-		const owing = await guardCall(() => payersWithDues(db, actor));
-		return owing.map((o) => ({ party: o.party, name: o.name, members: [], due: o.due }));
+		const owing = await guardCall(() => payersWithDues(db, actor, 50));
+		return owing.payers.map((o) => ({ party: o.party, name: o.name, members: [], due: o.due }));
 	}
 	const found = await guardCall(() => findPayers(db, actor, text));
 	return found.map((f) => ({ ...f, due: null as number | null }));
@@ -124,6 +120,8 @@ export const savePayment = command(
 		receivedOn: isoDate,
 		cash: v.optional(v.string(), ''),
 		upi: v.optional(v.string(), ''),
+		/** Settle only the chosen bills, instead of the oldest first. */
+		choose: v.optional(v.boolean(), false),
 		billIds: v.optional(v.array(uuid), []),
 		note: v.optional(v.string(), '')
 	}),
@@ -134,7 +132,8 @@ export const savePayment = command(
 		if (cashPaise === null || upiPaise === null) error(400, ruleMessage('invalid_amount'));
 		if (input.receivedOn > studioToday()) error(400, ruleMessage('future_date'));
 		let allocations: { billId: string; amount: number }[] | undefined;
-		if (input.billIds.length) {
+		if (input.choose) {
+			if (!input.billIds.length) error(400, ruleMessage('choose_bills'));
 			// Settle the chosen bills in the order shown (oldest first), as far as the money goes.
 			const { bills } = await guardCall(() => payerSummary(db, actor, input.party));
 			let left = cashPaise + upiPaise;
@@ -145,6 +144,8 @@ export const savePayment = command(
 				allocations.push({ billId: b.id, amount });
 				left -= amount;
 			}
+			// Everything chosen was paid meanwhile: don't quietly turn it all into credit.
+			if (!allocations.length) error(400, ruleMessage('bills_already_paid'));
 		}
 		const saved = await guardCall(() =>
 			recordPayment(database, actor, {
@@ -185,6 +186,7 @@ export const cancelReceipt = command(
 
 export const giveRefund = command(
 	v.object({
+		opId: uuid,
 		party,
 		amount: v.string(),
 		method: v.picklist(['cash', 'bank']),
@@ -196,6 +198,7 @@ export const giveRefund = command(
 		if (!amountPaise) error(400, ruleMessage('invalid_amount'));
 		await guardCall(() =>
 			refundCredit(database, actor, {
+				opId: input.opId,
 				party: input.party,
 				amountPaise,
 				method: input.method,
@@ -228,6 +231,7 @@ export const getExpenseSetup = query(async () => {
 });
 
 const expenseSchema = v.object({
+	opId: uuid,
 	spentOn: isoDate,
 	category: v.pipe(v.string(), v.minLength(1)),
 	amount: v.string(),
@@ -245,6 +249,7 @@ export const addExpense = form(expenseSchema, async (input, issue) => {
 	await guard(
 		() =>
 			recordExpense(database, actor, {
+				opId: input.opId,
 				spentOn: input.spentOn,
 				category: input.category,
 				amountPaise,
@@ -316,6 +321,7 @@ export const getMovementSetup = query(async () => {
 });
 
 const movementSchema = v.object({
+	opId: uuid,
 	kind: v.picklist(['investment', 'withdrawal', 'deposit', 'cash_withdrawal', 'opening']),
 	date: isoDate,
 	amount: v.string(),
@@ -332,6 +338,7 @@ export const addMovement = form(movementSchema, async (input, issue) => {
 	await guard(
 		() =>
 			recordMoneyMovement(database, actor, {
+				opId: input.opId,
 				kind: input.kind,
 				date: input.date,
 				amountPaise,

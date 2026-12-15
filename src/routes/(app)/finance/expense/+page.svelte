@@ -26,6 +26,9 @@
 		if (reminder && !f.category.value()) f.category.set(reminder.category);
 	});
 
+	// One id per visit: a retried save after a lost answer doesn't record the expense twice.
+	const opId = crypto.randomUUID();
+
 	let adding = $state(false);
 	let newName = $state('');
 	let problem = $state<string | null>(null);
@@ -47,6 +50,7 @@
 
 <form {...addExpense} class="flex flex-col gap-6" novalidate>
 	<input {...f.reminderId.as('hidden', reminder?.id ?? '')} />
+	<input {...f.opId.as('hidden', opId)} />
 	<div class="flex flex-col gap-2">
 		<ChoiceCards
 			legend={m.expense_kind()}

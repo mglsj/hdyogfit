@@ -14,6 +14,7 @@ import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
+import { assertOpen, partyOfMember } from './ledger';
 import { authorize, RuleError } from './errors';
 import { addPeriod, membershipOn, packagePriceOn } from './memberships';
 
@@ -52,6 +53,7 @@ async function ensureMembership(tx: Db, actor: Actor, memberId: string, date: St
 			packageId: found.category,
 			startDate: date,
 			endedOn: next?.startDate ?? null,
+			party: await partyOfMember(tx, memberId),
 			createdBy: actor.userId
 		})
 		.returning({ id: membership.id });
@@ -236,6 +238,8 @@ export async function resolveRenewal(
 			.for('update');
 		if (!review) throw new RuleError('not_found');
 		if (review.status !== 'open') throw new RuleError('already_resolved');
+		// A locked month's attendance can't change, even when no money moves.
+		await assertOpen(tx, review.date);
 		const [plan] = await tx
 			.select()
 			.from(membership)

@@ -1,0 +1,1 @@
+ALTER TABLE "membership" ALTER COLUMN "party" SET NOT NULL;

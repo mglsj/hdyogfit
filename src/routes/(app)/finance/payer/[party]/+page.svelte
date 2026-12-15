@@ -20,6 +20,8 @@
 	const payer = $derived(await getPayer(params.party));
 
 	let refunding = $state(false);
+	// One id per refund: a retry after a lost answer can't pay out twice.
+	let refundOp = $state(crypto.randomUUID());
 	let amount = $state('');
 	let method = $state<'cash' | 'bank'>('cash');
 	let reason = $state('');
@@ -30,11 +32,13 @@
 		busy = true;
 		problem = null;
 		try {
-			await giveRefund({ party: params.party, amount, method, reason });
+			await giveRefund({ opId: refundOp, party: params.party, amount, method, reason });
+			refundOp = crypto.randomUUID();
 			refunding = false;
 			amount = reason = '';
 		} catch (e) {
 			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
+			if ((e as { status?: number }).status === 400) refundOp = crypto.randomUUID();
 		} finally {
 			busy = false;
 		}

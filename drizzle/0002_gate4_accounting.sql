@@ -145,7 +145,7 @@ CREATE TABLE "studio_setting" (
 	"value" text NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "charge" ADD COLUMN "bill_id" uuid NOT NULL;--> statement-breakpoint
+ALTER TABLE "charge" ADD COLUMN "bill_id" uuid;--> statement-breakpoint
 ALTER TABLE "allocation" ADD CONSTRAINT "allocation_bill_id_bill_id_fk" FOREIGN KEY ("bill_id") REFERENCES "public"."bill"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "allocation" ADD CONSTRAINT "allocation_payment_id_payment_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."payment"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "allocation" ADD CONSTRAINT "allocation_journal_id_journal_id_fk" FOREIGN KEY ("journal_id") REFERENCES "public"."journal"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -221,3 +221,94 @@ INSERT INTO ledger_account (code, name_en, name_hi, kind) VALUES
 	('expense:supplies', 'Supplies', 'सामान', 'expense'),
 	('expense:maintenance', 'Repairs and upkeep', 'मरम्मत', 'expense'),
 	('expense:other', 'Other', 'अन्य', 'expense');
+--> statement-breakpoint
+-- Charges made before bills existed: group them into bills (one per class day, paid month
+-- or one-off visit), number those bills by financial year, and post their fee entries.
+CREATE TEMP TABLE charge_bill_key AS
+SELECT
+	c.id AS charge_id,
+	c.membership_id,
+	c.kind,
+	c.date,
+	c.amount_paise,
+	CASE c.kind
+		WHEN 'day' THEN 'day:' || c.membership_id || ':' || c.date
+		WHEN 'visit' THEN 'visit:' || c.membership_id || ':' || coalesce(c.note, '') || ':' || c.date
+		ELSE 'month:' || coalesce(p.id::text, c.membership_id || ':' || c.date)
+	END AS key,
+	CASE WHEN c.kind = 'month' THEN coalesce(p.to_date, c.date + 1) ELSE c.date + 1 END AS service_to,
+	(SELECT CASE WHEN m.family_id IS NOT NULL THEN 'family:' || m.family_id ELSE 'member:' || m.id END
+		FROM membership_member mm JOIN member m ON m.id = mm.member_id
+		WHERE mm.membership_id = c.membership_id
+		ORDER BY (m.family_id IS NULL), m.id LIMIT 1) AS party
+FROM charge c
+LEFT JOIN membership_period p
+	ON c.kind = 'month' AND p.membership_id = c.membership_id AND p.from_date = c.date;
+--> statement-breakpoint
+CREATE TEMP TABLE backfill_bill AS
+SELECT
+	gen_random_uuid() AS id,
+	k.key,
+	min(k.membership_id::text)::uuid AS membership_id,
+	min(k.kind) AS kind,
+	min(k.date) AS service_from,
+	max(k.service_to) AS service_to,
+	min(k.party) AS party,
+	CASE WHEN extract(month FROM min(k.date)) >= 4
+		THEN extract(year FROM min(k.date))::int
+		ELSE extract(year FROM min(k.date))::int - 1 END AS fy_start
+FROM charge_bill_key k
+GROUP BY k.key;
+--> statement-breakpoint
+INSERT INTO bill (id, key, number, membership_id, kind, service_from, service_to, issued_on, party, snapshot)
+SELECT
+	b.id,
+	b.key,
+	'HYF/B/' || b.fy_start || '-' || lpad(((b.fy_start + 1) % 100)::text, 2, '0') || '/' ||
+		lpad((row_number() OVER (PARTITION BY b.fy_start ORDER BY b.service_from, b.key))::text, 4, '0'),
+	b.membership_id,
+	b.kind,
+	b.service_from,
+	b.service_to,
+	b.service_from,
+	b.party,
+	jsonb_build_object(
+		'members', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'fullName', m.full_name, 'category', m.category) ORDER BY m.full_name), '[]'::jsonb)
+			FROM membership_member mm JOIN member m ON m.id = mm.member_id
+			WHERE mm.membership_id = b.membership_id),
+		'package', (SELECT jsonb_build_object('id', p.id, 'nameEn', p.name_en, 'nameHi', p.name_hi)
+			FROM membership ms JOIN package p ON p.id = ms.package_id WHERE ms.id = b.membership_id),
+		'plan', (SELECT ms.kind FROM membership ms WHERE ms.id = b.membership_id),
+		'serviceFrom', b.service_from,
+		'serviceTo', b.service_to
+	)
+FROM backfill_bill b;
+--> statement-breakpoint
+INSERT INTO document_sequence (type, financial_year, last)
+SELECT 'bill', fy_start || '-' || lpad(((fy_start + 1) % 100)::text, 2, '0'), count(*)
+FROM backfill_bill GROUP BY fy_start;
+--> statement-breakpoint
+UPDATE charge c SET bill_id = b.id
+FROM charge_bill_key k JOIN backfill_bill b ON b.key = k.key
+WHERE k.charge_id = c.id;
+--> statement-breakpoint
+CREATE TEMP TABLE backfill_journal AS
+SELECT gen_random_uuid() AS id, k.charge_id, k.date, k.amount_paise, k.party, b.id AS bill_id
+FROM charge_bill_key k JOIN backfill_bill b ON b.key = k.key
+WHERE k.amount_paise <> 0;
+--> statement-breakpoint
+INSERT INTO journal (id, posting_date, kind, source_type, source_id, memo)
+SELECT id, date, CASE WHEN amount_paise > 0 THEN 'fee' ELSE 'fee_correction' END, 'bill', bill_id::text, 'Before bills'
+FROM backfill_journal;
+--> statement-breakpoint
+INSERT INTO journal_line (journal_id, account_id, party, debit_paise, credit_paise)
+SELECT j.id, a.id, CASE WHEN a.code = 'receivables' THEN j.party END,
+	CASE WHEN (a.code = 'receivables') = (j.amount_paise > 0) THEN abs(j.amount_paise) ELSE 0 END,
+	CASE WHEN (a.code = 'receivables') = (j.amount_paise > 0) THEN 0 ELSE abs(j.amount_paise) END
+FROM backfill_journal j
+CROSS JOIN ledger_account a
+WHERE a.code IN ('receivables', 'fee_income');
+--> statement-breakpoint
+ALTER TABLE "charge" ALTER COLUMN "bill_id" SET NOT NULL;
+--> statement-breakpoint
+DROP TABLE charge_bill_key, backfill_bill, backfill_journal;

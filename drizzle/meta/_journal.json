@@ -22,6 +22,20 @@
       "when": 1797335088665,
       "tag": "0002_gate4_accounting",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797338811490,
+      "tag": "0003_gate4_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797338825926,
+      "tag": "0004_membership_party_required",
+      "breakpoints": true
     }
   ]
 }

@@ -63,6 +63,7 @@
 				cash,
 				upi,
 				note,
+				choose,
 				billIds: choose ? chosen : []
 			});
 			await goto(`/finance/receipts/${saved.id}`, { replaceState: true });
@@ -229,7 +230,12 @@
 		<div
 			class="sticky bottom-20 z-30 -mx-4 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
 		>
-			<Button type="submit" size="xl" class="w-full" disabled={busy || !valid || total <= 0}>
+			<Button
+				type="submit"
+				size="xl"
+				class="w-full"
+				disabled={busy || !valid || total <= 0 || (choose && chosen.length === 0)}
+			>
 				{#if busy}<Spinner data-icon="inline-start" />{m.saving()}{:else}{m.pay_save({
 						amount: formatRupees(total)
 					})}{/if}

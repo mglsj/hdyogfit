@@ -17,6 +17,7 @@ import { addDays } from '#lib/format.ts';
 import { audit } from './audit';
 import { rebillDay } from './billing';
 import { authorize, RuleError } from './errors';
+import { assertOpen } from './ledger';
 import { runningOn } from './memberships';
 
 const ABSENT_STREAK = 7;
@@ -146,6 +147,8 @@ export async function resolveAttendanceReview(
 			.for('update', { of: attendanceReview });
 		if (!review) throw new RuleError('not_found');
 		if (review.status !== 'open') throw new RuleError('already_resolved');
+		// A locked month's attendance can't change, even when no money moves.
+		await assertOpen(tx, review.date);
 
 		if (decision === 'apply') {
 			const [current] = await tx

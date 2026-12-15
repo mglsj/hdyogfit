@@ -264,6 +264,7 @@ describe('corrections', () => {
 		await pay(10000);
 		await expect(
 			refundCredit(database, owner, {
+				opId: crypto.randomUUID(),
 				party: family,
 				amountPaise: 20000,
 				method: 'cash',
@@ -272,6 +273,7 @@ describe('corrections', () => {
 			})
 		).rejects.toEqual(new RuleError('not_enough_credit'));
 		await refundCredit(database, owner, {
+			opId: crypto.randomUUID(),
 			party: family,
 			amountPaise: 10000,
 			method: 'cash',
@@ -308,5 +310,140 @@ describe('money report', () => {
 		june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
 		expect(june.collected).toBe(0);
 		expect(june.dues).toBe(150000);
+	});
+});
+
+describe('review fixes', () => {
+	const mark = (sessionId: string, memberId: string, intended: 'present' | 'absent', base = 0) => ({
+		opId: crypto.randomUUID(),
+		sessionId,
+		memberId,
+		intended,
+		baseVersion: base
+	});
+
+	async function pairPlan() {
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [parentId, childId],
+			startDate: '2026-01-01'
+		});
+	}
+
+	it('voiding a payment after its bill went down takes the released credit back too', async () => {
+		await pairPlan();
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [
+			mark(morning.session.id, parentId, 'present'),
+			mark(evening.session.id, childId, 'present')
+		]);
+		const paid = await pay(7000);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId, 'absent', 1)]);
+		expect((await payerSummary(database.db, owner, family)).credit).toBe(2000);
+
+		await voidPayment(database, owner, paid.id, 'Wrong family', MONDAY);
+		const after = await payerSummary(database.db, owner, family);
+		expect(after.credit).toBe(0);
+		expect(after.due).toBe(5000);
+		expect(after.bills[0]).toMatchObject({ total: 5000, paid: 0, due: 5000 });
+		expect(await balanceOf(database.db, 'cash')).toBe(0);
+	});
+
+	it('refuses to void when the credit it left was already used', async () => {
+		const advance = await pay(150000);
+		await monthlyBills();
+		await expect(voidPayment(database, owner, advance.id, 'Oops', MONDAY)).rejects.toEqual(
+			new RuleError('credit_already_used')
+		);
+	});
+
+	it('a backdated charge uses a later advance only from today, leaving past months as they were', async () => {
+		await pairPlan();
+		await pay(5000, 0, { receivedOn: '2026-06-10' });
+		const may = await openRoster(database, owner, morningId, '2026-05-04');
+		await applyMarks(
+			database,
+			owner,
+			'2026-05-04',
+			[mark(may.session.id, parentId, 'present')],
+			'2026-06-15'
+		);
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.due).toBe(0);
+		expect(await creditOf(database.db, family, '2026-06-10')).toBe(5000);
+		expect(await creditOf(database.db, family)).toBe(0);
+		const { moneySummary } = await import('./finance');
+		const mayEnd = await moneySummary(database.db, owner, '2026-05-01', '2026-06-01');
+		expect(mayEnd.credit).toBe(0);
+		expect(mayEnd.dues).toBe(5000);
+	});
+
+	it('bills a pair from two families to the family of the person the plan is for', async () => {
+		const other = await registerMember(database, owner, {
+			fullName: 'Kiran Rao',
+			phone: '9333333333',
+			joiningDate: '2026-01-01',
+			category: 'junior',
+			defaultBatchId: eveningId,
+			family: { kind: 'new', name: 'Rao' },
+			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
+		});
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'parent_child',
+			memberIds: [other.id, parentId],
+			startDate: '2026-06-01'
+		});
+		const { partyOfMember } = await import('./ledger');
+		const rao = await partyOfMember(database.db, other.id);
+		expect((await payerSummary(database.db, owner, rao)).bills).toHaveLength(1);
+		expect((await payerSummary(database.db, owner, family)).bills).toHaveLength(0);
+	});
+
+	it('keeps a payment as credit when the owner chose no bills, and refuses a repeated refund', async () => {
+		await monthlyBills();
+		await pay(10000, 0, { allocations: [] });
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.credit).toBe(10000);
+		expect(summary.due).toBe(150000);
+
+		const credit = await creditOf(database.db, family);
+		const opId = crypto.randomUUID();
+		const refund = () =>
+			refundCredit(database, owner, {
+				opId,
+				party: family,
+				amountPaise: 1000,
+				method: 'cash',
+				date: MONDAY,
+				reason: 'Leaving'
+			});
+		await refund();
+		await refund();
+		expect(await creditOf(database.db, family)).toBe(credit - 1000);
+	});
+
+	it('prints bills with the names and studio details they were issued with', async () => {
+		await monthlyBills();
+		const { billDocument } = await import('./documents');
+		const { saveStudioDetails } = await import('./studio');
+		const { bills } = await payerSummary(database.db, owner, family);
+		await database.db.execute(sql`update family set name = 'Renamed'`);
+		await saveStudioDetails(database, owner, { name: 'New Name Studio' });
+		const doc = await billDocument(database.db, owner, bills[0].id);
+		expect(doc.payer.name).toBe('Mehta family');
+		expect(doc.studio.name).toBe('Heeradhan YogFit');
+	});
+
+	it('lists who owes, largest first, with a count', async () => {
+		await monthlyBills();
+		const { payersWithDues } = await import('./payments');
+		const owing = await payersWithDues(database.db, owner, 5);
+		expect(owing).toEqual({
+			count: 1,
+			payers: [{ party: family, due: 150000, name: 'Mehta family' }]
+		});
 	});
 });

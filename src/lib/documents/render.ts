@@ -1,4 +1,5 @@
 import qrcode from 'qrcode-generator';
+import { paginateRows } from './layout';
 import { imagePdf } from './pdf';
 
 /** Everything printed on a bill or receipt, already translated and formatted. */
@@ -18,6 +19,7 @@ export type DocumentModel = {
 	notes: string[];
 	qr?: { payload: string; caption: string };
 	footer: string;
+	pageLabel?: (n: number, total: number) => string;
 };
 
 // A4 at 150 dots per inch.
@@ -74,13 +76,15 @@ function drawQr(
 	}
 }
 
-/** Draws the document on a canvas sized to one A4 page. */
-export function drawDocument(canvas: HTMLCanvasElement, doc: DocumentModel) {
+const right = PAGE.width - MARGIN;
+const textWidth = PAGE.width - MARGIN * 2;
+const qrSize = 320;
+const bottom = PAGE.height - MARGIN - 32;
+
+function drawHeader(canvas: HTMLCanvasElement, doc: DocumentModel) {
 	canvas.width = PAGE.width;
 	canvas.height = PAGE.height;
 	const ctx = canvas.getContext('2d')!;
-	const right = PAGE.width - MARGIN;
-	const textWidth = PAGE.width - MARGIN * 2;
 	ctx.fillStyle = '#fff';
 	ctx.fillRect(0, 0, PAGE.width, PAGE.height);
 	ctx.textBaseline = 'alphabetic';
@@ -145,36 +149,18 @@ export function drawDocument(canvas: HTMLCanvasElement, doc: DocumentModel) {
 	ctx.fillText(doc.columns[1], right - 20, y);
 	ctx.textAlign = 'left';
 	y += 20;
-	for (const row of doc.rows) {
-		y += 52;
-		ctx.fillStyle = INK;
-		ctx.font = font(28);
-		const labelLines = wrap(ctx, row.label, textWidth - 300);
-		ctx.fillText(labelLines[0], MARGIN + 20, y);
-		ctx.textAlign = 'right';
-		ctx.fillText(row.amount, right - 20, y);
-		ctx.textAlign = 'left';
-		for (const extra of labelLines.slice(1)) {
-			y += 38;
-			ctx.fillText(extra, MARGIN + 20, y);
-		}
-		if (row.detail) {
-			y += 36;
-			ctx.fillStyle = MUTED;
-			ctx.font = font(23);
-			ctx.fillText(row.detail, MARGIN + 20, y);
-		}
-		y += 22;
-		ctx.strokeStyle = LINE;
-		ctx.lineWidth = 1;
-		ctx.beginPath();
-		ctx.moveTo(MARGIN, y);
-		ctx.lineTo(right, y);
-		ctx.stroke();
-	}
+	return { canvas, ctx, y };
+}
 
+function drawSummary(
+	ctx: CanvasRenderingContext2D,
+	doc: DocumentModel,
+	notes: string[],
+	caption: string[],
+	preferredTop: number
+) {
 	// Totals.
-	y += 20;
+	let y = 20;
 	for (const total of doc.totals) {
 		y += 50;
 		ctx.fillStyle = INK;
@@ -194,46 +180,128 @@ export function drawDocument(canvas: HTMLCanvasElement, doc: DocumentModel) {
 		ctx.fillStyle = TONES[doc.stamp.tone];
 		ctx.lineWidth = 6;
 		ctx.font = font(48, 800);
-		const width = ctx.measureText(doc.stamp.text).width + 64;
+		const width = Math.min(ctx.measureText(doc.stamp.text).width + 64, 500);
 		ctx.strokeRect(-width / 2, -52, width, 80);
 		ctx.textAlign = 'center';
-		ctx.fillText(doc.stamp.text, 0, 6);
+		ctx.fillText(doc.stamp.text, 0, 6, width - 64);
 		ctx.restore();
 	}
 
-	// Notes, then the QR (bills with money due), then the footer.
+	// Notes and optional payment QR.
 	y += 72;
 	ctx.fillStyle = MUTED;
 	ctx.font = font(24);
-	for (const note of doc.notes) {
-		for (const part of wrap(ctx, note, textWidth)) {
-			ctx.fillText(part, MARGIN, y);
-			y += 36;
-		}
+	for (const line of notes) {
+		ctx.fillText(line, MARGIN, y, textWidth);
+		y += 36;
 	}
 	if (doc.qr) {
-		const size = 320;
-		const top = Math.min(Math.max(y + 16, 1100), PAGE.height - MARGIN - size - 110);
-		drawQr(ctx, doc.qr.payload, MARGIN, top, size);
+		const top = Math.max(y + 16, preferredTop);
+		drawQr(ctx, doc.qr.payload, MARGIN, top, qrSize);
 		ctx.fillStyle = INK;
 		ctx.font = font(28, 600);
-		const captionLines = wrap(ctx, doc.qr.caption, textWidth - size - 40);
-		captionLines.forEach((line, i) => ctx.fillText(line, MARGIN + size + 40, top + 80 + i * 40));
+		caption.forEach((line, i) => {
+			ctx.fillText(line, MARGIN + qrSize + 40, top + 80 + i * 40, textWidth - qrSize - 40);
+		});
 	}
-	ctx.fillStyle = MUTED;
-	ctx.font = font(22);
-	ctx.textAlign = 'center';
-	ctx.fillText(doc.footer, PAGE.width / 2, PAGE.height - MARGIN + 20);
-	ctx.textAlign = 'left';
 }
 
-/** Turns the drawn page into PDF bytes. */
-export async function canvasToPdf(canvas: HTMLCanvasElement, title: string) {
-	const blob = await new Promise<Blob>((resolve, reject) =>
-		canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/jpeg', 0.9)
+/** Measure with the same fonts and line breaks used to paint each A4 page. */
+export function drawDocumentPages(doc: DocumentModel, make: () => HTMLCanvasElement) {
+	const first = drawHeader(make(), doc);
+	const capacity = bottom - first.y;
+	const measure = first.ctx;
+	measure.font = font(28);
+	const rows = doc.rows.map((row) => {
+		const labelLines = wrap(measure, row.label, textWidth - 300);
+		const height = 52 + Math.max(0, labelLines.length - 1) * 38 + (row.detail ? 36 : 0) + 22;
+		return { row, labelLines, height };
+	});
+
+	measure.font = font(24);
+	const notes = doc.notes.flatMap((note) => wrap(measure, note, textWidth));
+	measure.font = font(28, 600);
+	const caption = doc.qr ? wrap(measure, doc.qr.caption, textWidth - qrSize - 40) : [];
+	const qrHeight = doc.qr ? 16 + Math.max(qrSize, 80 + caption.length * 40) : 0;
+	const summaryHeight = 20 + doc.totals.length * 50 + 72 + notes.length * 36 + qrHeight;
+	const pages = paginateRows(
+		rows.map(({ height }) => Math.min(height, capacity)),
+		capacity,
+		Math.min(summaryHeight, capacity)
 	);
-	const jpeg = new Uint8Array(await blob.arrayBuffer());
-	return imagePdf([{ jpeg, width: canvas.width, height: canvas.height }], title);
+
+	return pages.map((indices, index) => {
+		const page = index === 0 ? first : drawHeader(make(), doc);
+		const { canvas, ctx } = page;
+		let y = page.y;
+		for (const i of indices) {
+			const { row, labelLines, height } = rows[i];
+			ctx.save();
+			ctx.translate(0, y);
+			ctx.scale(1, Math.min(1, capacity / height));
+			let offset = 52;
+			ctx.fillStyle = INK;
+			ctx.font = font(28);
+			ctx.fillText(labelLines[0] ?? '', MARGIN + 20, offset);
+			ctx.textAlign = 'right';
+			ctx.fillText(row.amount, right - 20, offset);
+			ctx.textAlign = 'left';
+			for (const extra of labelLines.slice(1)) {
+				offset += 38;
+				ctx.fillText(extra, MARGIN + 20, offset);
+			}
+			if (row.detail) {
+				offset += 36;
+				ctx.fillStyle = MUTED;
+				ctx.font = font(23);
+				ctx.fillText(row.detail, MARGIN + 20, offset, textWidth - 40);
+			}
+			offset += 22;
+			ctx.strokeStyle = LINE;
+			ctx.lineWidth = 1;
+			ctx.beginPath();
+			ctx.moveTo(MARGIN, offset);
+			ctx.lineTo(right, offset);
+			ctx.stroke();
+			ctx.restore();
+			y += Math.min(height, capacity);
+		}
+
+		if (index === pages.length - 1) {
+			// Even an exceptionally long note must stay with the totals on one page.
+			ctx.save();
+			const scale = Math.min(1, capacity / summaryHeight);
+			ctx.translate(0, y);
+			ctx.scale(scale, scale);
+			const preferredTop = Math.min(1100, bottom - qrHeight) - y;
+			drawSummary(ctx, doc, notes, caption, preferredTop);
+			ctx.restore();
+		}
+
+		ctx.fillStyle = MUTED;
+		ctx.font = font(22);
+		ctx.textAlign = 'center';
+		ctx.fillText(doc.footer, PAGE.width / 2, PAGE.height - MARGIN + 20);
+		if (pages.length > 1) {
+			const n = index + 1;
+			const label = doc.pageLabel?.(n, pages.length) ?? `Page ${n} of ${pages.length}`;
+			ctx.fillText(label, PAGE.width / 2, PAGE.height - MARGIN + 56);
+		}
+		return canvas;
+	});
+}
+
+/** Encode one page at a time to limit peak memory on phones. */
+export async function canvasToPdf(canvases: HTMLCanvasElement[], title: string) {
+	const pages = [];
+	for (const canvas of canvases) {
+		const blob = await new Promise<Blob>((resolve, reject) =>
+			canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/jpeg', 0.9)
+		);
+		const jpeg = new Uint8Array(await blob.arrayBuffer());
+		pages.push({ jpeg, width: canvas.width, height: canvas.height });
+	}
+	return imagePdf(pages, title);
 }
 
 /** Shares the PDF (WhatsApp and others) where the phone allows, otherwise downloads it. */

@@ -78,10 +78,12 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 		.select({ category: member.category, status: member.status })
 		.from(member)
 		.where(eq(member.id, memberId));
+	const current = plans.find((p) => !p.endedOn || p.endedOn > today) ?? null;
 	return {
 		today,
 		self,
-		party: await partyOfMember(db, memberId),
+		// Statements live with whoever pays the current plan (a partner's family may pay).
+		party: current?.party ?? (await partyOfMember(db, memberId)),
 		current: plans.find((p) => !p.endedOn || p.endedOn > today) ?? null,
 		past: plans.filter((p) => p.endedOn && p.endedOn <= today),
 		packages,

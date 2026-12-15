@@ -479,5 +479,8 @@
 	"err_invalid_day": "Enter a day from 1 to 31.",
 	"err_invalid_upi": "That doesn't look like a UPI ID (like name@bank).",
 	"err_future_date": "That date hasn't come yet.",
-	"err_name_required": "Enter a name."
+	"err_name_required": "Enter a name.",
+	"err_choose_bills": "Tick the bills this pays, or choose oldest first.",
+	"err_bills_already_paid": "Those bills were just paid. Check the bills again.",
+	"doc_page": "Page {page} of {total}"
 }

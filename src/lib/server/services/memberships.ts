@@ -14,6 +14,7 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { priceOn } from '#lib/domain/pricing.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
+import { partyOfMember } from './ledger';
 import { authorize, RuleError } from './errors';
 
 export type MembershipKind = 'per_class' | 'monthly';
@@ -103,6 +104,8 @@ export async function createMembership(database: Database, actor: Actor, input: 
 				customRatePaise: input.customRatePaise ?? null,
 				anchorDate: input.kind === 'monthly' ? input.startDate : null,
 				startDate: input.startDate,
+				// The person the plan is set up for pays; a partner from another family doesn't.
+				party: await partyOfMember(tx, memberIds[0]),
 				createdBy: actor.userId
 			})
 			.returning({ id: membership.id });

@@ -51,14 +51,14 @@ export async function seedLedgerAccounts(db: Db) {
 /** Who owes or is owed: a family (when the member has one) or a single member. */
 export type Party = string;
 
-export async function partyOfMembers(db: Db, memberIds: string[]): Promise<Party> {
-	const people = await db
-		.select({ id: member.id, familyId: member.familyId })
+/** The payer for a member on their own: their family, or themselves. */
+export async function partyOfMember(db: Db, memberId: string): Promise<Party> {
+	const [found] = await db
+		.select({ familyId: member.familyId })
 		.from(member)
-		.where(inArray(member.id, memberIds));
-	const withFamily = people.find((p) => p.familyId);
-	if (withFamily) return `family:${withFamily.familyId}`;
-	return `member:${[...memberIds].sort()[0]}`;
+		.where(eq(member.id, memberId));
+	if (!found) throw new RuleError('not_found');
+	return found.familyId ? `family:${found.familyId}` : `member:${memberId}`;
 }
 
 // ─── Accounts, locks and numbers ─────────────────────────────────────────────
@@ -223,7 +223,7 @@ export async function balanceOf(
 	return row.total;
 }
 
-/** A party's unused credit (advances they've paid that no bill has used yet). */
-export async function creditOf(db: Db, party: Party) {
-	return 0 - (await balanceOf(db, 'customer_advances', { party })) || 0;
+/** A party's unused credit (advances not yet used), now or as it stood at the end of a day. */
+export async function creditOf(db: Db, party: Party, upTo?: StudioDate) {
+	return 0 - (await balanceOf(db, 'customer_advances', { party, upTo })) || 0;
 }

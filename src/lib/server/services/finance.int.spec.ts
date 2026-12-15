@@ -205,3 +205,130 @@ describe('locked months and attendance', () => {
 		expect(result).toMatchObject({ result: 'rejected', detail: 'month_locked' });
 	});
 });
+
+describe('review fixes', () => {
+	it('saves an expense and an owner movement once, however often the phone retries', async () => {
+		const opId = crypto.randomUUID();
+		const spend = () =>
+			recordExpense(database, owner, {
+				opId,
+				spentOn: '2026-06-05',
+				category: 'expense:rent',
+				amountPaise: 1000,
+				method: 'cash'
+			});
+		const first = await spend();
+		expect((await spend()).id).toBe(first.id);
+		const moveId = crypto.randomUUID();
+		const deposit = () =>
+			recordMoneyMovement(database, owner, {
+				opId: moveId,
+				kind: 'deposit',
+				date: '2026-06-05',
+				amountPaise: 500
+			});
+		await deposit();
+		await deposit();
+		expect(await balanceOf(database.db, 'bank')).toBe(500);
+		expect(await balanceOf(database.db, 'cash')).toBe(-1500);
+	});
+
+	it('keeps Hindi-named expense kinds apart, and reuses a kind with the same name', async () => {
+		const { addExpenseCategory } = await import('./finance');
+		const cleaning = await addExpenseCategory(database, owner, { nameEn: 'सफाई' });
+		const rent = await addExpenseCategory(database, owner, { nameEn: 'किराया भत्ता' });
+		expect(cleaning).not.toBe(rent);
+		expect(await addExpenseCategory(database, owner, { nameEn: 'सफाई' })).toBe(cleaning);
+	});
+
+	it('the database refuses journals without lines and lines moved out of a journal', async () => {
+		const { journal, journalLine } = await import('../db/schema');
+		const { postJournal } = await import('./ledger');
+		await expect(
+			database.transaction(async (tx) => {
+				await tx.insert(journal).values({
+					postingDate: '2026-06-01',
+					kind: 'test',
+					sourceType: 'test',
+					sourceId: 'x'
+				});
+			})
+		).rejects.toThrow();
+		const a = await database.transaction((tx) =>
+			postJournal(tx, owner, {
+				date: '2026-06-01',
+				kind: 'test',
+				sourceType: 'test',
+				sourceId: 'a',
+				lines: [
+					{ account: 'cash', debit: 100 },
+					{ account: 'bank', credit: 100 }
+				]
+			})
+		);
+		const b = await database.transaction((tx) =>
+			postJournal(tx, owner, {
+				date: '2026-06-01',
+				kind: 'test',
+				sourceType: 'test',
+				sourceId: 'b',
+				lines: [
+					{ account: 'cash', debit: 100 },
+					{ account: 'bank', credit: 100 }
+				]
+			})
+		);
+		const { eq } = await import('drizzle-orm');
+		const [line] = await database.db.select().from(journalLine).where(eq(journalLine.journalId, a));
+		await expect(
+			database.transaction(async (tx) => {
+				await tx.update(journalLine).set({ journalId: b }).where(eq(journalLine.id, line.id));
+			})
+		).rejects.toThrow();
+		await expect(
+			database.transaction(async (tx) => {
+				await tx.delete(journalLine).where(eq(journalLine.journalId, a));
+			})
+		).rejects.toThrow();
+	});
+
+	it('refuses to apply a held-back mark in a locked month', async () => {
+		await seedPackages(database.db, '2026-01-01');
+		const { attendanceReviews, resolveAttendanceReview } = await import('./attention');
+		const batch = await createBatch(database, owner, {
+			name: 'Morning',
+			capacity: null,
+			eligibility: 'all',
+			activeFrom: '2026-01-01',
+			weekdays: [1, 2, 3, 4, 5, 6],
+			startTime: '06:00',
+			endTime: '07:00',
+			instructorUserId: null
+		});
+		const person = await registerMember(database, owner, {
+			fullName: 'Ravi Kumar',
+			phone: '9222222222',
+			joiningDate: '2026-01-01',
+			category: 'senior',
+			defaultBatchId: batch.id,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const roster = await openRoster(database, owner, batch.id, '2026-05-04');
+		const op = (intended: 'present' | 'absent') => ({
+			opId: crypto.randomUUID(),
+			sessionId: roster.session.id,
+			memberId: person.id,
+			intended,
+			baseVersion: 0
+		});
+		await applyMarks(database, owner, '2026-05-04', [op('present')], '2026-05-04');
+		const [held] = await applyMarks(database, owner, '2026-05-04', [op('absent')], '2026-05-04');
+		expect(held.result).toBe('review');
+		await lockMonth(database, owner, '2026-05');
+		const [review] = await attendanceReviews(database.db, owner);
+		await expect(resolveAttendanceReview(database, owner, review.id, 'apply')).rejects.toEqual(
+			new RuleError('month_locked')
+		);
+	});
+});

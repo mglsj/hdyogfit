@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	expense,
@@ -54,6 +54,8 @@ export async function reopenMonth(database: Database, actor: Actor, month: strin
 // ─── Expenses ────────────────────────────────────────────────────────────────
 
 export type ExpenseInput = {
+	/** Made by the owner's device: a retried save returns the first expense. */
+	opId?: string;
 	spentOn: StudioDate;
 	/** An expense account code, such as expense:rent. */
 	category: string;
@@ -90,16 +92,35 @@ export async function addExpenseCategory(
 	authorize(actor, 'billing.manage');
 	const nameEn = input.nameEn.trim();
 	if (!nameEn) throw new RuleError('name_required', 'nameEn');
-	const slug =
-		nameEn
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, '_')
-			.replace(/^_|_$/g, '') || 'item';
-	const code = `expense:${slug}`;
-	await database.db
-		.insert(ledgerAccount)
-		.values({ code, nameEn, nameHi: input.nameHi?.trim() || nameEn, kind: 'expense' })
-		.onConflictDoUpdate({ target: ledgerAccount.code, set: { active: true } });
+	const nameHi = input.nameHi?.trim() || nameEn;
+	// The same name (in either language) means the same kind: bring it back if it was hidden.
+	const [existing] = await database.db
+		.select({ code: ledgerAccount.code })
+		.from(ledgerAccount)
+		.where(
+			and(
+				eq(ledgerAccount.kind, 'expense'),
+				or(
+					sql`lower(${ledgerAccount.nameEn}) = lower(${nameEn})`,
+					sql`lower(${ledgerAccount.nameHi}) = lower(${nameHi})`
+				)
+			)
+		);
+	if (existing) {
+		await database.db
+			.update(ledgerAccount)
+			.set({ active: true })
+			.where(eq(ledgerAccount.code, existing.code));
+		return existing.code;
+	}
+	// Codes never come from the name alone, so two Hindi names can't end up as one kind.
+	const slug = nameEn
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_|_$/g, '')
+		.slice(0, 24);
+	const code = `expense:${slug ? `${slug}_` : ''}${crypto.randomUUID().slice(0, 8)}`;
+	await database.db.insert(ledgerAccount).values({ code, nameEn, nameHi, kind: 'expense' });
 	return code;
 }
 
@@ -112,10 +133,15 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 			.from(ledgerAccount)
 			.where(eq(ledgerAccount.code, input.category));
 		if (category?.kind !== 'expense') throw new RuleError('unknown_category', 'category');
+		if (input.opId) {
+			const [earlier] = await tx.select().from(expense).where(eq(expense.opId, input.opId));
+			if (earlier) return earlier;
+		}
 		await assertOpen(tx, input.spentOn);
 		const [created] = await tx
 			.insert(expense)
 			.values({
+				opId: input.opId ?? null,
 				spentOn: input.spentOn,
 				accountId: category.id,
 				amountPaise: input.amountPaise,
@@ -292,6 +318,8 @@ export async function dueReminders(db: Db, actor: Actor, today: StudioDate = stu
 // ─── Owner money, deposits and opening balances ──────────────────────────────
 
 export type MovementInput = {
+	/** Made by the owner's device: a retried save returns the first movement. */
+	opId?: string;
 	kind: 'investment' | 'withdrawal' | 'deposit' | 'cash_withdrawal' | 'opening';
 	date: StudioDate;
 	amountPaise: number;
@@ -306,6 +334,13 @@ export async function recordMoneyMovement(database: Database, actor: Actor, inpu
 	assertAmount(input.amountPaise);
 	const method = input.method ?? 'cash';
 	return database.transaction(async (tx) => {
+		if (input.opId) {
+			const [earlier] = await tx
+				.select()
+				.from(moneyMovement)
+				.where(eq(moneyMovement.opId, input.opId));
+			if (earlier) return earlier;
+		}
 		const amount = input.amountPaise;
 		let lines: { account: string; debit?: number; credit?: number }[];
 		if (input.kind === 'investment' || input.kind === 'withdrawal') {
@@ -345,6 +380,7 @@ export async function recordMoneyMovement(database: Database, actor: Actor, inpu
 		const [created] = await tx
 			.insert(moneyMovement)
 			.values({
+				opId: input.opId ?? null,
 				kind: input.kind,
 				movedOn: input.date,
 				amountPaise: amount,

@@ -305,6 +305,8 @@ export const membership = pgTable(
 		anchorDate: studioDate('anchor_date'),
 		startDate: studioDate('start_date').notNull(),
 		endedOn: studioDate('ended_on'),
+		/** Who pays its bills (family:<id> or member:<id>), fixed when the plan starts. */
+		party: text('party').notNull(),
 		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt()
 	},
@@ -626,6 +628,8 @@ export const expense = pgTable(
 	'expense',
 	{
 		id: id(),
+		/** Made by the owner's device, so a retried save doesn't record it twice. */
+		opId: uuid('op_id').unique(),
 		spentOn: studioDate('spent_on').notNull(),
 		accountId: uuid('account_id')
 			.notNull()
@@ -665,6 +669,8 @@ export const moneyMovement = pgTable(
 	'money_movement',
 	{
 		id: id(),
+		/** Made by the owner's device, so a retried save doesn't move money twice. */
+		opId: uuid('op_id').unique(),
 		kind: text('kind', {
 			enum: ['investment', 'withdrawal', 'deposit', 'cash_withdrawal', 'opening', 'refund']
 		}).notNull(),

@@ -479,5 +479,8 @@
 	"err_invalid_day": "1 से 31 तक तारीख़ डालें।",
 	"err_invalid_upi": "यह UPI ID नहीं लगती (जैसे name@bank)।",
 	"err_future_date": "वह तारीख़ अभी आई नहीं।",
-	"err_name_required": "नाम डालें।"
+	"err_name_required": "नाम डालें।",
+	"err_choose_bills": "जिन बिलों का पेमेंट है उन्हें चुनें, या सबसे पुराने पहले चुनें।",
+	"err_bills_already_paid": "वे बिल अभी-अभी चुकाए गए। बिल फिर से देखें।",
+	"doc_page": "पेज {page} / {total}"
 }
