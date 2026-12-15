@@ -1,0 +1,180 @@
+<script lang="ts">
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import HandCoins from '@lucide/svelte/icons/hand-coins';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import Section from '#lib/components/app/Section.svelte';
+	import { billLabel, billState, methodLabel, stateTone } from '#lib/components/app/money.ts';
+	import { formatDate } from '#lib/format.ts';
+	import { formatRupees } from '#lib/domain/pricing.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getPayer, giveRefund } from '../../money.remote';
+	import type { PageProps } from './$types';
+
+	let { params }: PageProps = $props();
+	const payer = $derived(await getPayer(params.party));
+
+	let refunding = $state(false);
+	let amount = $state('');
+	let method = $state<'cash' | 'bank'>('cash');
+	let reason = $state('');
+	let busy = $state(false);
+	let problem = $state<string | null>(null);
+
+	async function refund() {
+		busy = true;
+		problem = null;
+		try {
+			await giveRefund({ party: params.party, amount, method, reason });
+			refunding = false;
+			amount = reason = '';
+		} catch (e) {
+			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<PageHeader title={payer.name} back="/finance" />
+
+{#if payer.members.length}
+	<p class="-mt-3 mb-4 text-muted-foreground">
+		{payer.members.map((p) => p.fullName).join(', ')}
+	</p>
+{/if}
+
+<div class="mb-4 grid grid-cols-2 gap-2">
+	<div class="rounded-xl border bg-card p-3">
+		<p class="text-sm text-muted-foreground">{m.pay_due_now()}</p>
+		<p
+			class="text-2xl font-semibold tabular-nums {payer.due > 0
+				? 'text-amber-700 dark:text-amber-400'
+				: ''}"
+		>
+			{formatRupees(payer.due)}
+		</p>
+	</div>
+	<div class="rounded-xl border bg-card p-3">
+		<p class="text-sm text-muted-foreground">{m.pay_credit_now()}</p>
+		<p class="text-2xl font-semibold tabular-nums">{formatRupees(payer.credit)}</p>
+	</div>
+</div>
+
+<div class="mb-6 flex flex-col gap-2">
+	<Button size="xl" href="/finance/pay?party={encodeURIComponent(params.party)}">
+		<HandCoins data-icon="inline-start" />{m.money_record_payment()}
+	</Button>
+	{#if payer.credit > 0}
+		<Button size="lg" variant="outline" onclick={() => (refunding = true)}>
+			{m.payer_refund()}
+		</Button>
+	{/if}
+</div>
+
+<Section title={m.payer_bills()}>
+	{#each [...payer.bills].reverse() as b (b.id)}
+		<Item.Root variant="outline" class="flex-nowrap bg-card">
+			{#snippet child({ props })}
+				<a href="/finance/bills/{b.id}" {...props}>
+					<Item.Content>
+						<Item.Title class="text-base">{billLabel(b)}</Item.Title>
+						<Item.Description>
+							{b.members.map((p) => p.fullName).join(', ')} · {b.number}
+						</Item.Description>
+					</Item.Content>
+					<span class="flex flex-col items-end gap-1">
+						<span class="font-semibold tabular-nums">{formatRupees(b.total)}</span>
+						<span class="rounded-full px-2 py-0.5 text-xs font-medium {stateTone[b.state]}">
+							{billState[b.state]()}
+						</span>
+					</span>
+					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+				</a>
+			{/snippet}
+		</Item.Root>
+	{:else}
+		<p class="text-muted-foreground">{m.payer_no_bills()}</p>
+	{/each}
+</Section>
+
+<Section title={m.payer_payments()}>
+	{#each payer.payments as p (p.id)}
+		<Item.Root variant="outline" class="flex-nowrap bg-card {p.voidedAt ? 'opacity-60' : ''}">
+			{#snippet child({ props })}
+				<a href="/finance/receipts/{p.id}" {...props}>
+					<Item.Content>
+						<Item.Title class="text-base {p.voidedAt ? 'line-through' : ''}">
+							{formatDate(p.receivedOn)}
+						</Item.Title>
+						<Item.Description>
+							{p.receiptNumber} ·
+							{p.legs.map((l) => methodLabel[l.method]()).join(' + ')}
+							{#if p.voidedAt}· {m.receipt_cancelled()}{/if}
+						</Item.Description>
+					</Item.Content>
+					<span class="font-semibold tabular-nums">{formatRupees(p.totalPaise)}</span>
+					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+				</a>
+			{/snippet}
+		</Item.Root>
+	{:else}
+		<p class="text-muted-foreground">{m.payer_no_payments()}</p>
+	{/each}
+</Section>
+
+<AlertDialog.Root bind:open={refunding}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.payer_refund_title()}</AlertDialog.Title>
+			<AlertDialog.Description class="text-base">
+				{m.pay_credit_now()}: {formatRupees(payer.credit)}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<div class="flex flex-col gap-4">
+			<div class="flex flex-col gap-2">
+				<Label for="refund-amount">{m.payer_refund_amount()}</Label>
+				<Input id="refund-amount" class="h-12 text-base" inputmode="decimal" bind:value={amount} />
+			</div>
+			<fieldset class="flex flex-col gap-2">
+				<legend class="mb-1 text-sm font-medium">{m.payer_refund_from()}</legend>
+				<div class="grid grid-cols-2 gap-2">
+					{#each ['cash', 'bank'] as const as option (option)}
+						<label
+							class="flex min-h-12 items-center gap-3 rounded-xl border-2 bg-card px-3 has-checked:border-primary has-checked:bg-accent"
+						>
+							<input
+								type="radio"
+								name="refund-method"
+								class="size-5 accent-(--primary)"
+								value={option}
+								bind:group={method}
+							/>
+							{methodLabel[option]()}
+						</label>
+					{/each}
+				</div>
+			</fieldset>
+			<div class="flex flex-col gap-2">
+				<Label for="refund-reason">{m.reason_label()}</Label>
+				<Input id="refund-reason" class="h-12 text-base" bind:value={reason} />
+			</div>
+		</div>
+		{#if problem}
+			<Alert.Root variant="destructive">
+				<Alert.Description>{problem}</Alert.Description>
+			</Alert.Root>
+		{/if}
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
+			<Button class="h-12" disabled={busy || !amount.trim() || !reason.trim()} onclick={refund}>
+				{m.payer_refund()}
+			</Button>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

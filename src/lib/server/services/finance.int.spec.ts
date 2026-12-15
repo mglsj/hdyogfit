@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { ForbiddenError, RuleError } from './errors';
+import { balanceOf } from './ledger';
+import {
+	dueReminders,
+	lockMonth,
+	moneySummary,
+	recordExpense,
+	recordMoneyMovement,
+	reverseExpense,
+	saveReminder
+} from './finance';
+import { applyMarks, openRoster } from './attendance';
+import { createBatch } from './schedule';
+import { registerMember } from './members';
+import { seedPackages } from './packages';
+import type { Actor } from '#lib/domain/permissions.ts';
+
+const database = testDatabase();
+let owner: Actor;
+let instructor: Actor;
+
+beforeEach(async () => {
+	await resetDatabase(database);
+	owner = await createUserWithRole(database, 'owner', 'Asha');
+	instructor = await createUserWithRole(database, 'instructor');
+});
+
+describe('money moving', () => {
+	it('a ₹3,000 cash deposit changes cash and bank, not revenue', async () => {
+		await recordMoneyMovement(database, owner, {
+			kind: 'opening',
+			date: '2026-04-01',
+			amountPaise: 500000,
+			method: 'cash'
+		});
+		await recordMoneyMovement(database, owner, {
+			kind: 'deposit',
+			date: '2026-06-02',
+			amountPaise: 300000
+		});
+		expect(await balanceOf(database.db, 'cash')).toBe(200000);
+		expect(await balanceOf(database.db, 'bank')).toBe(300000);
+		const june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
+		expect(june.revenue).toBe(0);
+		expect(june.cash).toBe(200000);
+		expect(june.bank).toBe(300000);
+	});
+
+	it('keeps each owner’s investment and withdrawals separate from expenses', async () => {
+		await recordMoneyMovement(database, owner, {
+			kind: 'investment',
+			date: '2026-06-01',
+			amountPaise: 1000000,
+			method: 'bank',
+			ownerUserId: owner.userId
+		});
+		await recordMoneyMovement(database, owner, {
+			kind: 'withdrawal',
+			date: '2026-06-20',
+			amountPaise: 200000,
+			method: 'cash',
+			ownerUserId: owner.userId
+		});
+		const june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
+		expect(june.expenses).toBe(0);
+		expect(june.owners).toEqual([
+			{ userId: owner.userId, name: 'Asha', invested: 1000000, withdrawn: 200000 }
+		]);
+		expect(june.cash).toBe(-200000);
+	});
+
+	it('refuses a movement without a valid amount, and refuses instructors', async () => {
+		await expect(
+			recordMoneyMovement(database, owner, { kind: 'deposit', date: '2026-06-01', amountPaise: 0 })
+		).rejects.toEqual(new RuleError('invalid_amount', 'amountPaise'));
+		await expect(
+			recordMoneyMovement(database, instructor, {
+				kind: 'deposit',
+				date: '2026-06-01',
+				amountPaise: 100
+			})
+		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('expenses', () => {
+	it('counts expenses by category and takes them from cash or bank', async () => {
+		await recordExpense(database, owner, {
+			spentOn: '2026-06-05',
+			category: 'expense:rent',
+			amountPaise: 1500000,
+			method: 'bank',
+			payee: 'Landlord'
+		});
+		await recordExpense(database, owner, {
+			spentOn: '2026-06-09',
+			category: 'expense:supplies',
+			amountPaise: 45000,
+			method: 'cash'
+		});
+		const june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
+		expect(june.expenses).toBe(1545000);
+		expect(june.byCategory.map((c) => [c.code, c.amount])).toEqual([
+			['expense:rent', 1500000],
+			['expense:supplies', 45000]
+		]);
+		expect(june.bank).toBe(-1500000);
+	});
+
+	it('corrects an expense by reversing it, with a reason', async () => {
+		const spent = await recordExpense(database, owner, {
+			spentOn: '2026-06-05',
+			category: 'expense:other',
+			amountPaise: 1000,
+			method: 'cash'
+		});
+		await expect(reverseExpense(database, owner, spent.id, '', '2026-06-06')).rejects.toEqual(
+			new RuleError('reason_required', 'reason')
+		);
+		await reverseExpense(database, owner, spent.id, 'Typed twice', '2026-06-06');
+		expect((await moneySummary(database.db, owner, '2026-06-01', '2026-07-01')).expenses).toBe(0);
+		await expect(reverseExpense(database, owner, spent.id, 'again', '2026-06-06')).rejects.toEqual(
+			new RuleError('already_reversed')
+		);
+	});
+
+	it('refuses expenses dated in a locked month', async () => {
+		await lockMonth(database, owner, '2026-05');
+		await expect(
+			recordExpense(database, owner, {
+				spentOn: '2026-05-31',
+				category: 'expense:rent',
+				amountPaise: 100,
+				method: 'cash'
+			})
+		).rejects.toEqual(new RuleError('month_locked'));
+	});
+
+	it('reminds about monthly bills until that month’s one is recorded', async () => {
+		const rent = await saveReminder(database, owner, {
+			title: 'Rent',
+			category: 'expense:rent',
+			amountPaise: 1500000,
+			dayOfMonth: 5
+		});
+		expect(await dueReminders(database.db, owner, '2026-06-04')).toEqual([]);
+		expect((await dueReminders(database.db, owner, '2026-06-05')).map((r) => r.title)).toEqual([
+			'Rent'
+		]);
+		await recordExpense(database, owner, {
+			spentOn: '2026-06-05',
+			category: 'expense:rent',
+			amountPaise: 1500000,
+			method: 'bank',
+			reminderId: rent.id
+		});
+		expect(await dueReminders(database.db, owner, '2026-06-30')).toEqual([]);
+		expect((await dueReminders(database.db, owner, '2026-07-06')).map((r) => r.title)).toEqual([
+			'Rent'
+		]);
+	});
+});
+
+describe('locked months and attendance', () => {
+	it('refuses ticks for a day in a locked month, so the phone stops retrying', async () => {
+		await seedPackages(database.db, '2026-01-01');
+		const batch = await createBatch(database, owner, {
+			name: 'Morning',
+			capacity: null,
+			eligibility: 'all',
+			activeFrom: '2026-01-01',
+			weekdays: [1, 2, 3, 4, 5, 6],
+			startTime: '06:00',
+			endTime: '07:00',
+			instructorUserId: null
+		});
+		const person = await registerMember(database, owner, {
+			fullName: 'Ravi Kumar',
+			phone: '9222222222',
+			joiningDate: '2026-01-01',
+			category: 'senior',
+			defaultBatchId: batch.id,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const roster = await openRoster(database, owner, batch.id, '2026-05-04');
+		await lockMonth(database, owner, '2026-05');
+		const [result] = await applyMarks(
+			database,
+			owner,
+			'2026-05-04',
+			[
+				{
+					opId: crypto.randomUUID(),
+					sessionId: roster.session.id,
+					memberId: person.id,
+					intended: 'present',
+					baseVersion: 0
+				}
+			],
+			'2026-06-10'
+		);
+		expect(result).toMatchObject({ result: 'rejected', detail: 'month_locked' });
+	});
+});

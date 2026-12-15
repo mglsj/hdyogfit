@@ -18,6 +18,7 @@ import {
 	membershipsOf
 } from '#lib/server/services/memberships.ts';
 import { listPackages } from '#lib/server/services/packages.ts';
+import { partyOfMember } from '#lib/server/services/payments.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 import { can } from '#lib/domain/permissions.ts';
 import { rupeesToPaise } from '#lib/domain/pricing.ts';
@@ -80,6 +81,7 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 	return {
 		today,
 		self,
+		party: await partyOfMember(db, memberId),
 		current: plans.find((p) => !p.endedOn || p.endedOn > today) ?? null,
 		past: plans.filter((p) => p.endedOn && p.endedOn <= today),
 		packages,

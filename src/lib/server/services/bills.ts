@@ -1,0 +1,199 @@
+import { asc, eq, inArray, sql } from 'drizzle-orm';
+import type { Db } from '../db/client';
+import { allocation, bill, charge, member, membership, membershipMember, pkg } from '../db/schema';
+import type { StudioDate } from '#lib/domain/calendar.ts';
+import type { Actor } from '#lib/domain/permissions.ts';
+import { addDays } from '#lib/format.ts';
+import { creditOf, nextDocumentNumber, partyOfMembers, postJournal, type Party } from './ledger';
+
+export type BillKind = 'day' | 'visit' | 'month';
+
+export type ChargeInput = {
+	membershipId: string;
+	kind: BillKind;
+	/** The studio date the charge belongs to (the class day, or a month's first day). */
+	date: StudioDate;
+	amountPaise: number;
+	/** Month bills: the paid period, and its end (exclusive). */
+	periodId?: string;
+	serviceTo?: StudioDate;
+	/** Visit bills: whose single class this is. */
+	memberId?: string;
+	note?: string | null;
+};
+
+/** Serializes money changes for one payer: bills, payments and credit. */
+export async function lockParty(db: Db, party: Party) {
+	await db.execute(sql`select pg_advisory_xact_lock(hashtext(${'party:' + party}))`);
+}
+
+function billKey(input: ChargeInput) {
+	if (input.kind === 'month') return `month:${input.periodId}`;
+	if (input.kind === 'visit') return `visit:${input.membershipId}:${input.memberId}:${input.date}`;
+	return `day:${input.membershipId}:${input.date}`;
+}
+
+/** The bill a charge belongs on, issued (numbered, with a fixed snapshot) the first time. */
+async function billFor(db: Db, input: ChargeInput) {
+	const key = billKey(input);
+	const [existing] = await db.select().from(bill).where(eq(bill.key, key));
+	if (existing) return existing;
+
+	const [plan] = await db
+		.select({ kind: membership.kind, nameEn: pkg.nameEn, nameHi: pkg.nameHi, packageId: pkg.id })
+		.from(membership)
+		.innerJoin(pkg, eq(pkg.id, membership.packageId))
+		.where(eq(membership.id, input.membershipId));
+	const people = await db
+		.select({ id: member.id, fullName: member.fullName, category: member.category })
+		.from(membershipMember)
+		.innerJoin(member, eq(member.id, membershipMember.memberId))
+		.where(eq(membershipMember.membershipId, input.membershipId))
+		.orderBy(asc(member.fullName));
+	const billed = input.kind === 'visit' ? people.filter((p) => p.id === input.memberId) : people;
+	const party = await partyOfMembers(
+		db,
+		people.map((p) => p.id)
+	);
+	const serviceTo = input.serviceTo ?? addDays(input.date, 1);
+	const [created] = await db
+		.insert(bill)
+		.values({
+			key,
+			number: await nextDocumentNumber(db, 'bill', input.date),
+			membershipId: input.membershipId,
+			kind: input.kind,
+			serviceFrom: input.date,
+			serviceTo,
+			issuedOn: input.date,
+			party,
+			snapshot: {
+				members: billed,
+				package: { id: plan.packageId, nameEn: plan.nameEn, nameHi: plan.nameHi },
+				plan: plan.kind,
+				serviceFrom: input.date,
+				serviceTo
+			}
+		})
+		.returning();
+	return created;
+}
+
+/**
+ * Posts a charge (or a negative correction) as a line on its bill, with the journal
+ * Receivables ↔ Fee income, then settles the bill against the payer's money: a bill that
+ * went down below what was paid releases the difference to credit, and a bill that went
+ * up uses any credit the payer has.
+ */
+export async function postCharge(db: Db, actor: Actor, input: ChargeInput) {
+	if (input.amountPaise === 0) return;
+	const target = await billFor(db, input);
+	await lockParty(db, target.party);
+	const amount = input.amountPaise;
+	await postJournal(db, actor, {
+		date: input.date,
+		kind: amount > 0 ? 'fee' : 'fee_correction',
+		sourceType: 'bill',
+		sourceId: target.id,
+		memo: input.note ?? null,
+		lines:
+			amount > 0
+				? [
+						{ account: 'receivables', party: target.party, debit: amount },
+						{ account: 'fee_income', credit: amount }
+					]
+				: [
+						{ account: 'fee_income', debit: -amount },
+						{ account: 'receivables', party: target.party, credit: -amount }
+					]
+	});
+	await db.insert(charge).values({
+		membershipId: input.membershipId,
+		date: input.date,
+		kind: input.kind,
+		billId: target.id,
+		amountPaise: amount,
+		note: input.note ?? null,
+		createdBy: actor.userId
+	});
+	await settleBill(db, actor, target.id, input.date);
+}
+
+/** What a bill comes to, what has been settled on it, and what is still due. */
+export async function billTotals(db: Db, billIds: string[]) {
+	if (billIds.length === 0) return new Map<string, { total: number; paid: number; due: number }>();
+	const totals = await db
+		.select({ billId: charge.billId, total: sql<number>`sum(${charge.amountPaise})::int` })
+		.from(charge)
+		.where(inArray(charge.billId, billIds))
+		.groupBy(charge.billId);
+	const paid = await db
+		.select({ billId: allocation.billId, paid: sql<number>`sum(${allocation.amountPaise})::int` })
+		.from(allocation)
+		.where(inArray(allocation.billId, billIds))
+		.groupBy(allocation.billId);
+	const result = new Map<string, { total: number; paid: number; due: number }>();
+	for (const id of billIds) {
+		const total = totals.find((t) => t.billId === id)?.total ?? 0;
+		const settled = paid.find((p) => p.billId === id)?.paid ?? 0;
+		result.set(id, { total, paid: settled, due: total - settled });
+	}
+	return result;
+}
+
+/** Keeps a bill and the payer's credit in step (see postCharge). */
+export async function settleBill(db: Db, actor: Actor, billId: string, date: StudioDate) {
+	const [target] = await db.select().from(bill).where(eq(bill.id, billId));
+	const { due } = (await billTotals(db, [billId])).get(billId)!;
+	if (due < 0) {
+		// Paid more than it now costs: the difference becomes the payer's credit.
+		const journalId = await postJournal(db, actor, {
+			date,
+			kind: 'credit_release',
+			sourceType: 'bill',
+			sourceId: billId,
+			lines: [
+				{ account: 'receivables', party: target.party, debit: -due },
+				{ account: 'customer_advances', party: target.party, credit: -due }
+			]
+		});
+		await db.insert(allocation).values({ billId, source: 'release', amountPaise: due, journalId });
+	} else if (due > 0) {
+		const use = Math.min(due, await creditOf(db, target.party));
+		if (use > 0) {
+			const journalId = await postJournal(db, actor, {
+				date,
+				kind: 'credit_apply',
+				sourceType: 'bill',
+				sourceId: billId,
+				lines: [
+					{ account: 'customer_advances', party: target.party, debit: use },
+					{ account: 'receivables', party: target.party, credit: use }
+				]
+			});
+			await db.insert(allocation).values({ billId, source: 'credit', amountPaise: use, journalId });
+		}
+	}
+}
+
+/** A payer's bills with money still due, oldest first. */
+export async function openBills(db: Db, party: Party) {
+	const bills = await db
+		.select()
+		.from(bill)
+		.where(eq(bill.party, party))
+		.orderBy(asc(bill.serviceFrom), asc(bill.number));
+	const totals = await billTotals(
+		db,
+		bills.map((b) => b.id)
+	);
+	return bills.map((b) => ({ ...b, ...totals.get(b.id)! })).filter((b) => b.due > 0);
+}
+
+/** Uses a payer's credit on their open bills, oldest first (after an advance is paid). */
+export async function applyCreditToOpenBills(db: Db, actor: Actor, party: Party, date: StudioDate) {
+	for (const open of await openBills(db, party)) {
+		if ((await creditOf(db, party)) <= 0) break;
+		await settleBill(db, actor, open.id, date);
+	}
+}

@@ -253,7 +253,9 @@
 				<p>
 					{p.result === 'review'
 						? m.attendance_review({ name: p.fullName ?? '' })
-						: m.attendance_rejected({ name: p.fullName ?? '' })}
+						: p.detail === 'month_locked'
+							? m.attendance_locked({ name: p.fullName ?? '' })
+							: m.attendance_rejected({ name: p.fullName ?? '' })}
 				</p>
 			{/each}
 			<Button variant="outline" class="self-start" onclick={() => sync.dismissProblems()}>

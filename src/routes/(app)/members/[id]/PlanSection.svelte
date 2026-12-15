@@ -1,4 +1,5 @@
 <script lang="ts">
+	import IndianRupee from '@lucide/svelte/icons/indian-rupee';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Section from '#lib/components/app/Section.svelte';
@@ -51,6 +52,14 @@
 				<Button href="/members/{memberId}/plan" size="xl" class="mt-2">{m.plan_set_up()}</Button>
 			{/if}
 		</div>
+		<Button
+			href="/finance/payer/{encodeURIComponent(plans.party)}"
+			variant="outline"
+			size="xl"
+			class="justify-start"
+		>
+			<IndianRupee data-icon="inline-start" />{m.member_fees()}
+		</Button>
 	</Section>
 
 	<AlertDialog.Root bind:open={confirmEnd}>

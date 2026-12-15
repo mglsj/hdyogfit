@@ -446,13 +446,246 @@ export const charge = pgTable(
 			.references(() => membership.id),
 		date: studioDate('date').notNull(),
 		kind: text('kind', { enum: ['day', 'visit', 'month'] }).notNull(),
+		/** The bill this charge is a line of. */
+		billId: uuid('bill_id')
+			.notNull()
+			.references(() => bill.id),
 		amountPaise: integer('amount_paise').notNull(),
 		note: text('note'),
 		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt()
 	},
-	(t) => [index('charge_membership_date').on(t.membershipId, t.date)]
+	(t) => [
+		index('charge_membership_date').on(t.membershipId, t.date),
+		index('charge_bill').on(t.billId)
+	]
 );
+
+// ─── Accounting ──────────────────────────────────────────────────────────────
+
+/**
+ * The chart of accounts. Core accounts have fixed codes (cash, bank, receivables,
+ * fee_income, customer_advances, opening_equity); owners get capital:<userId> and
+ * drawings:<userId>; expense categories are expense:<slug>.
+ */
+export const ledgerAccount = pgTable('ledger_account', {
+	id: id(),
+	code: text('code').notNull().unique(),
+	nameEn: text('name_en').notNull(),
+	nameHi: text('name_hi').notNull(),
+	kind: text('kind', { enum: ['asset', 'liability', 'equity', 'income', 'expense'] }).notNull(),
+	ownerUserId: uuid('owner_user_id').references(() => user.id),
+	active: boolean('active').default(true).notNull(),
+	createdAt: createdAt()
+});
+
+/** A balanced double entry, linked to what caused it. Corrections reverse, never edit. */
+export const journal = pgTable(
+	'journal',
+	{
+		id: id(),
+		postingDate: studioDate('posting_date').notNull(),
+		kind: text('kind').notNull(),
+		sourceType: text('source_type').notNull(),
+		sourceId: text('source_id').notNull(),
+		memo: text('memo'),
+		reversesId: uuid('reverses_id'),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		index('journal_posting_date').on(t.postingDate),
+		index('journal_source').on(t.sourceType, t.sourceId)
+	]
+);
+
+/** One side of a journal. `party` (family:<id> or member:<id>) keeps who owes or is owed. */
+export const journalLine = pgTable(
+	'journal_line',
+	{
+		id: id(),
+		journalId: uuid('journal_id')
+			.notNull()
+			.references(() => journal.id),
+		accountId: uuid('account_id')
+			.notNull()
+			.references(() => ledgerAccount.id),
+		party: text('party'),
+		debitPaise: integer('debit_paise').default(0).notNull(),
+		creditPaise: integer('credit_paise').default(0).notNull()
+	},
+	(t) => [
+		index('journal_line_journal').on(t.journalId),
+		index('journal_line_account_party').on(t.accountId, t.party),
+		check(
+			'journal_line_one_side',
+			sql`${t.debitPaise} >= 0 and ${t.creditPaise} >= 0 and (${t.debitPaise} = 0) <> (${t.creditPaise} = 0)`
+		)
+	]
+);
+
+/** Next number per document type and financial year. Numbers are never reused. */
+export const documentSequence = pgTable(
+	'document_sequence',
+	{
+		type: text('type', { enum: ['bill', 'receipt'] }).notNull(),
+		financialYear: text('financial_year').notNull(),
+		last: integer('last').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.type, t.financialYear] })]
+);
+
+/** A calendar month an owner has locked. Reopening deletes the row (and is audited). */
+export const periodLock = pgTable('period_lock', {
+	month: text('month').primaryKey(),
+	lockedBy: uuid('locked_by').references(() => user.id, { onDelete: 'set null' }),
+	lockedAt: createdAt()
+});
+
+/**
+ * What a membership owes for one class day, one paid month or one visit. Its charges are
+ * its lines; numbers and the snapshot are fixed when it is first issued.
+ */
+export const bill = pgTable(
+	'bill',
+	{
+		id: id(),
+		/** day:<membership>:<date>, month:<period id>, visit:<membership>:<member>:<date>. */
+		key: text('key').notNull().unique(),
+		number: text('number').notNull().unique(),
+		membershipId: uuid('membership_id')
+			.notNull()
+			.references(() => membership.id),
+		kind: text('kind', { enum: ['day', 'visit', 'month'] }).notNull(),
+		serviceFrom: studioDate('service_from').notNull(),
+		serviceTo: studioDate('service_to').notNull(),
+		issuedOn: studioDate('issued_on').notNull(),
+		party: text('party').notNull(),
+		snapshot: jsonb('snapshot').notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [index('bill_party_date').on(t.party, t.serviceFrom)]
+);
+
+/** Money received, with its receipt. Voiding keeps the number and reverses the entries. */
+export const payment = pgTable(
+	'payment',
+	{
+		id: id(),
+		/** Made by the owner's device, so a retried save returns the same receipt. */
+		opId: uuid('op_id').notNull().unique(),
+		receiptNumber: text('receipt_number').notNull().unique(),
+		party: text('party').notNull(),
+		receivedOn: studioDate('received_on').notNull(),
+		totalPaise: integer('total_paise').notNull(),
+		note: text('note'),
+		snapshot: jsonb('snapshot').notNull(),
+		journalId: uuid('journal_id').references(() => journal.id),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		voidedAt: timestamp('voided_at', { withTimezone: true }),
+		voidedBy: uuid('voided_by').references(() => user.id, { onDelete: 'set null' }),
+		voidReason: text('void_reason')
+	},
+	(t) => [
+		index('payment_party').on(t.party, t.receivedOn),
+		check('payment_total', sql`${t.totalPaise} > 0`)
+	]
+);
+
+export const paymentLeg = pgTable('payment_leg', {
+	id: id(),
+	paymentId: uuid('payment_id')
+		.notNull()
+		.references(() => payment.id),
+	method: text('method', { enum: ['cash', 'upi'] }).notNull(),
+	amountPaise: integer('amount_paise').notNull()
+});
+
+/**
+ * Money settled against a bill: from a payment, from credit, or released back to credit
+ * when a bill went down after it was paid (a negative row).
+ */
+export const allocation = pgTable(
+	'allocation',
+	{
+		id: id(),
+		billId: uuid('bill_id')
+			.notNull()
+			.references(() => bill.id),
+		paymentId: uuid('payment_id').references(() => payment.id),
+		source: text('source', { enum: ['payment', 'credit', 'release', 'void'] }).notNull(),
+		amountPaise: integer('amount_paise').notNull(),
+		journalId: uuid('journal_id').references(() => journal.id),
+		createdAt: createdAt()
+	},
+	(t) => [index('allocation_bill').on(t.billId), index('allocation_payment').on(t.paymentId)]
+);
+
+export const expense = pgTable(
+	'expense',
+	{
+		id: id(),
+		spentOn: studioDate('spent_on').notNull(),
+		accountId: uuid('account_id')
+			.notNull()
+			.references(() => ledgerAccount.id),
+		amountPaise: integer('amount_paise').notNull(),
+		method: text('method', { enum: ['cash', 'bank'] }).notNull(),
+		payee: text('payee'),
+		note: text('note'),
+		reminderId: uuid('reminder_id').references(() => expenseReminder.id),
+		journalId: uuid('journal_id').references(() => journal.id),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt(),
+		reversedAt: timestamp('reversed_at', { withTimezone: true }),
+		reverseReason: text('reverse_reason')
+	},
+	(t) => [
+		index('expense_spent_on').on(t.spentOn),
+		check('expense_amount', sql`${t.amountPaise} > 0`)
+	]
+);
+
+/** A bill that comes every month (rent, electricity): shown until recorded that month. */
+export const expenseReminder = pgTable('expense_reminder', {
+	id: id(),
+	accountId: uuid('account_id')
+		.notNull()
+		.references(() => ledgerAccount.id),
+	title: text('title').notNull(),
+	amountPaise: integer('amount_paise'),
+	dayOfMonth: integer('day_of_month').notNull(),
+	active: boolean('active').default(true).notNull(),
+	createdAt: createdAt()
+});
+
+/** Owner money in and out (capital and drawings), cash deposits and opening balances. */
+export const moneyMovement = pgTable(
+	'money_movement',
+	{
+		id: id(),
+		kind: text('kind', {
+			enum: ['investment', 'withdrawal', 'deposit', 'cash_withdrawal', 'opening', 'refund']
+		}).notNull(),
+		movedOn: studioDate('moved_on').notNull(),
+		amountPaise: integer('amount_paise').notNull(),
+		method: text('method', { enum: ['cash', 'bank'] }),
+		ownerUserId: uuid('owner_user_id').references(() => user.id),
+		party: text('party'),
+		note: text('note'),
+		journalId: uuid('journal_id').references(() => journal.id),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [check('money_movement_amount', sql`${t.amountPaise} > 0`)]
+);
+
+/** Studio details printed on documents (name, address, UPI id for the QR). */
+export const studioSetting = pgTable('studio_setting', {
+	key: text('key').primaryKey(),
+	value: text('value').notNull()
+});
 
 /** Attendance on an expired monthly membership, waiting for an owner's decision. */
 export const renewalReview = pgTable(

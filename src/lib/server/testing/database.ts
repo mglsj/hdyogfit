@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from '../db/client';
 import { user, userProfile } from '../db/schema';
+import { seedLedgerAccounts } from '../services/ledger';
 import type { Actor, Role } from '#lib/domain/permissions.ts';
 
 export const TEST_DATABASE_URL =
@@ -12,6 +13,19 @@ export function testDatabase(): Database {
 }
 
 const TABLES = [
+	'allocation',
+	'payment_leg',
+	'payment',
+	'expense',
+	'expense_reminder',
+	'money_movement',
+	'journal_line',
+	'journal',
+	'bill',
+	'period_lock',
+	'document_sequence',
+	'studio_setting',
+	'ledger_account',
 	'audit_event',
 	'attendance_review',
 	'attendance_op',
@@ -44,6 +58,7 @@ const TABLES = [
 /** Empties every table so each test starts from nothing. */
 export async function resetDatabase(database: Database) {
 	await database.db.execute(sql.raw(`truncate ${TABLES.join(', ')} restart identity cascade`));
+	await seedLedgerAccounts(database.db);
 }
 
 let counter = 0;

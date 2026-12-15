@@ -15,6 +15,13 @@
       "when": 1797320843571,
       "tag": "0001_gate3_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797335088665,
+      "tag": "0002_gate4_accounting",
+      "breakpoints": true
     }
   ]
 }

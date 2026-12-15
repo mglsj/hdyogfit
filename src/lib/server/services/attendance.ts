@@ -17,6 +17,7 @@ import { can, type Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { rebillDay } from './billing';
 import { authorize, RuleError } from './errors';
+import { assertOpen, isLocked } from './ledger';
 import { runningOn } from './memberships';
 import { classesOn } from './schedule';
 
@@ -329,6 +330,8 @@ async function applyMark(
 			.from(member)
 			.where(eq(member.id, op.memberId));
 		if (!person) return finish('rejected', 'unknown_member');
+		// A locked month's attendance (and so its bills) can't change until it's reopened.
+		if (await isLocked(tx, date)) return finish('rejected', 'month_locked');
 
 		const [current] = await tx
 			.select()
@@ -418,6 +421,7 @@ export async function closeSession(
 	authorize(actor, 'attendance.mark', undefined, session.batchId);
 	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
 	if ((await reconcile(database.db, session)) !== 'open') throw new RuleError('class_not_open');
+	await assertOpen(database.db, session.date);
 
 	await database.transaction(async (tx) => {
 		const expected = await tx

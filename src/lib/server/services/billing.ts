@@ -13,6 +13,7 @@ import { coverageOn, dayTarget, nextRenewal, overlapsAny } from '#lib/domain/bil
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
+import { postCharge } from './bills';
 import { authorize, RuleError } from './errors';
 import { addPeriod, membershipOn, packagePriceOn } from './memberships';
 
@@ -110,15 +111,12 @@ export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: St
 			.select({ billed: sql<number>`coalesce(sum(${charge.amountPaise}), 0)::int` })
 			.from(charge)
 			.where(and(eq(charge.membershipId, plan.id), eq(charge.date, date), eq(charge.kind, 'day')));
-		if (target !== billed) {
-			await tx.insert(charge).values({
-				membershipId: plan.id,
-				date,
-				kind: 'day',
-				amountPaise: target - billed,
-				createdBy: actor.userId
-			});
-		}
+		await postCharge(tx, actor, {
+			membershipId: plan.id,
+			kind: 'day',
+			date,
+			amountPaise: target - billed
+		});
 		return;
 	}
 
@@ -184,16 +182,14 @@ async function rebillVisit(
 			)
 		);
 	const target = present && decided ? await individualRate(tx, memberId, date) : 0;
-	if (target !== billed) {
-		await tx.insert(charge).values({
-			membershipId,
-			date,
-			kind: 'visit',
-			amountPaise: target - billed,
-			note: memberId,
-			createdBy: actor.userId
-		});
-	}
+	await postCharge(tx, actor, {
+		membershipId,
+		kind: 'visit',
+		date,
+		memberId,
+		amountPaise: target - billed,
+		note: memberId
+	});
 }
 
 /** Visits on expired monthly memberships waiting for an owner, oldest first. */

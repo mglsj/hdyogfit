@@ -10,9 +10,11 @@ import {
 	memberGuardian
 } from '../src/lib/server/db/schema';
 import { seedPackages } from '../src/lib/server/services/packages';
+import { seedLedgerAccounts } from '../src/lib/server/services/ledger';
 
 /** Synthetic studio: two batches, the five packages, a family and invited people (Dex users). */
 export async function seedStudio(database: Database) {
+	await seedLedgerAccounts(database.db);
 	await seedPackages(database.db, '2026-04-01');
 	const [morning, evening] = await database.db
 		.insert(batch)

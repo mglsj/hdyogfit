@@ -20,7 +20,7 @@
 	const rupees = (paise: number | undefined) => (paise === undefined ? '' : String(paise / 100));
 </script>
 
-<PageHeader title={getLocale() === 'hi' ? pkg.nameHi : pkg.nameEn} back="/finance" />
+<PageHeader title={getLocale() === 'hi' ? pkg.nameHi : pkg.nameEn} back="/finance/packages" />
 
 <Section title={m.price_change()}>
 	<form {...form} class="flex flex-col gap-6" novalidate>

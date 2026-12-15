@@ -1,7 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
-	charge,
 	member,
 	membership,
 	membershipMember,
@@ -14,6 +13,7 @@ import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { priceOn } from '#lib/domain/pricing.ts';
 import { audit } from './audit';
+import { postCharge } from './bills';
 import { authorize, RuleError } from './errors';
 
 export type MembershipKind = 'per_class' | 'monthly';
@@ -154,13 +154,14 @@ export async function addPeriod(
 			createdBy: actor.userId
 		})
 		.returning();
-	await tx.insert(charge).values({
+	await postCharge(tx, actor, {
 		membershipId: p.membershipId,
-		date: p.from,
 		kind: 'month',
+		date: p.from,
+		serviceTo: to,
+		periodId: period.id,
 		amountPaise,
-		note: `${p.from} – ${to}`,
-		createdBy: actor.userId
+		note: `${p.from} – ${to}`
 	});
 	return period;
 }

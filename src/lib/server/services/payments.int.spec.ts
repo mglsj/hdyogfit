@@ -1,0 +1,312 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { allocation, journal, journalLine, payment } from '../db/schema';
+import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { applyMarks, openRoster } from './attendance';
+import { createMembership } from './memberships';
+import { registerMember, type RegisterMemberInput } from './members';
+import { seedPackages } from './packages';
+import { createBatch } from './schedule';
+import { ForbiddenError, RuleError } from './errors';
+import { balanceOf, creditOf } from './ledger';
+import { payerSummary, recordPayment, refundCredit, voidPayment } from './payments';
+import { lockMonth, reopenMonth } from './finance';
+import type { Actor } from '#lib/domain/permissions.ts';
+
+const database = testDatabase();
+let owner: Actor;
+let instructor: Actor;
+let morningId: string;
+let eveningId: string;
+let parentId: string;
+let childId: string;
+let family: string;
+
+const MONDAY = '2026-06-01';
+
+const batch = (name: string, startTime: string, endTime: string) => ({
+	name,
+	capacity: null,
+	eligibility: 'all' as const,
+	activeFrom: '2026-01-01',
+	weekdays: [1, 2, 3, 4, 5, 6],
+	startTime,
+	endTime,
+	instructorUserId: null
+});
+
+beforeEach(async () => {
+	await resetDatabase(database);
+	owner = await createUserWithRole(database, 'owner');
+	instructor = await createUserWithRole(database, 'instructor');
+	await seedPackages(database.db, '2026-01-01');
+	morningId = (await createBatch(database, owner, batch('Morning', '05:45', '06:45'))).id;
+	eveningId = (await createBatch(database, owner, batch('Evening', '17:00', '18:00'))).id;
+	const base: RegisterMemberInput = {
+		fullName: 'Meera Mehta',
+		phone: '9111111111',
+		joiningDate: '2026-01-01',
+		category: 'senior',
+		defaultBatchId: morningId,
+		family: { kind: 'new', name: 'Mehta' },
+		guardians: []
+	};
+	parentId = (await registerMember(database, owner, base)).id;
+	const parentFamily = await database.db.query.member.findFirst({
+		where: (m, { eq }) => eq(m.id, parentId)
+	});
+	family = `family:${parentFamily!.familyId}`;
+	childId = (
+		await registerMember(database, owner, {
+			...base,
+			fullName: 'Arjun Mehta',
+			category: 'junior',
+			defaultBatchId: eveningId,
+			family: { kind: 'existing', familyId: parentFamily!.familyId! },
+			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
+		})
+	).id;
+});
+
+const pay = (cash: number, upi = 0, extra: Partial<Parameters<typeof recordPayment>[2]> = {}) =>
+	recordPayment(database, owner, {
+		opId: crypto.randomUUID(),
+		party: family,
+		receivedOn: MONDAY,
+		cashPaise: cash,
+		upiPaise: upi,
+		...extra
+	});
+
+async function ledgerBalances() {
+	const [row] = await database.db
+		.select({
+			debit: sql<number>`coalesce(sum(${journalLine.debitPaise}),0)::int`,
+			credit: sql<number>`coalesce(sum(${journalLine.creditPaise}),0)::int`
+		})
+		.from(journalLine);
+	return row;
+}
+
+async function monthlyBills() {
+	// Two monthly bills for the family: ₹500 (a negotiated junior rate) and ₹1,000.
+	await createMembership(database, owner, {
+		kind: 'monthly',
+		packageId: 'junior',
+		memberIds: [childId],
+		startDate: '2026-05-01',
+		customRatePaise: 50000
+	});
+	await createMembership(database, owner, {
+		kind: 'monthly',
+		packageId: 'senior',
+		memberIds: [parentId],
+		startDate: '2026-05-10'
+	});
+}
+
+describe('recording payments', () => {
+	it('settles the oldest bills first: ₹1,200 against ₹500 and ₹1,000 leaves ₹300 due', async () => {
+		await monthlyBills();
+		const receipt = await pay(70000, 50000);
+		expect(receipt.receiptNumber).toBe('HYF/2026-27/0001');
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.due).toBe(30000);
+		expect(summary.bills.map((b) => [b.total, b.paid])).toEqual([
+			[50000, 50000],
+			[100000, 70000]
+		]);
+		expect(await balanceOf(database.db, 'cash')).toBe(70000);
+		expect(await balanceOf(database.db, 'bank')).toBe(50000);
+		const totals = await ledgerBalances();
+		expect(totals.debit).toBe(totals.credit);
+	});
+
+	it('keeps what is paid beyond the dues as credit, used by the next bill', async () => {
+		await pay(150000);
+		expect(await creditOf(database.db, family)).toBe(150000);
+		await monthlyBills();
+		expect(await creditOf(database.db, family)).toBe(0);
+		expect((await payerSummary(database.db, owner, family)).due).toBe(0);
+	});
+
+	it('lets the owner choose which bill a payment settles, refusing too much', async () => {
+		await monthlyBills();
+		const { bills } = await payerSummary(database.db, owner, family);
+		const newer = bills[1];
+		await pay(100000, 0, { allocations: [{ billId: newer.id, amount: 100000 }] });
+		const after = await payerSummary(database.db, owner, family);
+		expect(after.bills.map((b) => b.paid)).toEqual([0, 100000]);
+
+		await expect(
+			pay(10000, 0, { allocations: [{ billId: bills[0].id, amount: 60000 }] })
+		).rejects.toEqual(new RuleError('over_allocation'));
+	});
+
+	it('leaves nothing behind when saving fails part-way', async () => {
+		await monthlyBills();
+		const { bills } = await payerSummary(database.db, owner, family);
+		// Over-allocating a bill fails after the receipt number and payment were written.
+		await expect(
+			pay(200000, 0, { allocations: [{ billId: bills[0].id, amount: 200000 }] })
+		).rejects.toEqual(new RuleError('over_allocation'));
+		expect(await database.db.select().from(payment)).toEqual([]);
+		expect(await database.db.select().from(allocation)).toEqual(
+			expect.not.arrayContaining([expect.objectContaining({ source: 'payment' })])
+		);
+		const payments = await database.db
+			.select()
+			.from(journal)
+			.where(sql`${journal.kind} = 'payment'`);
+		expect(payments).toEqual([]);
+		expect((await pay(1000)).receiptNumber).toBe('HYF/2026-27/0001');
+	});
+
+	it('returns the same receipt when the same save is retried', async () => {
+		const opId = crypto.randomUUID();
+		const first = await pay(5000, 0, { opId });
+		const again = await pay(5000, 0, { opId });
+		expect(again.id).toBe(first.id);
+		expect(await database.db.select().from(payment)).toHaveLength(1);
+	});
+
+	it('numbers receipts per financial year, unique even when saved at once', async () => {
+		const many = await Promise.all([1, 2, 3, 4].map(() => pay(1000)));
+		expect(new Set(many.map((r) => r.receiptNumber)).size).toBe(4);
+		const march = await pay(1000, 0, { receivedOn: '2027-03-31' });
+		const april = await pay(1000, 0, { receivedOn: '2027-04-01' });
+		expect(march.receiptNumber).toBe('HYF/2026-27/0005');
+		expect(april.receiptNumber).toBe('HYF/2027-28/0001');
+	});
+
+	it('is for owners only, even when a teacher’s phone retries', async () => {
+		await expect(
+			recordPayment(database, instructor, {
+				opId: crypto.randomUUID(),
+				party: family,
+				receivedOn: MONDAY,
+				cashPaise: 5000,
+				upiPaise: 0
+			})
+		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('day rates and payments', () => {
+	beforeEach(async () => {
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [parentId, childId],
+			startDate: '2026-01-01'
+		});
+	});
+
+	const mark = (sessionId: string, memberId: string, intended: 'present' | 'absent', base = 0) => ({
+		opId: crypto.randomUUID(),
+		sessionId,
+		memberId,
+		intended,
+		baseVersion: base
+	});
+
+	it('parent pays ₹50, the child comes later, ₹20 remains; undoing after full payment leaves ₹20 credit', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(morning.session.id, parentId, 'present')]);
+		await pay(5000);
+		expect((await payerSummary(database.db, owner, family)).due).toBe(0);
+
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId, 'present')]);
+		expect((await payerSummary(database.db, owner, family)).due).toBe(2000);
+
+		await pay(2000);
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId, 'absent', 1)]);
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.due).toBe(0);
+		expect(summary.credit).toBe(2000);
+	});
+
+	it('shows a shared bill against both members but counts it once', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [
+			mark(morning.session.id, parentId, 'present'),
+			mark(evening.session.id, childId, 'present')
+		]);
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.bills).toHaveLength(1);
+		expect(summary.bills[0].members.map((m) => m.fullName).sort()).toEqual([
+			'Arjun Mehta',
+			'Meera Mehta'
+		]);
+		expect(summary.due).toBe(7000);
+	});
+});
+
+describe('corrections', () => {
+	it('voids a payment by reversing it, never reusing its receipt number', async () => {
+		await monthlyBills();
+		const first = await pay(150000);
+		await voidPayment(database, owner, first.id, 'Counted twice', MONDAY);
+		expect((await payerSummary(database.db, owner, family)).due).toBe(150000);
+		expect(await balanceOf(database.db, 'cash')).toBe(0);
+		await expect(voidPayment(database, owner, first.id, 'again', MONDAY)).rejects.toEqual(
+			new RuleError('already_voided')
+		);
+		expect((await pay(1000)).receiptNumber).toBe('HYF/2026-27/0002');
+		await expect(voidPayment(database, owner, first.id, '', MONDAY)).rejects.toEqual(
+			new RuleError('reason_required', 'reason')
+		);
+	});
+
+	it('refunds unused credit, never more than there is', async () => {
+		await pay(10000);
+		await expect(
+			refundCredit(database, owner, {
+				party: family,
+				amountPaise: 20000,
+				method: 'cash',
+				date: MONDAY,
+				reason: 'Leaving'
+			})
+		).rejects.toEqual(new RuleError('not_enough_credit'));
+		await refundCredit(database, owner, {
+			party: family,
+			amountPaise: 10000,
+			method: 'cash',
+			date: MONDAY,
+			reason: 'Leaving'
+		});
+		expect(await creditOf(database.db, family)).toBe(0);
+		expect(await balanceOf(database.db, 'cash')).toBe(0);
+	});
+
+	it('refuses payments dated in a locked month until an owner reopens it with a reason', async () => {
+		await lockMonth(database, owner, '2026-06');
+		await expect(pay(1000)).rejects.toEqual(new RuleError('month_locked'));
+		await expect(reopenMonth(database, owner, '2026-06', ' ')).rejects.toEqual(
+			new RuleError('reason_required', 'reason')
+		);
+		await reopenMonth(database, owner, '2026-06', 'Missed a cash payment');
+		expect((await pay(1000)).receiptNumber).toBe('HYF/2026-27/0001');
+	});
+});
+
+describe('money report', () => {
+	it('counts fees earned and money collected separately, and voids take collections back', async () => {
+		const { moneySummary } = await import('./finance');
+		await monthlyBills();
+		const paid = await pay(100000, 20000);
+		const may = await moneySummary(database.db, owner, '2026-05-01', '2026-06-01');
+		expect(may.revenue).toBe(150000);
+		expect(may.collected).toBe(0);
+		let june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
+		expect(june.collected).toBe(120000);
+		expect(june.dues).toBe(30000);
+		await voidPayment(database, owner, paid.id, 'Wrong family', '2026-06-02');
+		june = await moneySummary(database.db, owner, '2026-06-01', '2026-07-01');
+		expect(june.collected).toBe(0);
+		expect(june.dues).toBe(150000);
+	});
+});
