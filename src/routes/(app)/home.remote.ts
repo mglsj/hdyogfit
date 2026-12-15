@@ -1,7 +1,7 @@
 import { query } from '$app/server';
 import { db } from '#lib/server/db/index.ts';
-import { requireActor } from '#lib/server/guard.ts';
-import { studioOverview } from '#lib/server/services/dashboard.ts';
+import { guardCall, requireActor } from '#lib/server/guard.ts';
+import { moneyDashboard, studioOverview } from '#lib/server/services/dashboard.ts';
 import { listMembers } from '#lib/server/services/members.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 
@@ -13,3 +13,7 @@ export const getHome = query(async () => {
 	}
 	return { kind: 'staff' as const, today, ...(await studioOverview(db, actor, today)) };
 });
+
+export const getMoneyDashboard = query(() =>
+	guardCall(() => moneyDashboard(db, requireActor(), studioToday()))
+);

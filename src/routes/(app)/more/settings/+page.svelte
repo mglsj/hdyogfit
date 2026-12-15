@@ -26,5 +26,17 @@
 		radio={(value: string) => f.locale.as('radio', value, settings.locale === value)}
 	/>
 
+	{#if settings.role === 'owner'}
+		<ChoiceCards
+			legend={m.settings_dashboard()}
+			options={[
+				{ value: 'studio', label: m.dashboard_studio() },
+				{ value: 'finance', label: m.dashboard_finance() }
+			]}
+			radio={(value: string) =>
+				f.defaultDashboard.as('radio', value, settings.defaultDashboard === value)}
+		/>
+	{/if}
+
 	<SaveBar pending={saveSettings.pending > 0} />
 </form>

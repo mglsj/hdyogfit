@@ -49,25 +49,7 @@ export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
 	const planOf = new Map(plans.map((p) => [p.memberId, p]));
 
 	// Monthly renewals due within a week (or a month that has just run out).
-	const monthlyIds = [
-		...new Set(plans.filter((p) => p.kind === 'monthly').map((p) => p.membershipId))
-	];
-	const periods = monthlyIds.length
-		? await db
-				.select()
-				.from(membershipPeriod)
-				.where(inArray(membershipPeriod.membershipId, monthlyIds))
-		: [];
-	const renewals = [];
-	for (const person of active) {
-		const plan = planOf.get(person.id);
-		if (plan?.kind !== 'monthly') continue;
-		const own = periods.filter((p) => p.membershipId === plan.membershipId);
-		const renewsOn = (coverageOn(own, today) ?? own.at(-1))?.to;
-		if (renewsOn && renewsOn <= addDays(today, RENEWAL_NOTICE_DAYS) && !coverageOn(own, renewsOn)) {
-			renewals.push({ ...person, renewsOn });
-		}
-	}
+	const renewals = await upcomingRenewals(db, today, RENEWAL_NOTICE_DAYS);
 
 	// Per-class members (or not yet on any plan) who haven't come for 30 days.
 	const lastVisits = await db
@@ -99,6 +81,52 @@ export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
 	});
 
 	return { renewals, inactive, absentStreak };
+}
+
+/**
+ * Active members on a running monthly plan whose paid months end within the given days
+ * (or have just run out), with the date their next month starts.
+ */
+export async function upcomingRenewals(db: Db, today: StudioDate, withinDays: number) {
+	const plans = await db
+		.select({
+			memberId: member.id,
+			fullName: member.fullName,
+			category: member.category,
+			joiningDate: member.joiningDate,
+			membershipId: membership.id
+		})
+		.from(membershipMember)
+		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+		.innerJoin(member, eq(member.id, membershipMember.memberId))
+		.where(and(eq(member.status, 'active'), eq(membership.kind, 'monthly'), runningOn(today)))
+		.orderBy(asc(member.fullName));
+	if (!plans.length) return [];
+	const periods = await db
+		.select()
+		.from(membershipPeriod)
+		.where(
+			inArray(
+				membershipPeriod.membershipId,
+				plans.map((p) => p.membershipId)
+			)
+		);
+	const renewals = [];
+	for (const plan of plans) {
+		const own = periods.filter((p) => p.membershipId === plan.membershipId);
+		const renewsOn = (coverageOn(own, today) ?? own.at(-1))?.to;
+		if (renewsOn && renewsOn <= addDays(today, withinDays) && !coverageOn(own, renewsOn)) {
+			renewals.push({
+				id: plan.memberId,
+				fullName: plan.fullName,
+				category: plan.category,
+				joiningDate: plan.joiningDate,
+				membershipId: plan.membershipId,
+				renewsOn
+			});
+		}
+	}
+	return renewals.sort((a, b) => a.renewsOn.localeCompare(b.renewsOn));
 }
 
 /** Marks that weren't applied automatically, oldest first. */

@@ -8,6 +8,7 @@ export const load: LayoutServerLoad = ({ locals }) => {
 	return {
 		role: locals.actor.role,
 		userId: locals.actor.userId,
-		displayName: locals.profile.displayName
+		displayName: locals.profile.displayName,
+		defaultDashboard: locals.profile.defaultDashboard
 	};
 };

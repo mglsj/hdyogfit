@@ -39,10 +39,12 @@ export function imagePdf(pages: PageImage[], title: string): Uint8Array {
 	object(3, `<< /Title (${escapeText(title)}) /Producer (Heeradhan YogFit) >>`);
 	pages.forEach((page, i) => {
 		const id = pageIds[i];
-		const draw = `q ${A4.width} 0 0 ${A4.height} 0 0 cm /Im0 Do Q`;
+		const { width, height } =
+			page.height > page.width ? A4 : { width: A4.height, height: A4.width };
+		const draw = `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q`;
 		object(
 			id,
-			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] ` +
+			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] ` +
 				`/Resources << /XObject << /Im0 ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>`
 		);
 		object(

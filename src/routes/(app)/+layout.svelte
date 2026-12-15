@@ -36,7 +36,7 @@
 		</nav>
 	</aside>
 
-	<main class="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-28 md:px-8 md:pt-8 md:pb-12">
+	<main class="mx-auto w-full max-w-3xl min-w-0 flex-1 px-4 pt-4 pb-28 md:px-8 md:pt-8 md:pb-12">
 		{@render children()}
 	</main>
 

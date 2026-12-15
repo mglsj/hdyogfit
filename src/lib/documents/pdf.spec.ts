@@ -29,6 +29,21 @@ describe('image PDF', () => {
 		);
 	});
 
+	it('fits each image to its own A4 orientation', () => {
+		const body = text(
+			imagePdf(
+				[
+					{ jpeg, width: 1240, height: 1754 },
+					{ jpeg, width: 1754, height: 1240 }
+				],
+				'Report'
+			)
+		);
+		expect(body).toContain('/MediaBox [0 0 595.28 841.89]');
+		expect(body).toContain('/MediaBox [0 0 841.89 595.28]');
+		expect(body).toContain('q 841.89 0 0 595.28 0 0 cm /Im0 Do Q');
+	});
+
 	it('escapes brackets in the title', () => {
 		expect(text(imagePdf([{ jpeg, width: 1, height: 1 }], 'a(b)\\c'))).toContain(
 			'/Title (a\\(b\\)\\\\c)'

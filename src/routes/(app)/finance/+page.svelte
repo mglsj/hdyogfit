@@ -7,6 +7,7 @@
 	import Landmark from '@lucide/svelte/icons/landmark';
 	import Settings from '@lucide/svelte/icons/settings';
 	import Tag from '@lucide/svelte/icons/tag';
+	import Sheet from '@lucide/svelte/icons/sheet';
 	import { page } from '$app/state';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -226,6 +227,9 @@
 
 <Section title={m.money_tools()}>
 	<div class="grid gap-2">
+		<Button variant="outline" size="xl" href="/finance/reports" class="justify-start">
+			<Sheet data-icon="inline-start" />{m.dash_reports()}
+		</Button>
 		<Button variant="outline" size="xl" href="/finance/money" class="justify-start">
 			<Landmark data-icon="inline-start" />{m.money_owner_money()}
 		</Button>

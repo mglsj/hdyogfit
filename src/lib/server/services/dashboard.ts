@@ -1,18 +1,78 @@
+import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
+import { attendance, batch, calendarException } from '../db/schema';
 import { addDays } from '#lib/format.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
+import { monthOf } from '#lib/domain/ledger.ts';
 import { categoryReviewDue, daysUntilBirthday } from '#lib/domain/members.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
+import { upcomingRenewals } from './attention';
+import { authorize } from './errors';
+import { moneySummary } from './finance';
 import { listMembers } from './members';
+import { cashByMonth } from './reports';
 import { classesOn } from './schedule';
 
-/** Today's classes, upcoming birthdays, newcomers and category reviews for staff. */
+/** A month or more without coming, then back this week. */
+const AWAY_DAYS = 30;
+const WEEK = 7;
+const TREND_MONTHS = 6;
+const RENEWAL_PLANNING_DAYS = 30;
+
+/**
+ * Today's classes, upcoming birthdays, newcomers, people coming back after a break,
+ * calendar changes in the coming week and category reviews, for staff.
+ */
 export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
-	const [classes, members] = await Promise.all([classesOn(db, today), listMembers(db, actor, {})]);
+	const weekAgo = addDays(today, -WEEK);
+	const weekAhead = addDays(today, WEEK);
+	const [classes, members, changes] = await Promise.all([
+		classesOn(db, today),
+		listMembers(db, actor, {}),
+		db
+			.select({
+				id: calendarException.id,
+				date: calendarException.date,
+				kind: calendarException.kind,
+				batchId: calendarException.batchId,
+				batchName: batch.name,
+				startTime: calendarException.startTime,
+				endTime: calendarException.endTime,
+				reason: calendarException.reason
+			})
+			.from(calendarException)
+			.leftJoin(batch, eq(batch.id, calendarException.batchId))
+			.where(and(gte(calendarException.date, today), lte(calendarException.date, weekAhead)))
+			.orderBy(asc(calendarException.date))
+	]);
 	const active = members.filter((m) => m.status === 'active');
-	const visibleClasses =
-		actor.role === 'owner' ? classes : classes.filter((c) => actor.batchIds.includes(c.batchId));
+	const sees = (batchId: string | null) =>
+		actor.role === 'owner' || batchId === null || actor.batchIds.includes(batchId);
+	const visibleClasses = classes.filter((c) => sees(c.batchId));
 	const monthAgo = addDays(today, -30);
+
+	// For each person who came this week: their first visit this week and the visit before it.
+	const ids = active.map((m) => m.id);
+	const visits = ids.length
+		? await db
+				.select({
+					memberId: attendance.memberId,
+					backOn: sql<string>`min(${attendance.date}) filter (where ${attendance.date} > ${weekAgo})`,
+					lastBefore: sql<
+						string | null
+					>`max(${attendance.date}) filter (where ${attendance.date} <= ${weekAgo})`
+				})
+				.from(attendance)
+				.where(
+					and(
+						inArray(attendance.memberId, ids),
+						eq(attendance.status, 'present'),
+						lte(attendance.date, today)
+					)
+				)
+				.groupBy(attendance.memberId)
+		: [];
+	const visitOf = new Map(visits.map((v) => [v.memberId, v]));
 
 	return {
 		classes: visibleClasses.map((c) => ({
@@ -22,9 +82,52 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 		birthdays: active
 			.filter((m) => m.dateOfBirth)
 			.map((m) => ({ ...m, inDays: daysUntilBirthday(m.dateOfBirth!, today) }))
-			.filter((m) => m.inDays <= 7)
+			.filter((m) => m.inDays <= WEEK)
 			.sort((a, b) => a.inDays - b.inDays),
 		newMembers: active.filter((m) => m.joinedOn >= monthAgo),
+		returning: active.flatMap((m) => {
+			const v = visitOf.get(m.id);
+			if (!v?.backOn || !v.lastBefore) return [];
+			if (v.lastBefore > addDays(v.backOn, -AWAY_DAYS)) return [];
+			return [{ ...m, backOn: v.backOn, lastBefore: v.lastBefore }];
+		}),
+		calendarChanges: changes.filter((c) => sees(c.batchId)),
 		categoryReview: active.filter((m) => categoryReviewDue(m, today))
+	};
+}
+
+/**
+ * The owners' money view: this month's collections by method, expenses, operating cash
+ * surplus, capital put in, what is owed, monthly renewals coming up and a six-month trend.
+ */
+export async function moneyDashboard(db: Db, actor: Actor, today: StudioDate) {
+	authorize(actor, 'billing.manage');
+	const month = monthOf(today);
+	const months = Array.from({ length: TREND_MONTHS }, (_, i) => {
+		const [y, m] = month.split('-').map(Number);
+		const d = new Date(Date.UTC(y, m - TREND_MONTHS + i, 1));
+		return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+	});
+	const nextMonth = addDays(`${month}-28`, 4).slice(0, 7) + '-01';
+	const [summary, trend, renewals] = await Promise.all([
+		moneySummary(db, actor, `${month}-01`, nextMonth),
+		cashByMonth(db, months),
+		upcomingRenewals(db, today, RENEWAL_PLANNING_DAYS)
+	]);
+	return {
+		month: {
+			month,
+			collectedCash: summary.collectedCash,
+			collectedUpi: summary.collectedUpi,
+			collected: summary.collected,
+			expenses: summary.expenses,
+			surplus: summary.collected - summary.expenses,
+			invested: summary.owners.reduce((s, o) => s + o.invested, 0),
+			withdrawn: summary.owners.reduce((s, o) => s + o.withdrawn, 0),
+			dues: summary.dues,
+			credit: summary.credit
+		},
+		trend,
+		renewals
 	};
 }

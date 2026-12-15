@@ -1,0 +1,116 @@
+<script lang="ts">
+	import HandCoins from '@lucide/svelte/icons/hand-coins';
+	import Sheet from '@lucide/svelte/icons/sheet';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import MemberRow from '#lib/components/app/MemberRow.svelte';
+	import Section from '#lib/components/app/Section.svelte';
+	import { formatRupees } from '#lib/domain/pricing.ts';
+	import { formatDate } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getMoneyDashboard } from './home.remote';
+	import { monthLabel } from './finance/reports/tables';
+
+	const money = $derived(await getMoneyDashboard());
+	const now = $derived(money.month);
+
+	// Both bars in the trend share one scale, so months compare honestly.
+	const top = $derived(Math.max(1, ...money.trend.flatMap((t) => [t.collected, t.expenses])));
+	const width = (amount: number) => `${Math.max(0, (amount / top) * 100)}%`;
+</script>
+
+<div class="mb-6 grid grid-cols-2 gap-2">
+	{#snippet tile(label: string, amount: number, hint?: string, tone = '')}
+		<div class="flex flex-col gap-1 rounded-xl border bg-card p-3">
+			<span class="text-sm text-muted-foreground">{label}</span>
+			<span class="text-2xl font-semibold tabular-nums {tone}">{formatRupees(amount)}</span>
+			{#if hint}<span class="text-xs text-muted-foreground">{hint}</span>{/if}
+		</div>
+	{/snippet}
+	{@render tile(
+		m.money_collected(),
+		now.collected,
+		m.money_collected_split({
+			cash: formatRupees(now.collectedCash),
+			upi: formatRupees(now.collectedUpi)
+		})
+	)}
+	{@render tile(m.money_expenses(), now.expenses)}
+	{@render tile(
+		m.dash_surplus(),
+		now.surplus,
+		m.dash_surplus_hint(),
+		now.surplus < 0 ? 'text-destructive' : ''
+	)}
+	{@render tile(
+		m.money_dues(),
+		now.dues,
+		undefined,
+		now.dues > 0 ? 'text-amber-700 dark:text-amber-400' : ''
+	)}
+	{@render tile(m.dash_invested(), now.invested)}
+	{@render tile(m.money_credit(), now.credit)}
+</div>
+
+<div class="mb-6 grid gap-2">
+	<Button size="xl" href="/finance" class="justify-start">
+		<HandCoins data-icon="inline-start" />{m.dash_open_finance()}
+	</Button>
+	<Button size="xl" variant="outline" href="/finance/reports" class="justify-start">
+		<Sheet data-icon="inline-start" />{m.dash_reports()}
+	</Button>
+</div>
+
+<Section title={m.dash_trend()}>
+	<div class="rounded-xl border bg-card p-4">
+		<div class="mb-3 flex gap-4 text-sm text-muted-foreground" aria-hidden="true">
+			<span class="flex items-center gap-1.5">
+				<span class="size-3 rounded-sm bg-(--series-1)"></span>{m.dash_received()}
+			</span>
+			<span class="flex items-center gap-1.5">
+				<span class="size-3 rounded-sm bg-(--series-2)"></span>{m.dash_spent()}
+			</span>
+		</div>
+		<ul class="flex flex-col gap-3">
+			{#each money.trend as t (t.month)}
+				<li
+					class="grid grid-cols-[4.5rem_1fr] items-center gap-x-3"
+					aria-label="{monthLabel(t.month)}: {m.dash_received()} {formatRupees(
+						t.collected
+					)}, {m.dash_spent()} {formatRupees(t.expenses)}"
+				>
+					<span class="row-span-2 text-sm font-medium">{monthLabel(t.month)}</span>
+					<div
+						class="flex items-center gap-2"
+						title="{m.dash_received()} {formatRupees(t.collected)}"
+					>
+						<span class="h-2.5 rounded-r bg-(--series-1)" style:width={width(t.collected)}></span>
+						<span class="shrink-0 text-xs tabular-nums">{formatRupees(t.collected)}</span>
+					</div>
+					<div
+						class="mt-0.5 flex items-center gap-2"
+						title="{m.dash_spent()} {formatRupees(t.expenses)}"
+					>
+						<span class="h-2.5 rounded-r bg-(--series-2)" style:width={width(t.expenses)}></span>
+						<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+							{formatRupees(t.expenses)}
+						</span>
+					</div>
+				</li>
+			{/each}
+		</ul>
+		<a
+			href="/finance/reports/ledger"
+			class="mt-3 inline-block text-sm underline underline-offset-4"
+		>
+			{m.report_ledger()}
+		</a>
+	</div>
+</Section>
+
+<Section title={m.dash_renewals()}>
+	{#each money.renewals as r (r.membershipId + r.id)}
+		<MemberRow member={r} detail={m.home_renews_on({ date: formatDate(r.renewsOn) })} />
+	{:else}
+		<p class="rounded-xl border p-4 text-muted-foreground">{m.dash_no_renewals()}</p>
+	{/each}
+</Section>
