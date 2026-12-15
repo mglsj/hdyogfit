@@ -1,6 +1,6 @@
 import { imagePdf } from '../documents/pdf';
 import { rupees, type CellValue, type Column, type Table } from './table';
-import { pageLayout, columnWidths, fitText, margin, rowHeight } from './table-layout';
+import { pageLayout, fitColumns, fitText, margin, rowHeight } from './table-layout';
 
 const font = '"Inter Variable", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif';
 const ink = '#1c1917';
@@ -33,10 +33,23 @@ export async function tablePdf(table: Table, options: Options): Promise<Uint8Arr
 	const { columns, rows, totals } = table;
 	const { width, height, pages } = pageLayout(rows.length + (totals ? 1 : 0), table.landscape);
 	const available = width - 2 * margin;
-	const widths = columnWidths(columns, available);
+	// Measure every cell once (in bold, the widest case) to size the columns.
+	// The first page's canvas does the measuring.
+	const first = options.makeCanvas();
+	const probe = first.getContext('2d');
+	if (!probe) throw new Error('Canvas unavailable');
+	probe.font = `700 22px ${font}`;
+	const content = columns.map(({ key, kind, label, keep }) => {
+		let widest = kind !== 'text' || keep ? probe.measureText(label).width : 0;
+		for (const row of totals ? [...rows, totals] : rows)
+			widest = Math.max(widest, probe.measureText(display(row[key], kind)).width);
+		return widest;
+	});
+	const { widths, scale } = fitColumns(columns, content, available);
+	const size = Math.floor(22 * scale * 10) / 10;
 	const images = [];
 	for (const [index, page] of pages.entries()) {
-		const canvas = options.makeCanvas();
+		const canvas = index === 0 ? first : options.makeCanvas();
 		canvas.width = width;
 		canvas.height = height;
 		const ctx = canvas.getContext('2d');
@@ -61,15 +74,15 @@ export async function tablePdf(table: Table, options: Options): Promise<Uint8Arr
 				ctx.fillRect(margin, y, available, rowHeight);
 			}
 			ctx.fillStyle = ink;
-			ctx.font = `${!data || bold ? 700 : 400} 22px ${font}`;
+			ctx.font = `${!data || bold ? 700 : 400} ${size}px ${font}`;
 			let x = margin;
 			columns.forEach(({ kind, key, label }, i) => {
 				const right = kind === 'money' || kind === 'number';
 				ctx.textAlign = right ? 'right' : 'left';
 				const text = data ? display(data[key], kind) : label;
 				ctx.fillText(
-					fitText(text, widths[i] - 20, measure),
-					right ? x + widths[i] - 10 : x + 10,
+					fitText(text, widths[i] - 20 * scale, measure),
+					right ? x + widths[i] - 10 * scale : x + 10 * scale,
 					y + rowHeight / 2
 				);
 				x += widths[i];

@@ -10,7 +10,16 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** Downloads the report as Excel or PDF, made on the device. */
-	let { tables, fileName }: { tables: () => Table[]; fileName: string } = $props();
+	let {
+		tables,
+		pdf: printable,
+		fileName
+	}: {
+		tables: () => Table[];
+		/** What the PDF prints, when a page needs a narrower layout than the Excel sheets. */
+		pdf?: () => Table;
+		fileName: string;
+	} = $props();
 
 	let busy = $state<'xlsx' | 'pdf' | null>(null);
 
@@ -33,8 +42,8 @@
 		try {
 			await document.fonts.ready;
 			const { tablePdf } = await import('#lib/exports/table-pdf.ts');
-			// A PDF holds the first table; extra sheets (like totals) are for Excel.
-			const bytes = await tablePdf(tables()[0], {
+			// A PDF holds one table; extra sheets (like totals) are for Excel.
+			const bytes = await tablePdf(printable?.() ?? tables()[0], {
 				makeCanvas: () => document.createElement('canvas'),
 				pageLabel: (page, total) => m.doc_page({ page, total }),
 				generated: m.report_generated({ date: formatDate(studioToday()) })

@@ -19,12 +19,6 @@ export function pageLayout(count: number, landscape = false) {
 	return { width, height, pages };
 }
 
-export function columnWidths(columns: Column[], available: number) {
-	const weights = columns.map((c) => c.width ?? 14);
-	const total = weights.reduce((sum, w) => sum + w, 0);
-	return weights.map((w) => (available * w) / total);
-}
-
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : undefined;
 
 /** Keep whole characters and allow space for the ellipsis itself. */
@@ -42,4 +36,45 @@ export function fitText(text: string, width: number, measure: (text: string) => 
 		else high = mid - 1;
 	}
 	return chars.slice(0, low).join('') + '…';
+}
+
+const PADDING = 20;
+/** Free text never gets narrower than this before the whole table shrinks instead. */
+const MIN_TEXT = 120;
+
+/** Columns that must print in full: figures, dates and identifiers like receipt numbers. */
+const exact = (c: Column) => c.kind !== 'text' || c.keep === true;
+
+/**
+ * Column widths for a printed page from each column's widest measured cell. Dates, money,
+ * numbers and kept columns always get their full width; free text shares what is left and
+ * may be shortened. When even that cannot fit, `scale` shrinks the whole table so nothing
+ * that matters is ever cut.
+ */
+export function fitColumns(columns: Column[], content: number[], available: number) {
+	const need = content.map((w) => w + PADDING);
+	const weights = columns.map((c) => c.width ?? 14);
+	const total = need.reduce((s, w) => s + w, 0);
+	if (total <= available) {
+		const weightSum = weights.reduce((s, w) => s + w, 0);
+		const spare = available - total;
+		return { scale: 1, widths: need.map((w, i) => w + (spare * weights[i]) / weightSum) };
+	}
+	const fixed = columns.reduce((s, c, i) => s + (exact(c) ? need[i] : 0), 0);
+	const flexible = columns.map((c, i) => (exact(c) ? 0 : Math.min(need[i], MIN_TEXT)));
+	const floor = fixed + flexible.reduce((s, w) => s + w, 0);
+	if (floor > available) {
+		const scale = available / floor;
+		return {
+			scale,
+			widths: columns.map((c, i) => (exact(c) ? need[i] : flexible[i]) * scale)
+		};
+	}
+	// Share the room left after the exact columns among the text columns, by weight.
+	const room = available - fixed;
+	const textWeight = columns.reduce((s, c, i) => s + (exact(c) ? 0 : weights[i]), 0);
+	return {
+		scale: 1,
+		widths: columns.map((c, i) => (exact(c) ? need[i] : (room * weights[i]) / textWeight))
+	};
 }

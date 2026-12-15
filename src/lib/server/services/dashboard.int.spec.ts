@@ -7,7 +7,7 @@ import { recordExpense, recordMoneyMovement } from './finance';
 import { createMembership } from './memberships';
 import { registerMember } from './members';
 import { seedPackages } from './packages';
-import { recordPayment } from './payments';
+import { recordPayment, refundCredit } from './payments';
 import { addCalendarException, createBatch } from './schedule';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -185,5 +185,28 @@ describe('money dashboard', () => {
 		await expect(moneyDashboard(database.db, instructor, TODAY)).rejects.toBeInstanceOf(
 			ForbiddenError
 		);
+	});
+});
+
+describe('money dashboard review fixes', () => {
+	it('takes refunds out of the cash surplus, as the monthly ledger does', async () => {
+		await recordPayment(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			receivedOn: '2026-06-02',
+			cashPaise: 60000,
+			upiPaise: 0
+		});
+		await refundCredit(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			amountPaise: 10000,
+			method: 'cash',
+			date: '2026-06-05',
+			reason: 'Moved away'
+		});
+		const money = await moneyDashboard(database.db, owner, TODAY);
+		expect(money.month).toMatchObject({ collected: 60000, refunds: 10000, surplus: 50000 });
+		expect(money.trend.at(-1)!.surplus).toBe(money.month.surplus);
 	});
 });

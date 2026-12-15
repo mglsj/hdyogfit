@@ -11,6 +11,8 @@ export type Column = {
 	kind: 'text' | 'money' | 'date' | 'number';
 	/** Width in characters (XLSX) and relative width (PDF). */
 	width?: number;
+	/** Print this text column in full (an identifier like a receipt number), never shortened. */
+	keep?: boolean;
 };
 
 export type Table = {

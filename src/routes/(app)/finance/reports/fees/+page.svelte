@@ -17,6 +17,7 @@
 	import { getMatrix, getReportOptions } from '../reports.remote';
 	import YearSwitch from '../YearSwitch.svelte';
 	import {
+		matrixPrintTable,
 		matrixScreenTable,
 		matrixTable,
 		matrixTotalsTable,
@@ -133,6 +134,7 @@
 
 	<ExportButtons
 		tables={() => [table, totals]}
+		pdf={() => matrixPrintTable(matrix, subtitle)}
 		fileName={`fee-sheet-${fy}${group ? `-${group}` : ''}`}
 	/>
 </div>

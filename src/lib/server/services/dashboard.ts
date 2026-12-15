@@ -114,6 +114,8 @@ export async function moneyDashboard(db: Db, actor: Actor, today: StudioDate) {
 		cashByMonth(db, months),
 		upcomingRenewals(db, today, RENEWAL_PLANNING_DAYS)
 	]);
+	// The last trend month is this month: the same figures as the monthly ledger.
+	const ledger = trend.at(-1)!;
 	return {
 		month: {
 			month,
@@ -121,7 +123,8 @@ export async function moneyDashboard(db: Db, actor: Actor, today: StudioDate) {
 			collectedUpi: summary.collectedUpi,
 			collected: summary.collected,
 			expenses: summary.expenses,
-			surplus: summary.collected - summary.expenses,
+			refunds: ledger.refunds,
+			surplus: ledger.surplus,
 			invested: summary.owners.reduce((s, o) => s + o.invested, 0),
 			withdrawn: summary.owners.reduce((s, o) => s + o.withdrawn, 0),
 			dues: summary.dues,

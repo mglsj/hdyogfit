@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { family as familyTable, member as memberTable } from '../db/schema';
 
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import { applyMarks, openRoster } from './attendance';
-import { createMembership } from './memberships';
+import { createMembership, endMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
 import { createBatch } from './schedule';
@@ -297,5 +299,81 @@ describe('registers', () => {
 		expect(plans.map((p) => [p.members, p.customRate, p.running])).toEqual([
 			['Arjun Mehta', 50000, true]
 		]);
+	});
+});
+
+describe('review fixes', () => {
+	it('keeps the payer name printed on the receipt after a family is renamed', async () => {
+		await pay(30000, 0, { receivedOn: '2026-06-01' });
+		await database.db.update(familyTable).set({ name: 'Renamed' });
+		const rows = await paymentsRegister(database.db, owner, {});
+		expect(rows.map((r) => r.payer)).toEqual(['Mehta family']);
+	});
+
+	it('keeps past attendance of members who have since left', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [
+			{
+				opId: crypto.randomUUID(),
+				sessionId: morning.session.id,
+				memberId: parentId,
+				intended: 'present',
+				baseVersion: 0
+			}
+		]);
+		await database.db
+			.update(memberTable)
+			.set({ status: 'inactive' })
+			.where(eq(memberTable.id, parentId));
+		const rows = await attendanceRegister(database.db, owner, {
+			from: '2026-06-01',
+			to: '2026-06-30',
+			category: 'senior'
+		});
+		expect(rows.map((r) => [r.fullName, r.present])).toEqual([['Meera Mehta', 1]]);
+	});
+
+	it('lists only plans that ran during the chosen period', async () => {
+		await monthlyPlans();
+		const before = await membershipRegister(database.db, owner, {
+			from: '2025-04-01',
+			to: '2026-03-31'
+		});
+		expect(before).toEqual([]);
+		const during = await membershipRegister(database.db, owner, {
+			from: '2026-04-01',
+			to: '2027-03-31'
+		});
+		expect(during).toHaveLength(2);
+	});
+
+	it('matches group and batch against the same person on a shared plan', async () => {
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [parentId, childId],
+			startDate: '2026-01-01'
+		});
+		// Meera is a senior in the morning, Arjun a junior in the evening.
+		expect(
+			await membershipRegister(database.db, owner, { category: 'junior', batchId: morningId })
+		).toEqual([]);
+		expect(
+			await membershipRegister(database.db, owner, { category: 'junior', batchId: eveningId })
+		).toHaveLength(1);
+	});
+
+	it('stops showing upcoming months after a plan’s scheduled end', async () => {
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'senior',
+			memberIds: [parentId],
+			startDate: '2026-05-10'
+		});
+		const plan = await database.db.query.membership.findFirst();
+		await endMembership(database, owner, plan!.id, '2026-05-20');
+		const matrix = await annualMatrix(database.db, owner, { fy: '2026-27' }, '2026-05-20');
+		const meera = matrix.rows.find((r) => r.fullName === 'Meera Mehta')!;
+		expect(meera.cells.slice(1, 4).map((c) => c.state)).toEqual(['due', 'upcoming', null]);
 	});
 });

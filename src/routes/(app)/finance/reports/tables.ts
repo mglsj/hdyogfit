@@ -92,7 +92,7 @@ export function reportTable(report: Report, subtitle: string): Table {
 				...base,
 				columns: [
 					col('date', m.col_date(), 'date', 13),
-					col('receipt', m.col_receipt(), 'text', 18),
+					{ ...col('receipt', m.col_receipt(), 'text', 18), keep: true },
 					col('payer', m.col_payer(), 'text', 24),
 					col('cash', m.col_cash(), 'money'),
 					col('upi', m.col_upi(), 'money'),
@@ -384,6 +384,33 @@ export function matrixScreenTable(matrix: Matrix): Table {
 		totals: { name: m.row_totals(), billed: matrix.grand.billed, paid: matrix.grand.paid },
 		freeze: { columns: 1 }
 	};
+}
+
+/**
+ * The fee sheet for a printed page: one landscape column per month with the status and
+ * renewal date together ("Paid 1 Jun"), so a whole year fits across the page.
+ */
+export function matrixPrintTable(matrix: Matrix, subtitle: string): Table {
+	const short = new Intl.DateTimeFormat(getLocale() === 'hi' ? 'hi-IN' : 'en-IN', {
+		day: 'numeric',
+		month: 'short',
+		timeZone: 'UTC'
+	});
+	const screen = matrixScreenTable(matrix);
+	// Names and month statuses are what the sheet is read by, so none of them is shortened.
+	const columns = screen.columns.map((c) =>
+		c.key === 'name' || c.key.endsWith(':state') ? { ...c, keep: true } : c
+	);
+	const rows = matrix.rows.map((r, i) => {
+		const row = { ...screen.rows[i] };
+		for (const c of r.cells) {
+			const label = feeStateLabel(c.state);
+			row[`${c.month}:state`] =
+				label && c.date ? `${label} ${short.format(new Date(`${c.date}T00:00:00Z`))}` : label;
+		}
+		return row;
+	});
+	return { ...screen, subtitle, columns, rows, landscape: true };
 }
 
 /** Month by month totals of the fee sheet, each shared bill counted once. */

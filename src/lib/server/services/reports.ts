@@ -104,27 +104,39 @@ export async function annualMatrix(
 		bills.map((b) => b.id)
 	);
 
-	// Who is on a running monthly plan today (their months to come are "upcoming").
+	// Monthly plans with their dates: a month still to come is "upcoming" only while the
+	// plan runs into it (a plan can be set to end later).
 	const ids = people.map((p) => p.id);
 	const monthly = ids.length
 		? await db
-				.select({ memberId: membershipMember.memberId, packageId: membership.packageId })
+				.select({
+					memberId: membershipMember.memberId,
+					packageId: membership.packageId,
+					startDate: membership.startDate,
+					endedOn: membership.endedOn
+				})
 				.from(membershipMember)
 				.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
 				.where(
 					and(
 						inArray(membershipMember.memberId, ids),
 						eq(membership.kind, 'monthly'),
-						lte(membership.startDate, today),
 						sql`(${membership.endedOn} is null or ${membership.endedOn} > ${today})`
 					)
 				)
 		: [];
-	const onMonthly = new Set(
-		monthly
-			.filter((p) => !input.packageId || p.packageId === input.packageId)
-			.map((p) => p.memberId)
-	);
+	const plansOf = new Map<string, typeof monthly>();
+	for (const p of monthly) {
+		if (input.packageId && p.packageId !== input.packageId) continue;
+		plansOf.set(p.memberId, [...(plansOf.get(p.memberId) ?? []), p]);
+	}
+	const runsInto = (memberId: string, month: string) => {
+		const first = `${month}-01`;
+		const next = addDays(`${month}-28`, 4).slice(0, 7) + '-01';
+		return (plansOf.get(memberId) ?? []).some(
+			(p) => p.startDate < next && (p.endedOn === null || p.endedOn > first)
+		);
+	};
 
 	const billsOf = new Map<string, typeof bills>();
 	for (const b of bills) {
@@ -137,7 +149,7 @@ export async function annualMatrix(
 
 	// With a package filter, only people who had that package this year are listed.
 	const listed = input.packageId
-		? people.filter((p) => billsOf.has(p.id) || onMonthly.has(p.id))
+		? people.filter((p) => billsOf.has(p.id) || plansOf.has(p.id))
 		: people;
 	const shownBills = new Set<string>();
 	const rows = listed.map((p) => {
@@ -161,7 +173,7 @@ export async function annualMatrix(
 					billed,
 					paid,
 					hasBills: inMonth.length > 0,
-					onMonthlyPlan: onMonthly.has(p.id),
+					onMonthlyPlan: runsInto(p.id, month),
 					active: p.status === 'active'
 				}),
 				billed,
@@ -249,7 +261,9 @@ export async function paymentsRegister(db: Db, actor: Actor, f: ReportFilters) {
 				receivedOn: p.receivedOn,
 				receiptNumber: p.receiptNumber,
 				party: p.party,
-				payer: labels.get(p.party)?.name ?? p.party,
+				// The name printed on the receipt, so renaming a family later changes nothing here.
+				payer:
+					(p.snapshot as { payer?: string } | null)?.payer ?? labels.get(p.party)?.name ?? p.party,
 				cash: part('cash'),
 				upi: part('upi'),
 				total: p.totalPaise,
@@ -468,8 +482,10 @@ export async function attendanceRegister(db: Db, actor: Actor, f: ReportFilters)
 			and(eq(attendance.memberId, member.id), gte(attendance.date, from), lt(attendance.date, to))
 		)
 		.leftJoin(classSession, eq(classSession.id, attendance.sessionId))
-		.where(and(eq(member.status, 'active'), ...memberFilters(f)))
+		.where(and(...memberFilters(f)))
 		.groupBy(member.id, member.fullName, member.category, batch.name)
+		// Members who have left still show for the periods they came in.
+		.having(sql`bool_or(${member.status} = 'active') or count(${attendance.memberId}) > 0`)
 		.orderBy(asc(member.fullName));
 	return rows;
 }
@@ -491,7 +507,16 @@ export async function membershipRegister(db: Db, actor: Actor, f: ReportFilters)
 		})
 		.from(membership)
 		.innerJoin(pkg, eq(pkg.id, membership.packageId))
-		.where(f.packageId ? eq(membership.packageId, f.packageId) : undefined)
+		.where(
+			and(
+				f.packageId ? eq(membership.packageId, f.packageId) : undefined,
+				// Plans that ran at some point in the period.
+				f.to ? lte(membership.startDate, f.to) : undefined,
+				f.from
+					? sql`(${membership.endedOn} is null or ${membership.endedOn} > ${f.from})`
+					: undefined
+			)
+		)
 		.orderBy(asc(membership.startDate));
 	if (!plans.length) return [];
 	const ids = plans.map((p) => p.id);
@@ -525,15 +550,17 @@ export async function membershipRegister(db: Db, actor: Actor, f: ReportFilters)
 			return {
 				...p,
 				members: own.map((x) => x.fullName).join(', '),
-				categories: own.map((x) => x.category),
-				batchIds: own.map((x) => x.defaultBatchId),
+				people: own,
 				running: !p.endedOn || p.endedOn > today,
 				paidUntil: paidUntil ? addDays(paidUntil, -1) : null
 			};
 		})
-		.filter(
-			(p) =>
-				(!f.category || p.categories.includes(f.category)) &&
-				(!f.batchId || p.batchIds.includes(f.batchId))
+		.filter((p) =>
+			// Group and batch must describe the same person on a shared plan.
+			p.people.some(
+				(x) =>
+					(!f.category || x.category === f.category) &&
+					(!f.batchId || x.defaultBatchId === f.batchId)
+			)
 		);
 }
