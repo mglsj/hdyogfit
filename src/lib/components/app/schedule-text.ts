@@ -23,3 +23,19 @@ export function weekdaysText(days: number[]) {
 export function timingText(s: { weekdays: number[]; startTime: string; endTime: string }) {
 	return `${weekdaysText(s.weekdays)} · ${formatTime(s.startTime)} – ${formatTime(s.endTime)}`;
 }
+
+/** What a calendar change means for that class: "Studio closed", "New time 7:00–8:00 am". */
+export function changeText(
+	c: { kind: string; startTime: string | null; endTime: string | null },
+	locale?: 'en' | 'hi'
+) {
+	const o = locale ? { locale } : undefined;
+	const time =
+		c.startTime && c.endTime
+			? `${formatTime(c.startTime, locale)}–${formatTime(c.endTime, locale)}`
+			: '';
+	if (c.kind === 'holiday') return m.change_closed({}, o);
+	if (c.kind === 'cancelled') return m.class_cancelled({}, o);
+	if (c.kind === 'rescheduled') return m.change_moved({ time }, o);
+	return m.change_extra({ time }, o);
+}

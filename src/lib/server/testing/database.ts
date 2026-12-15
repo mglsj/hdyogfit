@@ -13,6 +13,7 @@ export function testDatabase(): Database {
 }
 
 const TABLES = [
+	'announcement',
 	'allocation',
 	'payment_leg',
 	'payment',

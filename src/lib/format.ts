@@ -1,7 +1,7 @@
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 
-const intlLocale = () => (getLocale() === 'hi' ? 'hi-IN' : 'en-IN');
+const intlLocale = (locale = getLocale()) => (locale === 'hi' ? 'hi-IN' : 'en-IN');
 
 function toUtcDate(date: StudioDate) {
 	const [y, m, d] = date.split('-').map(Number);
@@ -9,8 +9,12 @@ function toUtcDate(date: StudioDate) {
 }
 
 /** "Mon, 1 Jun 2026" in the current language. */
-export function formatDate(date: StudioDate, options: Intl.DateTimeFormatOptions = {}) {
-	return new Intl.DateTimeFormat(intlLocale(), {
+export function formatDate(
+	date: StudioDate,
+	options: Intl.DateTimeFormatOptions = {},
+	locale = getLocale()
+) {
+	return new Intl.DateTimeFormat(intlLocale(locale), {
 		weekday: 'short',
 		day: 'numeric',
 		month: 'short',
@@ -30,9 +34,9 @@ export function formatDayMonth(date: StudioDate) {
 }
 
 /** "5:45 am" from "05:45". */
-export function formatTime(time: string) {
+export function formatTime(time: string, locale = getLocale()) {
 	const [h, m] = time.split(':').map(Number);
-	return new Intl.DateTimeFormat(intlLocale(), {
+	return new Intl.DateTimeFormat(intlLocale(locale), {
 		hour: 'numeric',
 		minute: '2-digit',
 		timeZone: 'UTC'

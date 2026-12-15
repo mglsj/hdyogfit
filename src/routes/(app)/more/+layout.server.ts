@@ -6,6 +6,7 @@ import type { LayoutServerLoad } from './$types';
 const SECTIONS: [prefix: string, action: Action][] = [
 	['/more/batches', 'schedule.manage'],
 	['/more/calendar', 'schedule.manage'],
+	['/more/notices', 'schedule.manage'],
 	['/more/access', 'access.manage']
 ];
 

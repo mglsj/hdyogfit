@@ -4,9 +4,11 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
+	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { kindLabel } from '#lib/components/app/labels.ts';
 	import Section from '#lib/components/app/Section.svelte';
+	import { changeText } from '#lib/components/app/schedule-text.ts';
 	import { formatDate, formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { deleteException, getCalendar } from '../schedule.remote';
@@ -35,29 +37,47 @@
 
 <Section title={m.calendar_upcoming()}>
 	{#each data.exceptions as exception (exception.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
-			<Item.Content>
-				<Item.Title class="text-base">{formatDate(exception.date)}</Item.Title>
-				<Item.Description class="text-foreground">
-					{kindLabel[exception.kind]()} · {batchName(exception.batchId)}
-					{#if exception.startTime && exception.endTime}
-						· {formatTime(exception.startTime)} – {formatTime(exception.endTime)}
-					{/if}
-				</Item.Description>
-				{#if exception.reason}<Item.Description>{exception.reason}</Item.Description>{/if}
-			</Item.Content>
-			<Item.Actions>
-				<Button
-					variant="destructive"
-					size="icon-lg"
-					aria-label={m.remove()}
-					disabled={removing === exception.id}
-					onclick={() => remove(exception.id)}
-				>
-					<Trash />
-				</Button>
-			</Item.Actions>
-		</Item.Root>
+		<div class="flex flex-col gap-2">
+			<Item.Root variant="outline" class="flex-nowrap bg-card">
+				<Item.Content>
+					<Item.Title class="text-base">{formatDate(exception.date)}</Item.Title>
+					<Item.Description class="text-foreground">
+						{kindLabel[exception.kind]()} · {batchName(exception.batchId)}
+						{#if exception.startTime && exception.endTime}
+							· {formatTime(exception.startTime)} – {formatTime(exception.endTime)}
+						{/if}
+					</Item.Description>
+					{#if exception.reason}<Item.Description>{exception.reason}</Item.Description>{/if}
+				</Item.Content>
+				<Item.Actions>
+					<Button
+						variant="destructive"
+						size="icon-lg"
+						aria-label={m.remove()}
+						disabled={removing === exception.id}
+						onclick={() => remove(exception.id)}
+					>
+						<Trash />
+					</Button>
+				</Item.Actions>
+			</Item.Root>
+			<WhatsAppShare
+				label={m.wa_button()}
+				build={(locale: 'en' | 'hi') => {
+					const details = {
+						date: formatDate(exception.date, { year: undefined }, locale),
+						batch: exception.batchId
+							? batchName(exception.batchId)
+							: m.home_whole_studio({}, { locale }),
+						change: changeText(exception, locale),
+						studio: data.studioName
+					};
+					return exception.reason
+						? m.wa_schedule_reason({ ...details, reason: exception.reason }, { locale })
+						: m.wa_schedule(details, { locale });
+				}}
+			/>
+		</div>
 	{:else}
 		<p class="rounded-xl border p-4 text-muted-foreground">{m.calendar_none()}</p>
 	{/each}

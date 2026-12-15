@@ -1,0 +1,40 @@
+import * as v from 'valibot';
+import { query } from '$app/server';
+import { db } from '#lib/server/db/index.ts';
+import { guardCall, requireActor } from '#lib/server/guard.ts';
+import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
+import { portalAttendance, portalFees, portalHome } from '#lib/server/services/portal.ts';
+import { studioDetails } from '#lib/server/services/studio.ts';
+import { studioToday } from '#lib/domain/calendar.ts';
+
+const uuid = v.pipe(v.string(), v.uuid());
+const month = v.pipe(v.string(), v.regex(/^\d{4}-(0[1-9]|1[0-2])$/));
+
+export const getPortalHome = query(() =>
+	guardCall(async () => ({
+		today: studioToday(),
+		...(await portalHome(db, requireActor(), studioToday()))
+	}))
+);
+
+export const getPortalFees = query(() =>
+	guardCall(async () => {
+		const fees = await portalFees(db, requireActor());
+		// Only what a family needs to pay by UPI, never the rest of the studio settings.
+		const studio = await studioDetails(db);
+		return {
+			...fees,
+			pay: { name: studio.name, upiId: studio.upiId, upiName: studio.upiName }
+		};
+	})
+);
+
+export const getPortalAttendance = query(v.object({ memberId: uuid, month }), (input) =>
+	guardCall(() => portalAttendance(db, requireActor(), input.memberId, input.month))
+);
+
+export const getMyBill = query(uuid, (id) => guardCall(() => billDocument(db, requireActor(), id)));
+
+export const getMyReceipt = query(uuid, (id) =>
+	guardCall(() => receiptDocument(db, requireActor(), id))
+);

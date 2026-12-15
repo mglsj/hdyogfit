@@ -3,7 +3,8 @@ import type { Db } from '../db/client';
 import { allocation, bill, charge, payment } from '../db/schema';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { billTotals } from './bills';
-import { authorize, RuleError } from './errors';
+import { authorize, ForbiddenError, RuleError } from './errors';
+import { assertClientParty, namesGranted } from './portal';
 import { partyLabel } from './parties';
 import { studioDetails, type StudioDetails } from './studio';
 
@@ -21,8 +22,11 @@ type BillSnapshot = {
  * fall back to today's details.)
  */
 export async function billDocument(db: Db, actor: Actor, billId: string) {
-	authorize(actor, 'billing.manage');
+	if (actor.role !== 'client') authorize(actor, 'billing.manage');
 	const [found] = await db.select().from(bill).where(eq(bill.id, billId));
+	// A client may open a bill naming someone they were granted, and nothing else.
+	if (actor.role === 'client' && (!found || !namesGranted(actor, found.snapshot)))
+		throw new ForbiddenError('portal.bill');
 	if (!found) throw new RuleError('not_found');
 	const snapshot = found.snapshot as BillSnapshot;
 	const totals = (await billTotals(db, [billId])).get(billId)!;
@@ -77,8 +81,13 @@ type ReceiptSnapshot = {
 };
 
 export async function receiptDocument(db: Db, actor: Actor, paymentId: string) {
-	authorize(actor, 'billing.manage');
+	if (actor.role !== 'client') authorize(actor, 'billing.manage');
 	const [found] = await db.select().from(payment).where(eq(payment.id, paymentId));
+	// A client may open receipts of payers they may see, and nothing else.
+	if (actor.role === 'client') {
+		if (!found) throw new ForbiddenError('portal.receipt');
+		await assertClientParty(db, actor, found.party);
+	}
 	if (!found) throw new RuleError('not_found');
 	const snapshot = found.snapshot as ReceiptSnapshot;
 	return {

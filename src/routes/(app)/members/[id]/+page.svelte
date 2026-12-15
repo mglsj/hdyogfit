@@ -8,6 +8,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
+	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { categoryReviewDue } from '#lib/domain/members.ts';
@@ -80,6 +81,27 @@
 		{m.member_whatsapp()}
 	</Button>
 </div>
+
+{#if profile.studioName}
+	{@const studio = profile.studioName}
+	{@const guardian = member.category === 'junior' ? member.guardians[0] : null}
+	{@const phone = guardian?.guardianMember?.phone ?? guardian?.phone ?? member.phone}
+	<div class="mb-6 grid gap-2 sm:grid-cols-2">
+		<WhatsAppShare
+			{phone}
+			label={m.wa_welcome_label()}
+			build={(locale: 'en' | 'hi') => m.wa_welcome({ name: member.fullName, studio }, { locale })}
+		/>
+		{#if member.dateOfBirth}
+			<WhatsAppShare
+				{phone}
+				label={m.wa_birthday_label()}
+				build={(locale: 'en' | 'hi') =>
+					m.wa_birthday({ name: member.fullName, studio }, { locale })}
+			/>
+		{/if}
+	</div>
+{/if}
 
 {#if reviewDue && profile.canEdit}
 	<Alert.Root class="mb-6">

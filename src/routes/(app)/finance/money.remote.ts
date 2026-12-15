@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { partyPhone } from '#lib/server/services/parties.ts';
 import { error, invalid, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
 import { and, asc, eq } from 'drizzle-orm';
@@ -104,7 +105,11 @@ export const searchPayers = query(v.string(), async (text) => {
 
 export const getPayer = query(party, async (p) => {
 	const actor = requireActor();
-	return guardCall(() => payerSummary(db, actor, p));
+	// Staff-only: the payer's phone, for WhatsApp reminders.
+	return guardCall(async () => ({
+		...(await payerSummary(db, actor, p)),
+		phone: await partyPhone(db, p)
+	}));
 });
 
 export const getMemberParty = query(uuid, async (memberId) => {
@@ -165,7 +170,10 @@ export const savePayment = command(
 
 export const getReceipt = query(uuid, async (id) => {
 	const actor = requireActor();
-	return guardCall(() => receiptDocument(db, actor, id));
+	return guardCall(async () => {
+		const receipt = await receiptDocument(db, actor, id);
+		return { ...receipt, phone: await partyPhone(db, receipt.party) };
+	});
 });
 
 export const getBill = query(uuid, async (id) => {

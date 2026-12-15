@@ -775,3 +775,22 @@ export const packagePriceRelations = relations(packagePrice, ({ one }) => ({
 }));
 
 export * from './auth.schema';
+
+/** A notice owners post for everyone: closures, events, reminders. Shown between its dates. */
+export const announcement = pgTable(
+	'announcement',
+	{
+		id: id(),
+		title: text('title').notNull(),
+		body: text('body'),
+		startsOn: studioDate('starts_on').notNull(),
+		/** Last day it shows; null keeps it up until removed. */
+		endsOn: studioDate('ends_on'),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		index('announcement_dates').on(t.startsOn, t.endsOn),
+		check('announcement_dates_order', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`)
+	]
+);

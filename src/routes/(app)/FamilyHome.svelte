@@ -1,0 +1,110 @@
+<script lang="ts">
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+	import CalendarX from '@lucide/svelte/icons/calendar-x';
+	import IndianRupee from '@lucide/svelte/icons/indian-rupee';
+	import Megaphone from '@lucide/svelte/icons/megaphone';
+	import * as Avatar from '#lib/components/ui/avatar/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Section from '#lib/components/app/Section.svelte';
+	import { categoryLabel } from '#lib/components/app/labels.ts';
+	import { changeText } from '#lib/components/app/schedule-text.ts';
+	import { formatDate, initials } from '#lib/format.ts';
+	import { formatRupees } from '#lib/domain/pricing.ts';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getPortalHome } from './my/portal.remote';
+
+	/** A family's Home: what to know today, then each person with their plan. */
+	const home = $derived(await getPortalHome());
+	const day = (date: string) => formatDate(date, { weekday: 'long', year: undefined });
+	const plain = (date: string) => formatDate(date, { weekday: undefined });
+</script>
+
+{#if home.notices.length}
+	<Section title={m.portal_for_you()}>
+		{#each home.notices as notice, i (i)}
+			<div class="flex items-start gap-3 rounded-xl border bg-card p-4">
+				{#if notice.kind === 'announcement'}
+					<Megaphone class="mt-0.5 size-5 shrink-0 text-primary" />
+					<div class="min-w-0">
+						<p class="font-medium">{notice.title}</p>
+						{#if notice.body}<p class="whitespace-pre-line">{notice.body}</p>{/if}
+					</div>
+				{:else if notice.kind === 'dues'}
+					<IndianRupee class="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-400" />
+					<div class="flex min-w-0 grow flex-col gap-3">
+						<p class="font-medium">
+							{m.portal_dues({ amount: formatRupees(notice.amount), name: notice.name })}
+						</p>
+						<Button href="/my/fees" size="lg">{m.portal_see_fees()}</Button>
+					</div>
+				{:else if notice.kind === 'renewal'}
+					<CalendarClock class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+					<p class="font-medium">
+						{m.portal_renewal({ name: notice.fullName, date: day(notice.date) })}
+					</p>
+				{:else}
+					<CalendarX class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+					<div>
+						<p class="font-medium">{day(notice.date)}</p>
+						<p>
+							{notice.batchName ?? m.home_whole_studio()} · {changeText({
+								...notice,
+								kind: notice.change
+							})}
+						</p>
+						{#if notice.reason}<p class="text-sm text-muted-foreground">{notice.reason}</p>{/if}
+					</div>
+				{/if}
+			</div>
+		{/each}
+	</Section>
+{/if}
+
+<Section title={m.home_family()}>
+	{#each home.members as member (member.id)}
+		<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
+			<div class="flex items-center gap-3">
+				<Avatar.Root class="size-12">
+					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
+						{initials(member.fullName)}
+					</Avatar.Fallback>
+				</Avatar.Root>
+				<div class="min-w-0">
+					<p class="text-base font-medium">{member.fullName}</p>
+					<p class="text-sm text-muted-foreground">
+						{[categoryLabel[member.category](), member.batchName].filter(Boolean).join(' · ')}
+					</p>
+				</div>
+			</div>
+			<p>
+				{#if member.plan}
+					<span class="font-medium">
+						{getLocale() === 'hi' ? member.plan.nameHi : member.plan.nameEn}
+					</span>
+					·
+					{member.plan.paidUntil
+						? m.portal_paid_until({ date: plain(member.plan.paidUntil) })
+						: m.portal_per_class()}
+				{:else}
+					<span class="text-muted-foreground">{m.portal_no_plan()}</span>
+				{/if}
+			</p>
+			<Button href="/my/attendance/{member.id}" variant="outline" size="lg">
+				<CalendarCheck data-icon="inline-start" />{m.portal_classes()}
+			</Button>
+		</div>
+	{:else}
+		<Empty.Root class="border">
+			<Empty.Description>{m.home_family_empty()}</Empty.Description>
+		</Empty.Root>
+	{/each}
+</Section>
+
+{#if home.members.length}
+	<Button href="/my/fees" size="xl" class="w-full">
+		<IndianRupee data-icon="inline-start" />{m.portal_fees_title()}
+	</Button>
+{/if}

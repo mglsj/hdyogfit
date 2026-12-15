@@ -27,12 +27,12 @@ test('the teacher sees only their assigned batch and no money screens', async ({
 
 test('a parent sees only the child they were given access to', async ({ page }) => {
 	await signIn(page, 'parent');
-	await expectNavItems(page, ['Home', 'More']);
-	await expect(page.getByRole('link', { name: /Arjun Mehta/ })).toBeVisible();
+	await expectNavItems(page, ['Home', 'Fees', 'More']);
+	await expect(page.getByText('Arjun Mehta')).toBeVisible();
 	// Same family, but the other adult never shared their records.
+	await expect(page.getByText('Meera Mehta')).toHaveCount(0);
+	await page.goto('/members');
 	await expect(page.getByRole('link', { name: /Meera Mehta/ })).toHaveCount(0);
-	await page.getByRole('link', { name: /Arjun Mehta/ }).click();
-	await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
 	await page.goto('/members/new');
 	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
 });

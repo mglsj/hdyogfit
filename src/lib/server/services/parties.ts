@@ -1,4 +1,4 @@
-import { asc, inArray, or } from 'drizzle-orm';
+import { asc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { family, member } from '../db/schema';
 import type { Party } from './ledger';
@@ -51,4 +51,15 @@ export async function partyLabels(db: Db, parties: Party[]): Promise<Map<Party, 
 /** A payer's name for documents: the family name, or the member's name. */
 export async function partyLabel(db: Db, party: Party): Promise<PartyLabel> {
 	return (await partyLabels(db, [party])).get(party)!;
+}
+
+/** Use the same name order as the payer page, preferring an adult. */
+export async function partyPhone(db: Db, party: Party) {
+	const id = party.slice(7);
+	const people = await db
+		.select({ phone: member.phone, category: member.category })
+		.from(member)
+		.where(eq(party.startsWith('family:') ? member.familyId : member.id, id))
+		.orderBy(asc(member.fullName));
+	return (people.find((person) => person.category === 'senior') ?? people[0])?.phone ?? null;
 }

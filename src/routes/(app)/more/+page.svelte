@@ -3,6 +3,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Languages from '@lucide/svelte/icons/languages';
+	import Megaphone from '@lucide/svelte/icons/megaphone';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -30,6 +31,7 @@
 			? [
 					{ href: '/more/batches', label: m.more_batches(), icon: Clock },
 					{ href: '/more/calendar', label: m.more_calendar(), icon: CalendarDays },
+					{ href: '/more/notices', label: m.more_notices(), icon: Megaphone },
 					{ href: '/more/access', label: m.more_access(), icon: ShieldCheck }
 				]
 			: []),

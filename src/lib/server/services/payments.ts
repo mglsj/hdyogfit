@@ -290,6 +290,11 @@ type Snapshot = { members?: { id: string; fullName: string }[] };
 /** Everything about one payer: bills with what's paid and due, payments, credit. */
 export async function payerSummary(db: Db, actor: Actor, party: Party) {
 	authorize(actor, 'billing.manage');
+	return summaryOf(db, party);
+}
+
+/** A payer's bills, payments, due and credit, for callers that have already checked access. */
+export async function summaryOf(db: Db, party: Party) {
 	const bills = await db
 		.select()
 		.from(bill)

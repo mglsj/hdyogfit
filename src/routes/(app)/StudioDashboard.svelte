@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Megaphone from '@lucide/svelte/icons/megaphone';
+	import { changeText } from '#lib/components/app/schedule-text.ts';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import Cake from '@lucide/svelte/icons/cake';
 	import CalendarX from '@lucide/svelte/icons/calendar-x';
@@ -7,7 +9,7 @@
 	import ClassCard from '#lib/components/app/ClassCard.svelte';
 	import MemberRow from '#lib/components/app/MemberRow.svelte';
 	import Section from '#lib/components/app/Section.svelte';
-	import { formatDate, formatDayMonth, formatTime } from '#lib/format.ts';
+	import { formatDate, formatDayMonth } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { getHome } from './home.remote';
 	import OwnerAttention from './OwnerAttention.svelte';
@@ -23,15 +25,6 @@
 			: days === 1
 				? m.birthday_tomorrow()
 				: m.birthday_in_days({ days });
-
-	const changeText = (c: { kind: string; startTime: string | null; endTime: string | null }) => {
-		const time =
-			c.startTime && c.endTime ? `${formatTime(c.startTime)}–${formatTime(c.endTime)}` : '';
-		if (c.kind === 'holiday') return m.change_closed();
-		if (c.kind === 'cancelled') return m.class_cancelled();
-		if (c.kind === 'rescheduled') return m.change_moved({ time });
-		return m.change_extra({ time });
-	};
 </script>
 
 <Button href="/members/new" size="xl" class="mb-6 w-full">
@@ -40,6 +33,16 @@
 </Button>
 
 {#if owner}<OwnerAttention />{/if}
+
+{#each staff.notices as notice (notice.id)}
+	<div class="mb-4 flex items-start gap-3 rounded-xl border bg-card p-4">
+		<Megaphone class="mt-0.5 size-5 shrink-0 text-primary" />
+		<div class="min-w-0">
+			<p class="font-medium">{notice.title}</p>
+			{#if notice.body}<p class="whitespace-pre-line">{notice.body}</p>{/if}
+		</div>
+	</div>
+{/each}
 
 <Section title={m.home_today()}>
 	{#each staff.classes as session (session.batchId)}

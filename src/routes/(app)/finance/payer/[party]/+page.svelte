@@ -7,17 +7,19 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { billLabel, billState, methodLabel, stateTone } from '#lib/components/app/money.ts';
 	import { formatDate } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getPayer, giveRefund } from '../../money.remote';
+	import { getPayer, getStudio, giveRefund } from '../../money.remote';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
 	const payer = $derived(await getPayer(params.party));
+	const studio = $derived(await getStudio());
 
 	let refunding = $state(false);
 	// One id per refund: a retry after a lost answer can't pay out twice.
@@ -74,6 +76,22 @@
 	<Button size="xl" href="/finance/pay?party={encodeURIComponent(params.party)}">
 		<HandCoins data-icon="inline-start" />{m.money_record_payment()}
 	</Button>
+	{#if payer.due > 0}
+		<WhatsAppShare
+			phone={payer.phone}
+			label={m.wa_dues_label()}
+			build={(locale: 'en' | 'hi') => {
+				const details = {
+					name: payer.name,
+					amount: formatRupees(payer.due),
+					studio: studio.name || 'Heeradhan YogFit'
+				};
+				return studio.upiId
+					? m.wa_dues_upi({ ...details, upi: studio.upiId }, { locale })
+					: m.wa_dues(details, { locale });
+			}}
+		/>
+	{/if}
 	{#if payer.credit > 0}
 		<Button size="lg" variant="outline" onclick={() => (refunding = true)}>
 			{m.payer_refund()}

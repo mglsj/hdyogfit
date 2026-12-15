@@ -1,11 +1,9 @@
 <script lang="ts">
-	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import MemberRow from '#lib/components/app/MemberRow.svelte';
-	import Section from '#lib/components/app/Section.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getHome } from './home.remote';
+	import FamilyHome from './FamilyHome.svelte';
 	import MoneyDashboard from './MoneyDashboard.svelte';
 	import StudioDashboard from './StudioDashboard.svelte';
 	import type { PageProps } from './$types';
@@ -26,15 +24,7 @@
 </header>
 
 {#if home.kind === 'client'}
-	<Section title={m.home_family()}>
-		{#each home.members as member (member.id)}
-			<MemberRow {member} detail={member.batchName} />
-		{:else}
-			<Empty.Root class="border">
-				<Empty.Description>{m.home_family_empty()}</Empty.Description>
-			</Empty.Root>
-		{/each}
-	</Section>
+	<FamilyHome />
 {:else if data.role === 'owner'}
 	<Tabs.Root bind:value={view}>
 		<Tabs.List class="mb-6 grid h-12 w-full grid-cols-2">

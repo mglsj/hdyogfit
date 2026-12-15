@@ -1,3 +1,4 @@
+import { studioDetails } from '#lib/server/services/studio.ts';
 import * as v from 'valibot';
 import { error, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
@@ -130,12 +131,14 @@ export const getCalendar = query(async () => {
 	void actor;
 	const today = studioToday();
 	const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
-	const [exceptions, classes, batches] = await Promise.all([
+	const [exceptions, classes, batches, studio] = await Promise.all([
 		listCalendarExceptions(db, today, addDays(today, 365)),
 		classesOnDates(db, week),
-		listBatches(db)
+		listBatches(db),
+		studioDetails(db)
 	]);
 	return {
+		studioName: studio.name || 'Heeradhan YogFit',
 		today,
 		exceptions,
 		week: week.map((d) => ({ date: d, classes: classes.get(d) ?? [] })),

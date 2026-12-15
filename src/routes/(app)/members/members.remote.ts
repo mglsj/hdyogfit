@@ -1,3 +1,4 @@
+import { studioDetails } from '#lib/server/services/studio.ts';
 import * as v from 'valibot';
 import { error, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
@@ -31,6 +32,8 @@ export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) =
 	if (!found) error(404);
 	return {
 		member: found,
+		studioName:
+			actor.role === 'client' ? null : (await studioDetails(db)).name || 'Heeradhan YogFit',
 		canEdit: can(actor, 'member.edit'),
 		canSeeNotes: can(actor, 'member.privateNotes'),
 		today: studioToday()

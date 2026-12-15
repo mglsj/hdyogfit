@@ -12,6 +12,7 @@ const home: NavItem = { href: '/', label: m.nav_home, icon: House };
 const attendance: NavItem = { href: '/attendance', label: m.nav_attendance, icon: ClipboardCheck };
 const members: NavItem = { href: '/members', label: m.nav_members, icon: Users };
 const finance: NavItem = { href: '/finance', label: m.nav_finance, icon: IndianRupee };
+const fees: NavItem = { href: '/my/fees', label: m.nav_fees, icon: IndianRupee };
 const more: NavItem = { href: '/more', label: m.nav_more, icon: Menu };
 
 /** What each role sees in the bottom bar / sidebar. Hidden is not secure: the server checks too. */
@@ -22,7 +23,7 @@ export function navFor(role: Role): NavItem[] {
 		case 'instructor':
 			return [home, attendance, members, more];
 		case 'client':
-			return [home, more];
+			return [home, fees, more];
 	}
 }
 

@@ -6,11 +6,9 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { billLabel, pdfName } from '#lib/components/app/money.ts';
-	import type { DocumentModel } from '#lib/documents/render.ts';
-	import { upiLink } from '#lib/documents/pdf.ts';
+	import { billModel } from '#lib/components/app/documents.ts';
 	import { formatDate } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getBill } from '../../money.remote';
 	import type { PageProps } from './$types';
@@ -19,54 +17,7 @@
 	const bill = $derived(await getBill(params.id));
 	const plain = (date: string) => formatDate(date, { weekday: undefined });
 
-	const doc = $derived<DocumentModel>({
-		heading: m.doc_bill(),
-		number: bill.number,
-		numberLabel: m.doc_number(),
-		date: plain(bill.issuedOn),
-		dateLabel: m.doc_date(),
-		studio: {
-			name: bill.studio.name,
-			lines: [bill.studio.address, bill.studio.phone].filter(Boolean)
-		},
-		toLabel: m.doc_bill_to(),
-		to: {
-			name: bill.payer.name,
-			lines: [m.doc_for({ names: bill.snapshot.members.map((p) => p.fullName).join(', ') })]
-		},
-		columns: [m.doc_details(), m.doc_amount()],
-		rows: [
-			{
-				label: billLabel(bill),
-				detail: getLocale() === 'hi' ? bill.snapshot.package.nameHi : bill.snapshot.package.nameEn,
-				amount: formatRupees(bill.total)
-			}
-		],
-		totals: [
-			{ label: m.doc_total(), amount: formatRupees(bill.total) },
-			{ label: m.doc_paid(), amount: formatRupees(bill.paid) },
-			{ label: m.doc_due(), amount: formatRupees(Math.max(bill.due, 0)), strong: true }
-		],
-		stamp:
-			bill.due <= 0
-				? { text: m.doc_stamp_paid(), tone: 'paid' }
-				: { text: m.doc_stamp_due(), tone: 'due' },
-		notes: bill.adjusted ? [m.doc_adjusted()] : [],
-		qr:
-			bill.due > 0 && bill.studio.upiId
-				? {
-						payload: upiLink({
-							upiId: bill.studio.upiId,
-							payee: bill.studio.upiName || bill.studio.name,
-							amountPaise: bill.due,
-							note: bill.number
-						}),
-						caption: m.doc_qr_caption({ amount: formatRupees(bill.due) })
-					}
-				: undefined,
-		footer: m.doc_footer(),
-		pageLabel: (page: number, total: number) => m.doc_page({ page, total })
-	});
+	const doc = $derived(billModel(bill));
 
 	const settlementText = (s: (typeof bill.settlements)[number]) =>
 		s.source === 'credit'

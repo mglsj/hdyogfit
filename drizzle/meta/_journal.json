@@ -36,6 +36,13 @@
       "when": 1797338825926,
       "tag": "0004_membership_party_required",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797350646171,
+      "tag": "0005_gate6_announcements",
+      "breakpoints": true
     }
   ]
 }
