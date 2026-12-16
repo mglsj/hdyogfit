@@ -171,6 +171,8 @@ export const savePayment = command(
 export const getReceipt = query(uuid, async (id) => {
 	const actor = requireActor();
 	return guardCall(async () => {
+		// Families open receipts through the portal; this staff view also carries a phone number.
+		authorize(actor, 'billing.manage');
 		const receipt = await receiptDocument(db, actor, id);
 		return { ...receipt, phone: await partyPhone(db, receipt.party) };
 	});
@@ -178,7 +180,10 @@ export const getReceipt = query(uuid, async (id) => {
 
 export const getBill = query(uuid, async (id) => {
 	const actor = requireActor();
-	return guardCall(() => billDocument(db, actor, id));
+	return guardCall(() => {
+		authorize(actor, 'billing.manage');
+		return billDocument(db, actor, id);
+	});
 });
 
 export const cancelReceipt = command(

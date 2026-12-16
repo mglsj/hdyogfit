@@ -597,7 +597,6 @@
 	"portal_dues": "{amount} to pay for {name}",
 	"portal_see_fees": "See fees and pay",
 	"portal_renewal": "{name}'s month ends on {date}",
-	"portal_paid_until": "Paid until {date}",
 	"portal_per_class": "Pays for each class",
 	"portal_no_plan": "No plan right now",
 	"portal_classes": "Classes attended",
@@ -651,5 +650,16 @@
 	"wa_dues_upi": "Hello {name}, a gentle reminder that {amount} is due. You can pay by UPI using {upi}. Thank you!\n— {studio}",
 	"wa_receipt": "Thank you, {name}! We received {amount} on {date}.\nReceipt no. {number}\n— {studio}",
 	"wa_schedule": "Hello! Here’s an update for {date}.\n{batch} — {change}\n— {studio}",
-	"wa_schedule_reason": "Hello! Here’s an update for {date}.\n{batch} — {change}\nReason: {reason}\n— {studio}"
+	"wa_schedule_reason": "Hello! Here’s an update for {date}.\n{batch} — {change}\nReason: {reason}\n— {studio}",
+	"portal_valid_until": "Valid until {date}",
+	"portal_statement": "Statement",
+	"portal_see_statement": "Statement to download",
+	"doc_statement": "Statement",
+	"doc_statement_bill": "Bill {number}",
+	"doc_statement_paid": "Paid, receipt {number}",
+	"doc_billed": "Total billed",
+	"doc_paid_total": "Total paid",
+	"doc_advance": "Paid in advance",
+	"doc_as_of": "As on",
+	"doc_account": "Account"
 }

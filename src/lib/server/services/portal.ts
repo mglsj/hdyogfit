@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
 	attendance,
@@ -21,7 +21,10 @@ import { activeAnnouncements } from './announcements';
 import { upcomingRenewals } from './attention';
 import { ForbiddenError } from './errors';
 import { partyLabels } from './parties';
+import { billTotals } from './bills';
+import { runningOn } from './memberships';
 import { summaryOf } from './payments';
+import { studioDetails } from './studio';
 
 const WEEK = 7;
 
@@ -32,29 +35,33 @@ function clientOnly(actor: Actor) {
 }
 
 /**
- * The payers a client may see: each granted person's own account, their family's, and
- * whoever pays for their plans. (Owners agreed a guardian sees the whole family balance.)
+ * The payers whose balance and receipts a client may see: each granted person's own account
+ * and their family's. (Owners agreed a guardian sees the whole family balance.) A plan paid by
+ * another family shows only its bills, never that family's money.
  */
 export async function clientParties(db: Db, actor: Actor): Promise<string[]> {
 	if (!actor.memberIds.length) return [];
-	const [people, plans] = await Promise.all([
-		db
-			.select({ id: member.id, familyId: member.familyId })
-			.from(member)
-			.where(inArray(member.id, actor.memberIds)),
-		db
-			.select({ party: membership.party })
-			.from(membershipMember)
-			.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
-			.where(inArray(membershipMember.memberId, actor.memberIds))
-	]);
+	const people = await db
+		.select({ id: member.id, familyId: member.familyId })
+		.from(member)
+		.where(inArray(member.id, actor.memberIds));
 	const parties = new Set<string>();
 	for (const p of people) {
 		parties.add(`member:${p.id}`);
 		if (p.familyId) parties.add(`family:${p.familyId}`);
 	}
-	for (const p of plans) parties.add(p.party);
 	return [...parties];
+}
+
+/** Everyone who has paid for a granted person's plans, to find bills that name them. */
+async function planPayers(db: Db, actor: Actor): Promise<string[]> {
+	if (!actor.memberIds.length) return [];
+	const plans = await db
+		.selectDistinct({ party: membership.party })
+		.from(membershipMember)
+		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+		.where(inArray(membershipMember.memberId, actor.memberIds));
+	return plans.map((p) => p.party);
 }
 
 /** A bill a client may open: it names someone they were granted. */
@@ -105,13 +112,9 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 				.from(membershipMember)
 				.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
 				.innerJoin(pkg, eq(pkg.id, membership.packageId))
-				.where(
-					and(
-						inArray(membershipMember.memberId, ids),
-						lte(membership.startDate, today),
-						or(isNull(membership.endedOn), gte(membership.endedOn, today))
-					)
-				)
+				.where(and(inArray(membershipMember.memberId, ids), runningOn(today)))
+				// The newest plan first, should two ever overlap.
+				.orderBy(desc(membership.startDate))
 		: [];
 	const periods = plans.length
 		? await db
@@ -136,8 +139,8 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 						kind: plan.kind,
 						nameEn: plan.nameEn,
 						nameHi: plan.nameHi,
-						// Monthly: the last day paid for; per-class plans have no end date.
-						paidUntil: current ? addDays(current.to, -1) : null
+						// Monthly: the last day the plan covers (paid or not); per-class plans have none.
+						validUntil: current ? addDays(current.to, -1) : null
 					}
 				: null
 		};
@@ -173,7 +176,12 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 			...notices.map((n) => ({ kind: 'announcement' as const, ...n })),
 			...renewals
 				.filter((r) => ids.includes(r.id))
-				.map((r) => ({ kind: 'renewal' as const, fullName: r.fullName, date: r.renewsOn })),
+				.map((r) => ({
+					kind: 'renewal' as const,
+					fullName: r.fullName,
+					// The last covered day, as on the plan card; renewsOn is the day after.
+					date: addDays(r.renewsOn, -1)
+				})),
 			...accounts
 				.filter((a) => a.due > 0)
 				.map((a) => ({ kind: 'dues' as const, party: a.party, name: a.name, amount: a.due })),
@@ -217,11 +225,30 @@ async function portalAccounts(db: Db, actor: Actor) {
 export async function portalFees(db: Db, actor: Actor) {
 	clientOnly(actor);
 	const accounts = await portalAccounts(db, actor);
-	const bills = accounts
-		.flatMap((a) => a.summary.bills)
-		.filter((b) => b.members.some((m) => actor.memberIds.includes(m.id)))
-		.map((b) => ({ ...b, members: b.members.map((m) => m.fullName) }))
-		.sort((a, b) => b.serviceFrom.localeCompare(a.serviceFrom));
+	const payers = [...new Set([...accounts.map((a) => a.party), ...(await planPayers(db, actor))])];
+	const found = payers.length
+		? await db.select().from(bill).where(inArray(bill.party, payers))
+		: [];
+	const shown = found.filter((b) => namesGranted(actor, b.snapshot));
+	const totals = await billTotals(
+		db,
+		shown.map((b) => b.id)
+	);
+	const bills = shown
+		.map((b) => {
+			const t = totals.get(b.id)!;
+			return {
+				id: b.id,
+				number: b.number,
+				kind: b.kind,
+				serviceFrom: b.serviceFrom,
+				serviceTo: b.serviceTo,
+				members: ((b.snapshot as BillSnapshot).members ?? []).map((m) => m.fullName),
+				...t,
+				state: t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const)
+			};
+		})
+		.sort((a, b) => b.serviceFrom.localeCompare(a.serviceFrom) || b.number.localeCompare(a.number));
 	const receipts = accounts
 		.flatMap((a) => a.summary.payments)
 		.sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
@@ -261,4 +288,12 @@ export async function portalAttendance(db: Db, actor: Actor, memberId: string, m
 		present: days.filter((d) => d.status === 'present').length,
 		absent: days.filter((d) => d.status === 'absent').length
 	};
+}
+
+/** A statement for one payer the client may see: every bill and payment, due and advance. */
+export async function portalStatement(db: Db, actor: Actor, party: string) {
+	clientOnly(actor);
+	await assertClientParty(db, actor, party);
+	const [summary, studio] = await Promise.all([summaryOf(db, party), studioDetails(db)]);
+	return { ...summary, party, studio };
 }

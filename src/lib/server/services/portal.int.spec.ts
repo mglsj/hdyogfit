@@ -5,11 +5,11 @@ import { addAnnouncement, removeAnnouncement } from './announcements';
 import { applyMarks, openRoster } from './attendance';
 import { billDocument, receiptDocument } from './documents';
 import { ForbiddenError } from './errors';
-import { createMembership } from './memberships';
+import { createMembership, endMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
 import { recordPayment } from './payments';
-import { portalAttendance, portalFees, portalHome } from './portal';
+import { portalAttendance, portalFees, portalHome, portalStatement } from './portal';
 import { addCalendarException, createBatch } from './schedule';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -220,5 +220,85 @@ describe('family portal', () => {
 		await expect(
 			addAnnouncement(database, parent, { title: 'x', body: null, startsOn: TODAY, endsOn: null })
 		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('family portal review fixes', () => {
+	const mark = async (batchId: string, memberId: string, date = MONDAY) => {
+		const roster = await openRoster(database, owner, batchId, date);
+		await applyMarks(database, owner, date, [
+			{
+				opId: crypto.randomUUID(),
+				sessionId: roster.session.id,
+				memberId,
+				intended: 'present',
+				baseVersion: 0
+			}
+		]);
+	};
+
+	it('shows a bill shared with another family, but not that family’s balance or receipts', async () => {
+		// Kiran's family pays for a pair plan with Arjun.
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [kiranId, arjunId],
+			startDate: '2026-01-01'
+		});
+		await mark(eveningId, arjunId);
+		const raoReceipt = await pay(rao, 1000);
+
+		const fees = await portalFees(database.db, parent);
+		expect(fees.bills).toHaveLength(1);
+		expect(fees.bills[0].members).toContain('Arjun Mehta');
+		expect(fees.accounts.map((a) => a.party)).not.toContain(rao);
+		expect(fees.receipts.map((r) => r.id)).not.toContain(raoReceipt.id);
+		await expect(billDocument(database.db, parent, fees.bills[0].id)).resolves.toBeTruthy();
+		await expect(receiptDocument(database.db, parent, raoReceipt.id)).rejects.toBeInstanceOf(
+			ForbiddenError
+		);
+		await expect(portalStatement(database.db, parent, rao)).rejects.toBeInstanceOf(ForbiddenError);
+		const home = await portalHome(database.db, parent, TODAY);
+		expect(home.notices.filter((n) => n.kind === 'dues')).toEqual([]);
+	});
+
+	it('shows the new plan, not the one that ends today', async () => {
+		const old = await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'junior',
+			memberIds: [arjunId],
+			startDate: '2026-01-01'
+		});
+		await endMembership(database, owner, old.id, TODAY);
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'junior',
+			memberIds: [arjunId],
+			startDate: TODAY
+		});
+		const home = await portalHome(database.db, parent, TODAY);
+		expect(home.members[0].plan).toMatchObject({ kind: 'monthly', validUntil: '2026-07-02' });
+	});
+
+	it('names the last covered day in the renewal reminder', async () => {
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'junior',
+			memberIds: [arjunId],
+			startDate: '2026-05-08'
+		});
+		const home = await portalHome(database.db, parent, TODAY);
+		const renewal = home.notices.find((n) => n.kind === 'renewal');
+		expect(renewal).toMatchObject({ date: home.members[0].plan!.validUntil });
+		expect(renewal).toMatchObject({ date: '2026-06-07' });
+	});
+
+	it('gives a statement of a payer’s bills and payments', async () => {
+		await bills();
+		const paid = await pay(mehta, 2000);
+		const statement = await portalStatement(database.db, parent, mehta);
+		expect(statement).toMatchObject({ party: mehta, name: 'Mehta family', due: 5000, credit: 0 });
+		expect(statement.bills.map((b) => b.total)).toEqual([7000]);
+		expect(statement.payments.map((p) => p.id)).toEqual([paid.id]);
 	});
 });

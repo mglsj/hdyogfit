@@ -85,8 +85,8 @@
 						{getLocale() === 'hi' ? member.plan.nameHi : member.plan.nameEn}
 					</span>
 					·
-					{member.plan.paidUntil
-						? m.portal_paid_until({ date: plain(member.plan.paidUntil) })
+					{member.plan.validUntil
+						? m.portal_valid_until({ date: plain(member.plan.validUntil) })
 						: m.portal_per_class()}
 				{:else}
 					<span class="text-muted-foreground">{m.portal_no_plan()}</span>

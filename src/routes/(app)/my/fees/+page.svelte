@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import FileText from '@lucide/svelte/icons/file-text';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
@@ -63,6 +64,9 @@
 				{m.portal_advance()}: <span class="tabular-nums">{formatRupees(account.credit)}</span>
 			</p>
 		{/if}
+		<Button variant="outline" size="lg" href="/my/statement/{encodeURIComponent(account.party)}">
+			<FileText data-icon="inline-start" />{m.portal_see_statement()}
+		</Button>
 	</section>
 {/each}
 

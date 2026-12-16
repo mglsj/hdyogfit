@@ -72,6 +72,15 @@ test('a parent sees notices, their child and their own receipts, and nothing els
 	const bytes = await readFile((await (await download).path())!);
 	expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
 
+	// A statement of the family's bills and payments downloads as a PDF too.
+	await page.goto('/my/fees');
+	await page.getByRole('link', { name: 'Statement to download' }).first().click();
+	await expect(page.getByRole('heading', { name: 'Statement' })).toBeVisible();
+	const statement = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Download PDF' }).click();
+	const pdf = await readFile((await (await statement).path())!);
+	expect(pdf.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+
 	// Typing someone else's address shows nothing of theirs.
 	for (const path of [
 		`/my/receipts/${theirs.id}`,

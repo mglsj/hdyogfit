@@ -597,7 +597,6 @@
 	"portal_dues": "{name} के लिए {amount} भरना है",
 	"portal_see_fees": "फ़ीस देखें और भरें",
 	"portal_renewal": "{name} का महीना {date} को पूरा होगा",
-	"portal_paid_until": "{date} तक भरा हुआ",
 	"portal_per_class": "हर क्लास का भुगतान",
 	"portal_no_plan": "अभी कोई प्लान नहीं",
 	"portal_classes": "आई हुई क्लासें",
@@ -651,5 +650,16 @@
 	"wa_dues_upi": "नमस्ते {name}, आपकी फ़ीस के {amount} बाकी हैं। आप इस यूपीआई पते पर भुगतान कर सकते हैं।\n{upi}\nधन्यवाद!\n— {studio}",
 	"wa_receipt": "धन्यवाद, {name}! हमें {date} को {amount} मिले।\nरसीद संख्या {number}\n— {studio}",
 	"wa_schedule": "नमस्ते! {date} की कक्षाओं की सूचना\n{batch} — {change}\n— {studio}",
-	"wa_schedule_reason": "नमस्ते! {date} की कक्षाओं की सूचना\n{batch} — {change}\nकारण: {reason}\n— {studio}"
+	"wa_schedule_reason": "नमस्ते! {date} की कक्षाओं की सूचना\n{batch} — {change}\nकारण: {reason}\n— {studio}",
+	"portal_valid_until": "{date} तक मान्य",
+	"portal_statement": "खाते का विवरण",
+	"portal_see_statement": "डाउनलोड के लिए खाते का विवरण",
+	"doc_statement": "खाते का विवरण",
+	"doc_statement_bill": "बिल {number}",
+	"doc_statement_paid": "भुगतान, रसीद {number}",
+	"doc_billed": "कुल बिल",
+	"doc_paid_total": "कुल भुगतान",
+	"doc_advance": "पहले से जमा",
+	"doc_as_of": "तारीख़",
+	"doc_account": "खाता"
 }

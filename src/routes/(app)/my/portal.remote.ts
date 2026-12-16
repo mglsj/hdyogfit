@@ -3,7 +3,12 @@ import { query } from '$app/server';
 import { db } from '#lib/server/db/index.ts';
 import { guardCall, requireActor } from '#lib/server/guard.ts';
 import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
-import { portalAttendance, portalFees, portalHome } from '#lib/server/services/portal.ts';
+import {
+	portalAttendance,
+	portalFees,
+	portalHome,
+	portalStatement
+} from '#lib/server/services/portal.ts';
 import { studioDetails } from '#lib/server/services/studio.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 
@@ -37,4 +42,13 @@ export const getMyBill = query(uuid, (id) => guardCall(() => billDocument(db, re
 
 export const getMyReceipt = query(uuid, (id) =>
 	guardCall(() => receiptDocument(db, requireActor(), id))
+);
+
+export const getMyStatement = query(
+	v.pipe(v.string(), v.regex(/^(member|family):[0-9a-f-]{36}$/)),
+	(party) =>
+		guardCall(async () => ({
+			today: studioToday(),
+			...(await portalStatement(db, requireActor(), party))
+		}))
 );
