@@ -742,5 +742,9 @@
 	"err_import_needs_batches": "Choose the default batches first.",
 	"err_member_missing": "The person wasn't brought in.",
 	"err_no_joining_date": "No joining date.",
-	"err_invalid_choice": "That choice is not allowed."
+	"err_invalid_choice": "That choice is not allowed.",
+	"import_q_missing_joining": "{name} has no joining date",
+	"import_q_linked_conflict": "{name} in this file has a different phone number from the {name} brought in before",
+	"import_c_first_month": "Use the first paid month ({date})",
+	"import_gone": "{count} receipts or expenses brought in before are not in this file. Excel may have changed: check them in the app by hand."
 }

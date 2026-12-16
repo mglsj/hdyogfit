@@ -80,9 +80,9 @@ describe('readLedger', () => {
 
 	it('reads receipts with stable keys and reports the ones it cannot use', () => {
 		expect(data.receipts.map((r) => [r.key, r.feeMonth, r.amountPaise, r.method])).toEqual([
-			['receipt:2026-04-10:TARA SINGH#1', '2026-04', 100000, 'cash'],
-			['receipt:2026-05-11:TARA SINGH#1', '2026-05', 100000, 'upi'],
-			['receipt:2026-05-11:TARA SINGH#2', '2026-05', 50000, 'upi']
+			['receipt:2026-04-10:TARA SINGH:100000:cash#1', '2026-04', 100000, 'cash'],
+			['receipt:2026-05-11:TARA SINGH:100000:upi#1', '2026-05', 100000, 'upi'],
+			['receipt:2026-05-11:TARA SINGH:50000:upi#1', '2026-05', 50000, 'upi']
 		]);
 		expect(data.problems).toEqual(
 			expect.arrayContaining([
@@ -93,10 +93,27 @@ describe('readLedger', () => {
 		);
 	});
 
+	it('keeps receipt keys when a corrected row appears above them', () => {
+		const book = syntheticLedger();
+		const receipts = book.sheets.find((s) => s.name === 'Receipts')!;
+		// The empty-date row (12) is fixed to the same day and person as rows 10 and 11.
+		const fixed = receipts.rows.find((r) => r.n === 12)!;
+		fixed.cells = {
+			...fixed.cells,
+			C: receipts.rows.find((r) => r.n === 10)!.cells.C,
+			F: 'Tara Singh',
+			G: 700
+		};
+		receipts.rows.sort((a, b) => (a.n === 12 ? -1 : b.n === 12 ? 1 : a.n - b.n));
+		const keys = readLedger(book).receipts.map((r) => r.key);
+		expect(keys).toEqual(expect.arrayContaining(data.receipts.map((r) => r.key)));
+		expect(keys).toContain('receipt:2026-05-11:TARA SINGH:70000:upi#1');
+	});
+
 	it('reads expenses and the monthly totals to match', () => {
 		expect(data.expenses).toEqual([
 			expect.objectContaining({
-				key: 'expense:2026-04-30:HALL RENT#1',
+				key: 'expense:2026-04-30:HALL RENT:500000:bank#1',
 				method: 'bank',
 				amountPaise: 500000,
 				month: '2026-04'

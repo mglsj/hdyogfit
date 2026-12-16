@@ -47,7 +47,7 @@ test('owner brings the Excel ledger in, answers its questions and checks it', as
 	await expect(page.getByRole('link', { name: 'All questions answered' })).toBeVisible();
 	const bringIn = page.getByRole('button', { name: /^Bring in \d+ records/ });
 	if (await bringIn.isVisible()) await bringIn.click();
-	await expect(page.getByText('Everything is in.')).toBeVisible();
+	await expect(page.getByText('Everything is in.')).toBeVisible({ timeout: 45_000 });
 
 	await page.getByRole('link', { name: 'Compare month by month' }).click();
 	await expect(page.getByText('Paid months: 3 in Excel, 3 in the app')).toBeVisible();

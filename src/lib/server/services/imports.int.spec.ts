@@ -22,6 +22,7 @@ import {
 	setImportBatches,
 	stageImport
 } from './imports';
+import { registerMember } from './members';
 import { seedPackages } from './packages';
 import { createBatch } from './schedule';
 
@@ -199,6 +200,62 @@ describe('applying the import', () => {
 		expect(await database.db.select().from(payment)).toHaveLength(3);
 		const overview = await importOverview(database.db, owner, run.id);
 		expect(overview.open).toBeGreaterThan(0);
+	});
+});
+
+describe('answering in stages and applying twice at once', () => {
+	const settings = () => ({ juniorBatchId: evening, seniorBatchId: morning });
+
+	it('keeps a plan open while a month waits, and extends it once answered', async () => {
+		const run = await stage();
+		await setImportBatches(database, owner, run.id, settings());
+		await decideImport(database, owner, { key: `month:${TARA}:2026-04`, choice: 'receipt' });
+		await applyAll(run.id);
+		let [plan] = await database.db.select().from(membership);
+		expect(plan.endedOn).toBeNull();
+
+		await decideImport(database, owner, { key: `month:${TARA}:2026-05`, choice: 'price' });
+		await applyAll(run.id);
+		[plan] = await database.db.select().from(membership);
+		const periods = await database.db
+			.select({ to: membershipPeriod.to })
+			.from(membershipPeriod)
+			.where(eq(membershipPeriod.membershipId, plan.id));
+		expect(periods.map((p) => p.to).sort()).toEqual(['2026-05-10', '2026-06-10']);
+		expect(plan.endedOn).toBe('2026-06-10');
+	});
+
+	it('creates nothing twice when two owners press Bring in together', async () => {
+		const run = await stage();
+		await setImportBatches(database, owner, run.id, settings());
+		await decideAll();
+		const results = await Promise.all([
+			applyImport(database, owner, run.id, 50),
+			applyImport(database, owner, run.id, 50)
+		]);
+		expect(results.flatMap((r) => r.failures)).toEqual([]);
+		expect(await database.db.select().from(member)).toHaveLength(3);
+		expect(await database.db.select().from(payment)).toHaveLength(3);
+		expect(await database.db.select().from(membershipPeriod)).toHaveLength(3);
+	});
+
+	it('puts a new sibling in the family of a brother already in the app', async () => {
+		const tara = await registerMember(database, owner, {
+			fullName: 'Tara Singh',
+			phone: '+919811111111',
+			joiningDate: '2026-04-10',
+			category: 'junior',
+			defaultBatchId: evening,
+			family: { kind: 'new', name: 'Singh' },
+			guardians: [{ name: 'Arjun Singh', phone: '+919811111111', relation: 'father' }]
+		});
+		const run = await stage();
+		await setImportBatches(database, owner, run.id, settings());
+		await applyAll(run.id);
+		const people = await database.db.select().from(member);
+		const family = (name: string) => people.find((p) => p.fullName === name)!.familyId;
+		expect(people.filter((p) => p.fullName === 'Tara Singh').map((p) => p.id)).toEqual([tara.id]);
+		expect(family('Veer Singh')).toBe(family('Tara Singh'));
 	});
 });
 

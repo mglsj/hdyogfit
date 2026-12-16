@@ -15,6 +15,7 @@ import {
 } from '#lib/server/services/imports.ts';
 import { RuleError } from '#lib/server/services/errors.ts';
 import { fingerprint, readWorkbook } from '#lib/import/xlsx-read.ts';
+import { CHOICES } from '#lib/import/plan.ts';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const id = v.pipe(v.string(), v.uuid());
@@ -61,7 +62,7 @@ export const saveImportBatches = command(
 export const decide = command(
 	v.object({
 		key: v.pipe(v.string(), v.maxLength(500)),
-		choice: v.nullable(v.picklist(['member', 'new', 'skip', 'owed', 'receipt', 'price'])),
+		choice: v.nullable(v.picklist(CHOICES)),
 		target: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(500))))
 	}),
 	async (input) => {

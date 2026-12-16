@@ -742,5 +742,9 @@
 	"err_import_needs_batches": "पहले मुख्य बैच चुनें।",
 	"err_member_missing": "व्यक्ति ऐप में नहीं आया।",
 	"err_no_joining_date": "जुड़ने की तारीख नहीं है।",
-	"err_invalid_choice": "यह विकल्प मान्य नहीं है।"
+	"err_invalid_choice": "यह विकल्प मान्य नहीं है।",
+	"import_q_missing_joining": "{name} के जुड़ने की तारीख नहीं है",
+	"import_q_linked_conflict": "इस फ़ाइल में {name} का फ़ोन नंबर पहले लाए गए {name} से अलग है",
+	"import_c_first_month": "पहले भुगतान वाले महीने की तारीख लें ({date})",
+	"import_gone": "पहले लाई गई {count} रसीदें या खर्च इस फ़ाइल में नहीं हैं। एक्सेल बदला हो सकता है: इन्हें ऐप में खुद जाँचें।"
 }

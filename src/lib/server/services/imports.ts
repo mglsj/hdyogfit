@@ -4,7 +4,7 @@
  * applied a few records at a time. Each record is linked to its import key, so applying again,
  * or uploading a later copy of the workbook, never makes anything twice.
  */
-import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	batch,
@@ -17,9 +17,11 @@ import {
 	membershipPeriod,
 	packagePrice
 } from '../db/schema';
+import { nextRenewal } from '#lib/domain/billing.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { readLedger, type LedgerData } from '#lib/import/ledger.ts';
 import {
+	CHOICES,
 	planImport,
 	type Choice,
 	type Decision,
@@ -36,8 +38,6 @@ import { registerMember, setMemberStatus } from './members';
 import { addPeriod, createMembership, endMembership } from './memberships';
 import { recordPayment } from './payments';
 import { cashByMonth } from './reports';
-
-const CHOICES: Choice[] = ['member', 'new', 'skip', 'owed', 'receipt', 'price'];
 
 /** Lets a service that opens its own transaction run inside ours, so a record and its link commit together. */
 const within = (tx: Db): Database => ({ db: tx, transaction: (fn) => fn(tx) });
@@ -225,6 +225,15 @@ export async function importOverview(db: Db, actor: Actor, runId: string) {
 		)
 		.limit(1);
 	const steps = pendingSteps(plan, linked, run.failures);
+	// Receipts and expenses brought in before that this file no longer has: changed or removed in
+	// Excel. The app keeps them; the owners check them by hand.
+	const inFile = new Set([
+		...run.data.receipts.map((r) => r.key),
+		...run.data.expenses.map((e) => e.key)
+	]);
+	const gone = [...linked.keys()].filter(
+		(k) => (k.startsWith('receipt:') || k.startsWith('expense:')) && !inFile.has(k)
+	);
 	return {
 		run: {
 			id: run.id,
@@ -240,6 +249,7 @@ export async function importOverview(db: Db, actor: Actor, runId: string) {
 		/** Questions with a real choice still unanswered; rows that can only be left out are not counted. */
 		open: plan.issues.filter((i) => !i.decided && i.choices.length > 1).length,
 		toApply: steps.length,
+		gone,
 		failures: Object.entries(run.failures).map(([key, code]) => ({ key, code }))
 	};
 }
@@ -277,6 +287,8 @@ function pendingSteps(
 	const steps: Step[] = [
 		...plan.members
 			.filter((m) => !linked.has(m.key))
+			// People already in the app first, so a new sibling joins their family.
+			.sort((a, b) => Number(!a.existingId) - Number(!b.existingId))
 			.map((item) => ({ kind: 'member' as const, key: item.key, item })),
 		...plan.plans
 			.filter((p) => !planDone(p))
@@ -293,7 +305,18 @@ function pendingSteps(
 			.filter((k) => !linked.has(`left:${k}`))
 			.map((memberKey) => ({ kind: 'leaver' as const, key: `left:${memberKey}`, memberKey }))
 	];
-	return steps.filter((s) => !(s.key in failures));
+	return steps.filter((s) => !(s.key in failures) && !stepDone(s, linked));
+}
+
+/** Whether a step has nothing left to do, judged by the links. */
+function stepDone(step: Step, linked: Map<string, string>) {
+	if (step.kind !== 'plan') return linked.has(step.key);
+	const p = step.item;
+	return (
+		linked.has(p.key) &&
+		p.months.every((m) => linked.has(m.key)) &&
+		(!p.endsOn || linked.has(`end:${p.key}`))
+	);
 }
 
 class StepError extends Error {}
@@ -309,10 +332,8 @@ async function runStep(
 ) {
 	const database = within(tx);
 	const link = async (key: string, entity: string, entityId: string) => {
-		await tx
-			.insert(importLink)
-			.values({ key, entity, entityId, runId })
-			.onConflictDoUpdate({ target: importLink.key, set: { entity, entityId, runId } });
+		// A plain insert: a key linked twice is an error, never a silent replacement.
+		await tx.insert(importLink).values({ key, entity, entityId, runId });
 		linked.set(key, entityId);
 	};
 	const memberId = (key: string) => {
@@ -324,18 +345,26 @@ async function runStep(
 	switch (step.kind) {
 		case 'member': {
 			const { source, existingId } = step.item;
-			if (existingId) return link(step.key, 'member', existingId);
+			if (existingId) {
+				await link(step.key, 'member', existingId);
+				// Siblings brought in later join this person's family.
+				if (source.familyKey && !linked.has(source.familyKey)) {
+					const [row] = await tx
+						.select({ familyId: member.familyId })
+						.from(member)
+						.where(eq(member.id, existingId));
+					if (row?.familyId) await link(source.familyKey, 'family', row.familyId);
+				}
+				return;
+			}
 			// A receipt's session that names a batch exactly puts the person in that batch.
 			const session = plan.receipts.find((r) => r.memberKey === step.key && r.source.session)
 				?.source.session;
 			const named = batches.find((b) => b.name.trim().toLowerCase() === session?.toLowerCase());
 			const batchId = named?.id ?? step.item.batchId;
 			if (!batchId) throw new StepError('import_needs_batches');
-			const firstDate = [
-				...plan.plans.filter((p) => p.memberKey === step.key).map((p) => p.anchor),
-				...plan.receipts.filter((r) => r.memberKey === step.key).map((r) => r.source.paidOn)
-			].sort()[0];
-			const joiningDate = source.joiningDate ?? firstDate;
+			// The plan holds back anyone without a joining date the owners agreed to.
+			const joiningDate = step.item.joiningDate;
 			if (!joiningDate) throw new StepError('no_joining_date');
 			const familyId = source.familyKey ? linked.get(source.familyKey) : undefined;
 			const created = await registerMember(database, actor, {
@@ -403,6 +432,30 @@ async function runStep(
 				.update(membership)
 				.set({ customRatePaise: special(p.months.at(-1)!) })
 				.where(eq(membership.id, membershipId));
+			// A plan ended before months were added (say, by an earlier upload) is reopened up to
+			// where the workbook now says it ends.
+			const [current] = await tx
+				.select({ endedOn: membership.endedOn })
+				.from(membership)
+				.where(eq(membership.id, membershipId));
+			const paidTo = nextRenewal(p.anchor, p.months.at(-1)!.from);
+			if (current?.endedOn && current.endedOn < paidTo) {
+				await tx
+					.update(membership)
+					.set({ endedOn: p.endsOn })
+					.where(eq(membership.id, membershipId));
+				if (!p.endsOn) {
+					await tx.delete(importLink).where(eq(importLink.key, `end:${p.key}`));
+					linked.delete(`end:${p.key}`);
+				}
+				await audit(tx, actor, {
+					action: 'membership.reopen',
+					entity: 'membership',
+					entityId: membershipId,
+					reason: 'Imported from Excel',
+					data: { endedOn: p.endsOn }
+				});
+			}
 			if (p.endsOn && !linked.has(`end:${p.key}`)) {
 				await endMembership(database, actor, membershipId, p.endsOn, 'Imported from Excel');
 				await link(`end:${p.key}`, 'membership', membershipId);
@@ -458,11 +511,21 @@ export async function applyImport(database: Database, actor: Actor, runId: strin
 	for (const step of steps.slice(0, limit)) {
 		const before = new Set(linked.keys());
 		try {
-			await database.transaction((tx) => runStep(tx, actor, step, plan, linked, batches, runId));
-			done++;
+			const ran = await database.transaction(async (tx) => {
+				// One import step at a time, studio-wide, and only if nobody did it meanwhile.
+				await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hyf-import'))`);
+				const fresh = await links(tx);
+				linked.clear();
+				for (const [k, v] of fresh) linked.set(k, v);
+				if (stepDone(step, linked)) return false;
+				await runStep(tx, actor, step, plan, linked, batches, runId);
+				return true;
+			});
+			if (ran) done++;
 		} catch (e) {
 			// Links made inside the failed transaction were rolled back with it.
 			for (const key of [...linked.keys()]) if (!before.has(key)) linked.delete(key);
+			for (const [k, v] of await links(database.db)) linked.set(k, v);
 			failures[step.key] =
 				e instanceof RuleError || e instanceof StepError ? e.message : 'unexpected';
 			if (!(e instanceof RuleError || e instanceof StepError)) console.error('import step', e);

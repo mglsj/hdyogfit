@@ -33,9 +33,19 @@ export type Existing = {
 
 /**
  * member: this person (target is an import key or `id:<member id>`); new: a new member;
- * skip: leave it out; owed: bill it without a payment; receipt/price: which amount to bill.
+ * skip: leave it out; owed: bill it without a payment; receipt/price: which amount to bill;
+ * first_month: take the first paid month's start as the joining date.
  */
-export type Choice = 'member' | 'new' | 'skip' | 'owed' | 'receipt' | 'price';
+export type Choice = 'member' | 'new' | 'skip' | 'owed' | 'receipt' | 'price' | 'first_month';
+export const CHOICES: Choice[] = [
+	'member',
+	'new',
+	'skip',
+	'owed',
+	'receipt',
+	'price',
+	'first_month'
+];
 export type Decision = { key: string; choice: Choice; target?: string | null };
 
 export type IssueCode =
@@ -45,7 +55,9 @@ export type IssueCode =
 	| 'paid_no_receipt'
 	| 'amount_differs'
 	| 'no_price'
-	| 'missing_start';
+	| 'missing_start'
+	| 'missing_joining'
+	| 'linked_conflict';
 
 export type Issue = {
 	key: string;
@@ -53,6 +65,7 @@ export type Issue = {
 	code: IssueCode;
 	name?: string;
 	month?: string;
+	date?: StudioDate;
 	receiptPaise?: number;
 	pricePaise?: number;
 	candidates: { target: string; name: string }[];
@@ -66,6 +79,8 @@ export type PlannedMember = {
 	/** Already in the app: nothing to create. */
 	existingId: string | null;
 	batchId: string | null;
+	/** From the member list, or the owners' choice; never a payment date. */
+	joiningDate: StudioDate | null;
 };
 export type PlannedMonth = {
 	key: string;
@@ -143,11 +158,37 @@ export function planImport(
 
 	// ---- People --------------------------------------------------------------------------
 	const people = new Map<string, PlannedMember>();
+	/** People waiting for the owners: their names are not asked about again elsewhere. */
+	const held = new Set<string>();
 	for (const source of data.members) {
 		const batchId = source.category === 'junior' ? settings.juniorBatchId : settings.seniorBatchId;
+		const add = (existingId: string | null) =>
+			people.set(source.key, {
+				key: source.key,
+				source,
+				existingId,
+				batchId,
+				joiningDate: source.joiningDate
+			});
 		const linked = existing.linked.get(source.key);
 		if (linked) {
-			people.set(source.key, { key: source.key, source, existingId: linked, batchId });
+			// The same name on a different number may be someone else: the owners decide.
+			const before = existing.members.find((m) => m.id === linked);
+			const numbers = [source.phone, ...source.guardians.map((g) => g.phone)];
+			if (!before || !source.phone || numbers.includes(before.phone)) {
+				add(linked);
+				continue;
+			}
+			const d = ask({
+				key: `relink:${source.key}:${source.phone}`,
+				ref: source.ref,
+				code: 'linked_conflict',
+				name: source.fullName,
+				candidates: [{ target: `id:${before.id}`, name: before.fullName }],
+				choices: ['member', 'skip']
+			});
+			if (d?.choice === 'member') add(linked);
+			else held.add(`${source.category}:${source.nameKey}`);
 			continue;
 		}
 		if (!source.phone || (source.category === 'junior' && !source.guardians.length)) continue;
@@ -155,14 +196,15 @@ export function planImport(
 			(m) => nameKey(m.fullName) === source.nameKey && m.phone === source.phone
 		);
 		if (same) {
-			people.set(source.key, { key: source.key, source, existingId: same.id, batchId });
+			add(same.id);
 			continue;
 		}
 		const similar = existing.members.filter(
 			(m) =>
 				m.category === source.category &&
 				(nameKey(m.fullName) === source.nameKey ||
-					(m.phone === source.phone && alike(nameKey(m.fullName), source.nameKey)))
+					// A near-identical spelling on the same number; a shared surname alone is a sibling.
+					(m.phone === source.phone && distance(nameKey(m.fullName), source.nameKey) <= 2))
 		);
 		if (similar.length) {
 			const d = ask({
@@ -173,13 +215,12 @@ export function planImport(
 				candidates: similar.map((m) => ({ target: `id:${m.id}`, name: m.fullName })),
 				choices: ['member', 'new', 'skip']
 			});
-			if (d?.choice === 'member' && d.target?.startsWith('id:'))
-				people.set(source.key, { key: source.key, source, existingId: d.target.slice(3), batchId });
-			else if (d?.choice === 'new')
-				people.set(source.key, { key: source.key, source, existingId: null, batchId });
+			if (d?.choice === 'member' && d.target?.startsWith('id:')) add(d.target.slice(3));
+			else if (d?.choice === 'new') add(null);
+			else held.add(`${source.category}:${source.nameKey}`);
 			continue;
 		}
-		people.set(source.key, { key: source.key, source, existingId: null, batchId });
+		add(null);
 	}
 
 	/** Who a name in Receipts or a fee sheet means: one exact match, or the owners' answer. */
@@ -188,6 +229,13 @@ export function planImport(
 		const key = nameKey(name);
 		const cacheKey = `${category ?? ''}:${key}`;
 		if (resolved.has(cacheKey)) return resolved.get(cacheKey)!;
+		const waiting = category
+			? held.has(`${category}:${key}`)
+			: held.has(`junior:${key}`) || held.has(`senior:${key}`);
+		if (waiting) {
+			resolved.set(cacheKey, null);
+			return null;
+		}
 		const exact = [...people.values()].filter(
 			(p) => p.source.nameKey === key && (!category || p.source.category === category)
 		);
@@ -253,13 +301,17 @@ export function planImport(
 		from: StudioDate,
 		key: string,
 		packageId: Category
-	): number | null {
+	): { amount: number | null; waiting: boolean } {
+		const answer = (d: Decision | null, amount: number | null) => ({
+			amount: d ? amount : null,
+			waiting: !d
+		});
 		const receipt = paidFor.get(`${memberKey}|${f.month}`) ?? 0;
 		const price = priceOn(packageId, from);
 		const base = { key, ref: f.ref, name: nameOf(memberKey, f.name), month: f.month };
 		if (!receipt && !price) {
 			ask({ ...base, code: 'no_price', choices: ['skip'] });
-			return null;
+			return { amount: null, waiting: false };
 		}
 		if (!receipt) {
 			const d = ask({
@@ -268,7 +320,7 @@ export function planImport(
 				pricePaise: price,
 				choices: ['owed', 'skip']
 			});
-			return d?.choice === 'owed' ? price : null;
+			return answer(d, d?.choice === 'owed' ? price : null);
 		}
 		if (!price) {
 			const d = ask({
@@ -277,9 +329,9 @@ export function planImport(
 				receiptPaise: receipt,
 				choices: ['receipt', 'skip']
 			});
-			return d?.choice === 'receipt' ? receipt : null;
+			return answer(d, d?.choice === 'receipt' ? receipt : null);
 		}
-		if (receipt === price) return price;
+		if (receipt === price) return { amount: price, waiting: false };
 		const d = ask({
 			...base,
 			code: 'amount_differs',
@@ -287,7 +339,7 @@ export function planImport(
 			pricePaise: price,
 			choices: ['receipt', 'price', 'skip']
 		});
-		return d?.choice === 'receipt' ? receipt : d?.choice === 'price' ? price : null;
+		return answer(d, d?.choice === 'receipt' ? receipt : d?.choice === 'price' ? price : null);
 	}
 
 	const byPerson = new Map<string, typeof data.feeMonths>();
@@ -311,6 +363,8 @@ export function planImport(
 			state.run = null;
 			state.to = null;
 		};
+		// A month waiting for an answer pauses the plan there: nothing after it is decided yet.
+		let paused = false;
 		for (const [i, f] of months.entries()) {
 			const later = months.slice(i + 1).some((m) => m.status !== 'unknown');
 			if (f.status !== 'paid') {
@@ -333,7 +387,11 @@ export function planImport(
 				close();
 				continue;
 			}
-			const amount = monthAmount(memberKey, f, from, monthKey, packageId);
+			const { amount, waiting } = monthAmount(memberKey, f, from, monthKey, packageId);
+			if (waiting) {
+				paused = true;
+				break;
+			}
 			if (amount === null) {
 				close();
 				continue;
@@ -359,17 +417,40 @@ export function planImport(
 			state.to = nextRenewal(state.run.anchor, from);
 		}
 		const last = months.findLast((m) => m.status !== 'unknown');
-		if (last?.status === 'left') {
+		if (paused) {
+			if (state.run) plans.push(state.run);
+		} else if (last?.status === 'left') {
 			close();
 			leavers.push(memberKey);
 		} else if (state.run) plans.push(state.run);
 	}
 
+	// ---- Joining dates: from the member list, or the owners' choice -------------------------
+	const blocked = new Set<string>();
+	for (const person of people.values()) {
+		if (person.existingId || person.joiningDate) continue;
+		const first = plans
+			.filter((p) => p.memberKey === person.key)
+			.map((p) => p.anchor)
+			.sort()[0];
+		const d = ask({
+			key: `joining:${person.key}`,
+			ref: person.source.ref,
+			code: 'missing_joining',
+			name: person.source.fullName,
+			date: first,
+			choices: first ? ['first_month', 'skip'] : ['skip']
+		});
+		if (d?.choice === 'first_month' && first) person.joiningDate = first;
+		else blocked.add(person.key);
+	}
+	const open = (memberKey: string) => !blocked.has(memberKey);
+
 	return {
-		members: [...people.values()],
-		plans,
-		leavers,
-		receipts,
+		members: [...people.values()].filter((p) => open(p.key)),
+		plans: plans.filter((p) => open(p.memberKey)),
+		leavers: leavers.filter(open),
+		receipts: receipts.filter((r) => open(r.memberKey)),
 		expenses: data.expenses,
 		issues
 	};

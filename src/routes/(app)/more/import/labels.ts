@@ -31,6 +31,10 @@ export function issueTitle(issue: Issue): string {
 			return m.import_q_no_price({ name, month });
 		case 'missing_start':
 			return m.import_q_missing_start({ name, month });
+		case 'missing_joining':
+			return m.import_q_missing_joining({ name });
+		case 'linked_conflict':
+			return m.import_q_linked_conflict({ name });
 		case 'missing_sheet':
 			return m.import_p_missing_sheet();
 		case 'missing_date':
@@ -79,6 +83,15 @@ export function issueOptions(issue: Issue): Option[] {
 					{
 						value: choice,
 						label: m.import_c_receipt({ amount: money(issue.receiptPaise) }),
+						choice,
+						target: null
+					}
+				];
+			case 'first_month':
+				return [
+					{
+						value: choice,
+						label: m.import_c_first_month({ date: issue.date ? formatDate(issue.date) : '' }),
 						choice,
 						target: null
 					}

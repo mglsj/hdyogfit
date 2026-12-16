@@ -54,8 +54,34 @@ describe('planImport', () => {
 			choices: ['receipt', 'price', 'skip'],
 			decided: null
 		});
-		// Without May the plan stops after April.
-		expect(p.plans.find((x) => x.memberKey === TARA)).toMatchObject({ endsOn: '2026-05-10' });
+		// May waits for an answer: April is planned and the plan stays open, not ended.
+		expect(p.plans.find((x) => x.memberKey === TARA)).toMatchObject({
+			endsOn: null,
+			months: [expect.objectContaining({ month: '2026-04' })]
+		});
+	});
+
+	it('ends a plan only when the owners leave a month out, not while it waits', () => {
+		const skipped = plan([{ key: `month:${TARA}:2026-05`, choice: 'skip' }]);
+		expect(skipped.plans.find((x) => x.memberKey === TARA)).toMatchObject({
+			endsOn: '2026-05-10'
+		});
+	});
+
+	it('pauses a person at a waiting month, and does not mark them as left yet', () => {
+		const data = readLedger(syntheticLedger());
+		// Kavya: April paid without a receipt (waiting), then LEFT.
+		data.feeMonths = data.feeMonths.map((f) =>
+			f.nameKey === 'KAVYA RAO' ? { ...f, status: 'paid' as const } : f
+		);
+		data.feeMonths.push({
+			...data.feeMonths.find((f) => f.nameKey === 'KAVYA RAO')!,
+			month: '2026-05',
+			status: 'left'
+		});
+		const p = planImport(data, existing(), [], settings);
+		expect(p.leavers).toEqual([]);
+		expect(p.plans.find((x) => x.memberKey === KAVYA)).toBeUndefined();
 	});
 
 	it('runs paid months together until a Break', () => {
@@ -101,9 +127,9 @@ describe('planImport', () => {
 
 	it('matches receipts to members by exact name only', () => {
 		expect(plan().receipts.map((r) => [r.key, r.memberKey])).toEqual([
-			['receipt:2026-04-10:TARA SINGH#1', TARA],
-			['receipt:2026-05-11:TARA SINGH#1', TARA],
-			['receipt:2026-05-11:TARA SINGH#2', TARA]
+			['receipt:2026-04-10:TARA SINGH:100000:cash#1', TARA],
+			['receipt:2026-05-11:TARA SINGH:100000:upi#1', TARA],
+			['receipt:2026-05-11:TARA SINGH:50000:upi#1', TARA]
 		]);
 	});
 
@@ -152,6 +178,17 @@ describe('planImport', () => {
 		).toMatchObject({ existingId: null });
 	});
 
+	it('does not take a sibling on the same number for a duplicate', () => {
+		const inApp = {
+			members: [
+				{ id: 'm1', fullName: 'Tara Singh', phone: '+919811111111', category: 'junior' as const }
+			]
+		};
+		const p = plan([], inApp);
+		expect(p.issues.some((i) => i.code === 'maybe_existing')).toBe(false);
+		expect(p.members.find((m) => m.key === VEER)).toMatchObject({ existingId: null });
+	});
+
 	it('takes the same person with the same name and number without asking', () => {
 		const inApp = {
 			members: [
@@ -161,6 +198,49 @@ describe('planImport', () => {
 		const p = plan([], inApp);
 		expect(p.members.find((m) => m.key === KAVYA)).toMatchObject({ existingId: 'm1' });
 		expect(p.issues.some((i) => i.code === 'maybe_existing')).toBe(false);
+	});
+
+	it('asks when a person brought in before now has a different number', () => {
+		const inApp = {
+			linked: new Map([[KAVYA, 'm1']]),
+			members: [
+				{ id: 'm1', fullName: 'Kavya Rao', phone: '+919800000000', category: 'senior' as const }
+			]
+		};
+		const p = plan([], inApp);
+		expect(p.issues.find((i) => i.code === 'linked_conflict')).toMatchObject({
+			key: `relink:${KAVYA}:+919833333333`,
+			candidates: [{ target: 'id:m1', name: 'Kavya Rao' }],
+			choices: ['member', 'skip']
+		});
+		expect(p.members.map((m) => m.key)).not.toContain(KAVYA);
+		// Their rows wait too, without a second question about the name.
+		expect(p.issues.some((i) => i.key === 'name:KAVYA RAO')).toBe(false);
+
+		const same = plan([{ key: `relink:${KAVYA}:+919833333333`, choice: 'member' }], inApp);
+		expect(same.members.find((m) => m.key === KAVYA)).toMatchObject({ existingId: 'm1' });
+	});
+
+	it('never takes a joining date from a payment: the owners choose', () => {
+		const data = readLedger(syntheticLedger());
+		data.members = data.members.map((m) => (m.key === VEER ? { ...m, joiningDate: null } : m));
+		const owed = { key: `month:${VEER}:2026-05`, choice: 'owed' as const };
+		const p = planImport(data, existing(), [owed], settings);
+		expect(p.issues.find((i) => i.key === `joining:${VEER}`)).toMatchObject({
+			code: 'missing_joining',
+			date: '2026-05-03',
+			choices: ['first_month', 'skip']
+		});
+		expect(p.members.map((m) => m.key)).not.toContain(VEER);
+		expect(p.plans.some((x) => x.memberKey === VEER)).toBe(false);
+
+		const chosen = planImport(
+			data,
+			existing(),
+			[owed, { key: `joining:${VEER}`, choice: 'first_month' }],
+			settings
+		);
+		expect(chosen.members.find((m) => m.key === VEER)).toMatchObject({ joiningDate: '2026-05-03' });
 	});
 
 	it('recognises people an earlier import already added', () => {

@@ -196,6 +196,11 @@
 			<p class="font-medium">{m.import_all_in()}</p>
 			{#if overview.open}<p class="text-sm text-muted-foreground">{m.import_left_out()}</p>{/if}
 		{/if}
+		{#if overview.gone.length}
+			<Alert.Root>
+				<Alert.Description>{m.import_gone({ count: overview.gone.length })}</Alert.Description>
+			</Alert.Root>
+		{/if}
 		{#if failed}
 			<Alert.Root variant="destructive"><Alert.Description>{failed}</Alert.Description></Alert.Root>
 		{/if}

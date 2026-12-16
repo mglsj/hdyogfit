@@ -326,7 +326,7 @@ function readFees(sheet: Sheet | undefined, category: Category, problems: Proble
 	return months;
 }
 
-/** Keys that stay the same when the workbook is uploaded again: date, name and how many before. */
+/** Keys that stay the same when the workbook is uploaded again; the count tells identical rows apart. */
 function occurrenceKeys<T>(items: T[], base: (item: T) => string) {
 	const seen = new Map<string, number>();
 	return items.map((item) => {
@@ -376,7 +376,12 @@ function readReceipts(sheet: Sheet | undefined, problems: Problem[]): LedgerRece
 			method
 		});
 	}
-	const keys = occurrenceKeys(found, (r) => `receipt:${r.paidOn}:${r.nameKey}`);
+	// Amount and method are part of the key, so two same-day receipts for one person only share a
+	// key when they are identical: correcting or adding a row never swaps them.
+	const keys = occurrenceKeys(
+		found,
+		(r) => `receipt:${r.paidOn}:${r.nameKey}:${r.amountPaise}:${r.method}`
+	);
 	return found.map((r, i) => ({ ...r, key: keys[i] }));
 }
 
@@ -416,7 +421,10 @@ function readExpenses(sheet: Sheet | undefined, problems: Problem[]): LedgerExpe
 			amountPaise
 		});
 	}
-	const keys = occurrenceKeys(found, (e) => `expense:${e.spentOn}:${nameKey(e.particulars)}`);
+	const keys = occurrenceKeys(
+		found,
+		(e) => `expense:${e.spentOn}:${nameKey(e.particulars)}:${e.amountPaise}:${e.method}`
+	);
 	return found.map((e, i) => ({ ...e, key: keys[i] }));
 }
 
