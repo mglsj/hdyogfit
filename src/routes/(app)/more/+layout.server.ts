@@ -8,7 +8,6 @@ const SECTIONS: [prefix: string, action: Action][] = [
 	['/more/calendar', 'schedule.manage'],
 	['/more/notices', 'schedule.manage'],
 	['/more/backup', 'backup.download'],
-	['/more/import', 'import.manage'],
 	['/more/access', 'access.manage']
 ];
 

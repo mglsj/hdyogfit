@@ -26,9 +26,7 @@ export type Action =
 	/** Take a batch's attendance (pass the batch id). */
 	| 'attendance.mark'
 	/** Memberships, renewals and charges. */
-	| 'billing.manage'
-	/** Bringing the Excel ledger into the app. Owners only. */
-	| 'import.manage';
+	| 'billing.manage';
 
 /** The single source of truth for who may do what (docs/PERMISSIONS.md). */
 export function can(

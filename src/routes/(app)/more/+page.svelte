@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Download from '@lucide/svelte/icons/download';
-	import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -34,7 +33,6 @@
 					{ href: '/more/batches', label: m.more_batches(), icon: Clock },
 					{ href: '/more/calendar', label: m.more_calendar(), icon: CalendarDays },
 					{ href: '/more/notices', label: m.more_notices(), icon: Megaphone },
-					{ href: '/more/import', label: m.more_import(), icon: FileSpreadsheet },
 					{ href: '/more/backup', label: m.more_backup(), icon: Download },
 					{ href: '/more/access', label: m.more_access(), icon: ShieldCheck }
 				]

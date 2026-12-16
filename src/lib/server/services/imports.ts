@@ -1,7 +1,7 @@
 /**
- * Moving the studio's Excel ledger into the app (docs/MIGRATION.md). An upload is staged with
- * every row kept for tracing, the owners answer the questions the plan raises, and the plan is
- * applied a few records at a time. Each record is linked to its import key, so applying again,
+ * The one-time move of the studio's Excel ledger into the app (docs/MIGRATION.md), run by
+ * scripts/import-ledger.ts. The workbook is staged with every row kept for tracing, the owners
+ * answer the questions the plan raises, and the plan is applied a few records at a time. Each record is linked to its import key, so applying again,
  * or uploading a later copy of the workbook, never makes anything twice.
  */
 import { and, asc, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
@@ -31,7 +31,7 @@ import {
 } from '#lib/import/plan.ts';
 import type { Workbook } from '#lib/import/xlsx-read.ts';
 import { audit } from './audit';
-import { authorize, RuleError } from './errors';
+import { ForbiddenError, RuleError } from './errors';
 import { recordExpense } from './finance';
 import { partyOfMember } from './ledger';
 import { registerMember, setMemberStatus } from './members';
@@ -40,6 +40,11 @@ import { recordPayment } from './payments';
 import { cashByMonth } from './reports';
 
 /** Lets a service that opens its own transaction run inside ours, so a record and its link commit together. */
+/** The import runs from scripts/import-ledger.ts as an owner; there is no screen for it. */
+function ownerOnly(actor: Actor) {
+	if (actor.role !== 'owner') throw new ForbiddenError('import');
+}
+
 const within = (tx: Db): Database => ({ db: tx, transaction: (fn) => fn(tx) });
 
 /** The same import key always gives the same id, so a retried payment is recognised. */
@@ -118,7 +123,7 @@ export async function stageImport(
 	actor: Actor,
 	input: { fileName: string; fingerprint: string; workbook: Workbook }
 ) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	const data = readLedger(input.workbook);
 	return database.transaction(async (tx) => {
 		// Default batches carry over from the last upload.
@@ -154,7 +159,7 @@ export async function setImportBatches(
 	runId: string,
 	settings: ImportSettings
 ) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	await database.transaction(async (tx) => {
 		const ids = [settings.juniorBatchId, settings.seniorBatchId].filter((x): x is string => !!x);
 		const found = ids.length
@@ -171,7 +176,7 @@ export async function decideImport(
 	actor: Actor,
 	input: { key: string; choice: Choice | null; target?: string | null }
 ) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	if (input.choice !== null && !CHOICES.includes(input.choice)) {
 		throw new RuleError('invalid_choice', 'choice');
 	}
@@ -211,7 +216,7 @@ function summarise(plan: ImportPlan, linked: Map<string, string>) {
 
 /** Everything the import pages show: the counts and the questions. */
 export async function importOverview(db: Db, actor: Actor, runId: string) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	const { run, plan, linked, batches } = await planFor(db, runId);
 	const [earlier] = await db
 		.select({ id: importRun.id })
@@ -256,7 +261,7 @@ export async function importOverview(db: Db, actor: Actor, runId: string) {
 
 /** The import runs on the latest upload; older ones are kept for tracing. */
 export async function latestImport(db: Db, actor: Actor) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	const [run] = await db
 		.select({ id: importRun.id })
 		.from(importRun)
@@ -500,7 +505,7 @@ async function runStep(
  * call, after they are answered, adds them. A record that fails is noted and skipped.
  */
 export async function applyImport(database: Database, actor: Actor, runId: string, limit = 25) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	const { run, plan, linked, batches } = await planFor(database.db, runId);
 	const steps = pendingSteps(plan, linked, run.failures);
 	if (steps.some((s) => s.kind === 'member' && !s.item.existingId && !s.item.batchId)) {
@@ -545,7 +550,7 @@ export async function applyImport(database: Database, actor: Actor, runId: strin
 
 /** Clears the failures of a run so they are tried again. */
 export async function retryImportFailures(database: Database, actor: Actor, runId: string) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	await database.db.update(importRun).set({ failures: {} }).where(eq(importRun.id, runId));
 }
 
@@ -553,7 +558,7 @@ export async function retryImportFailures(database: Database, actor: Actor, runI
 
 /** Month by month: the Ledger sheet, the Receipts sheet and the app, side by side. */
 export async function reconcileImport(db: Db, actor: Actor, runId: string) {
-	authorize(actor, 'import.manage');
+	ownerOnly(actor);
 	const { run, plan, linked } = await planFor(db, runId);
 	const data = run.data;
 	const monthList = [
