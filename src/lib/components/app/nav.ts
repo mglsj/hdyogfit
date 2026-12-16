@@ -21,7 +21,8 @@ export function navFor(role: Role): NavItem[] {
 		case 'owner':
 			return [home, attendance, members, finance, more];
 		case 'instructor':
-			return [home, attendance, members, more];
+			// Attendance only: no member records.
+			return [home, attendance, more];
 		case 'client':
 			return [home, fees, more];
 	}

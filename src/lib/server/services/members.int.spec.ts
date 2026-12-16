@@ -96,18 +96,14 @@ describe('members service', () => {
 		expect(fam?.members.map((m) => m.fullName).sort()).toEqual(['Asha Verma', 'Kabir Verma']);
 	});
 
-	it('lets instructors register members but only see their own batches', async () => {
-		await registerMember(database, instructor, senior({ fullName: 'Morning Person' }));
-		await registerMember(
-			database,
-			owner,
-			senior({ fullName: 'Evening Person', defaultBatchId: eveningId })
-		);
-		expect((await listMembers(database.db, instructor, {})).map((m) => m.fullName)).toEqual([
-			'Morning Person'
-		]);
+	it('lets only owners register members; instructors see no member records', async () => {
+		await expect(
+			registerMember(database, instructor, senior({ fullName: 'Morning Person' }))
+		).rejects.toBeInstanceOf(ForbiddenError);
+		const { id } = await registerMember(database, owner, senior({ fullName: 'Morning Person' }));
+		expect(await listMembers(database.db, instructor, {})).toEqual([]);
+		expect(await getMember(database.db, instructor, id)).toBeNull();
 		expect((await listMembers(database.db, owner, {})).map((m) => m.fullName)).toEqual([
-			'Evening Person',
 			'Morning Person'
 		]);
 	});
@@ -119,7 +115,7 @@ describe('members service', () => {
 			senior({ privateNote: 'Knee surgery 2025' })
 		);
 		expect((await getMember(database.db, owner, id))?.privateNote).toBe('Knee surgery 2025');
-		expect((await getMember(database.db, instructor, id))?.privateNote).toBeNull();
+		expect(await getMember(database.db, instructor, id)).toBeNull();
 		await expect(
 			registerMember(database, instructor, senior({ fullName: 'X', privateNote: 'asthma' }))
 		).rejects.toBeInstanceOf(ForbiddenError);
@@ -175,41 +171,19 @@ describe('members service: scope and guardian rules', () => {
 			...overrides
 		});
 
-	it('lets an instructor register only into a batch they teach', async () => {
-		await expect(
-			registerMember(database, instructor, senior({ defaultBatchId: eveningId }))
-		).rejects.toEqual(new RuleError('batch_not_yours', 'defaultBatchId'));
-	});
-
-	it('shows an instructor only the families of members they can see', async () => {
+	it('shows families to owners only', async () => {
 		await registerMember(database, owner, senior({ family: { kind: 'new', name: 'Morning Fam' } }));
-		await registerMember(
-			database,
-			owner,
-			senior({ defaultBatchId: eveningId, family: { kind: 'new', name: 'Evening Fam' } })
-		);
-		expect((await listFamilies(database.db, instructor)).map((f) => f.name)).toEqual([
-			'Morning Fam'
-		]);
-		expect((await listFamilies(database.db, owner)).map((f) => f.name)).toEqual([
-			'Evening Fam',
-			'Morning Fam'
-		]);
+		expect((await listFamilies(database.db, owner)).map((f) => f.name)).toEqual(['Morning Fam']);
+		await expect(listFamilies(database.db, instructor)).rejects.toBeInstanceOf(ForbiddenError);
 	});
 
-	it('refuses a family that does not exist or is out of the instructor’s scope', async () => {
+	it('refuses a family that does not exist', async () => {
 		await expect(
 			registerMember(
 				database,
 				owner,
 				senior({ family: { kind: 'existing', familyId: crypto.randomUUID() } })
 			)
-		).rejects.toEqual(new RuleError('family_not_found', 'familyId'));
-
-		const evening = await registerMember(database, owner, senior({ defaultBatchId: eveningId }));
-		const familyId = (await getMember(database.db, owner, evening.id))!.familyId!;
-		await expect(
-			registerMember(database, instructor, senior({ family: { kind: 'existing', familyId } }))
 		).rejects.toEqual(new RuleError('family_not_found', 'familyId'));
 	});
 
@@ -226,13 +200,6 @@ describe('members service: scope and guardian rules', () => {
 		await expect(
 			registerMember(database, owner, child(crypto.randomUUID(), { fullName: 'Nobody' }))
 		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardianMemberId'));
-	});
-
-	it('does not let an instructor link a guardian they cannot see', async () => {
-		const outsider = await registerMember(database, owner, senior({ defaultBatchId: eveningId }));
-		await expect(registerMember(database, instructor, child(outsider.id))).rejects.toEqual(
-			new RuleError('guardian_not_eligible', 'guardianMemberId')
-		);
 	});
 
 	it('hides a guardian’s phone from someone who cannot see that guardian', async () => {

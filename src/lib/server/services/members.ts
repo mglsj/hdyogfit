@@ -41,7 +41,8 @@ function canSee(actor: Actor, target: { id: string; defaultBatchId: string | nul
 		case 'owner':
 			return true;
 		case 'instructor':
-			return target.defaultBatchId !== null && actor.batchIds.includes(target.defaultBatchId);
+			// Instructors take attendance from the roster; member records are for owners.
+			return false;
 		case 'client':
 			return actor.memberIds.includes(target.id);
 	}
@@ -53,7 +54,7 @@ export function visibleMembers(actor: Actor): SQL | undefined {
 		case 'owner':
 			return undefined;
 		case 'instructor':
-			return actor.batchIds.length ? inArray(member.defaultBatchId, actor.batchIds) : sql`false`;
+			return sql`false`;
 		case 'client':
 			return actor.memberIds.length ? inArray(member.id, actor.memberIds) : sql`false`;
 	}
@@ -71,9 +72,6 @@ async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId
 
 	const [chosen] = await tx.select().from(batch).where(eq(batch.id, input.defaultBatchId));
 	if (!chosen) throw new RuleError('required', 'defaultBatchId');
-	if (actor.role === 'instructor' && !actor.batchIds.includes(chosen.id)) {
-		throw new RuleError('batch_not_yours', 'defaultBatchId');
-	}
 	if (chosen.eligibility !== 'all' && chosen.eligibility !== input.category) {
 		throw new RuleError('batch_not_eligible', 'defaultBatchId');
 	}
@@ -328,8 +326,7 @@ export async function listFamilies(db: Db, actor: Actor) {
 }
 
 /**
- * What the add/edit form may offer this actor: batches still running (only their own for
- * instructors), families they can use, and senior members they can see as guardians.
+ * What the add/edit form may offer: batches still running, families, and senior members they can see as guardians.
  * These are the same rules `validate` enforces when the form is saved.
  */
 export async function memberFormChoices(db: Db, actor: Actor, today: StudioDate) {
@@ -350,7 +347,6 @@ export async function memberFormChoices(db: Db, actor: Actor, today: StudioDate)
 	return {
 		batches: batches
 			.filter((b) => !b.activeUntil || b.activeUntil >= today)
-			.filter((b) => actor.role !== 'instructor' || actor.batchIds.includes(b.id))
 			.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
 		families,
 		guardianCandidates: seniors.map((m) => ({ id: m.id, fullName: m.fullName }))

@@ -14,14 +14,14 @@ const child = { memberId: 'm-child', defaultBatchId: 'evening' };
 const morningAdult = { memberId: 'm-adult', defaultBatchId: 'morning' };
 
 describe('can', () => {
-	it('lets owners and instructors register members but not clients', () => {
+	it('lets only owners register members', () => {
 		expect(can(owner, 'member.register')).toBe(true);
-		expect(can(instructor, 'member.register')).toBe(true);
+		expect(can(instructor, 'member.register')).toBe(false);
 		expect(can(parent, 'member.register')).toBe(false);
 	});
 
-	it('limits instructors to members of their assigned batches', () => {
-		expect(can(instructor, 'member.view', morningAdult)).toBe(true);
+	it('keeps member records away from instructors, who only take attendance', () => {
+		expect(can(instructor, 'member.view', morningAdult)).toBe(false);
 		expect(can(instructor, 'member.view', child)).toBe(false);
 		expect(can(owner, 'member.view', child)).toBe(true);
 	});

@@ -38,14 +38,11 @@ export function can(
 	if (actor.role === 'owner') return true;
 
 	switch (action) {
-		case 'member.register':
-			return actor.role === 'instructor';
 		case 'member.view':
-			if (!member) return false;
-			if (actor.role === 'instructor') {
-				return member.defaultBatchId !== null && actor.batchIds.includes(member.defaultBatchId);
-			}
-			return actor.memberIds.includes(member.memberId);
+			// Instructors only take attendance; clients see the people granted to them.
+			return (
+				actor.role === 'client' && member !== undefined && actor.memberIds.includes(member.memberId)
+			);
 		case 'attendance.mark':
 			return (
 				actor.role === 'instructor' && batchId !== undefined && actor.batchIds.includes(batchId)
