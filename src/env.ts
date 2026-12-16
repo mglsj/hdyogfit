@@ -4,6 +4,10 @@ import * as v from 'valibot';
 const optional = (value: string | undefined) => (value ? value : undefined);
 
 export const variables = defineEnvVars({
+	BACKUP_PUBLIC_KEY: {
+		description: 'Public RSA-OAEP JWK for encrypted studio backups.',
+		schema: optional
+	},
 	DATABASE_URL: {
 		description:
 			'Neon connection string. Locally: postgres://postgres:postgres@db.localtest.me:5432/hdyogfit (see docker-compose.yml).'

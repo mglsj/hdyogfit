@@ -13,6 +13,10 @@ export function testDatabase(): Database {
 }
 
 const TABLES = [
+	'import_link',
+	'import_decision',
+	'import_row',
+	'import_run',
 	'announcement',
 	'allocation',
 	'payment_leg',

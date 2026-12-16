@@ -3,7 +3,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
 	return value;
 });
 
-function crc32(data: Uint8Array) {
+export function crc32(data: Uint8Array) {
 	let crc = 0xffffffff;
 	for (const byte of data) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
 	return (crc ^ 0xffffffff) >>> 0;

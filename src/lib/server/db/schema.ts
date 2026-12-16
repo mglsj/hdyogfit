@@ -794,3 +794,53 @@ export const announcement = pgTable(
 		check('announcement_dates_order', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`)
 	]
 );
+
+/** One upload of the Excel ledger: its fingerprint and the records read from it. */
+export const importRun = pgTable('import_run', {
+	id: id(),
+	fileName: text('file_name').notNull(),
+	/** SHA-256 of the file, so the same workbook is recognised. */
+	fingerprint: text('fingerprint').notNull(),
+	/** The records read from the workbook (src/lib/import/ledger.ts LedgerData). */
+	data: jsonb('data').notNull(),
+	/** The default batches chosen for new juniors and seniors. */
+	settings: jsonb('settings').notNull().default({}),
+	/** Records that could not be made, by key, with the reason. */
+	failures: jsonb('failures').notNull().default({}),
+	createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+	createdAt: createdAt(),
+	appliedAt: timestamp('applied_at', { withTimezone: true })
+});
+
+/** Every non-empty row of every sheet as uploaded, so each record can be traced to its source. */
+export const importRow = pgTable(
+	'import_row',
+	{
+		id: id(),
+		runId: uuid('run_id')
+			.notNull()
+			.references(() => importRun.id, { onDelete: 'cascade' }),
+		sheet: text('sheet').notNull(),
+		row: integer('row').notNull(),
+		values: jsonb('values').notNull()
+	},
+	(t) => [uniqueIndex('import_row_source').on(t.runId, t.sheet, t.row)]
+);
+
+/** The owners' answer to an import question, kept for every later upload. */
+export const importDecision = pgTable('import_decision', {
+	key: text('key').primaryKey(),
+	choice: text('choice').notNull(),
+	target: text('target'),
+	decidedBy: uuid('decided_by').references(() => user.id, { onDelete: 'set null' }),
+	decidedAt: createdAt()
+});
+
+/** What an imported record became, so importing again never makes it twice. */
+export const importLink = pgTable('import_link', {
+	key: text('key').primaryKey(),
+	entity: text('entity').notNull(),
+	entityId: uuid('entity_id').notNull(),
+	runId: uuid('run_id').references(() => importRun.id, { onDelete: 'set null' }),
+	createdAt: createdAt()
+});

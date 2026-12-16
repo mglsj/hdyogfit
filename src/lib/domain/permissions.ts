@@ -21,11 +21,14 @@ export type Action =
 	| 'access.manage'
 	| 'schedule.manage'
 	| 'packages.manage'
+	| 'backup.download'
 	| 'finance.view'
 	/** Take a batch's attendance (pass the batch id). */
 	| 'attendance.mark'
 	/** Memberships, renewals and charges. */
-	| 'billing.manage';
+	| 'billing.manage'
+	/** Bringing the Excel ledger into the app. Owners only. */
+	| 'import.manage';
 
 /** The single source of truth for who may do what (docs/PERMISSIONS.md). */
 export function can(

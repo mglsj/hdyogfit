@@ -7,6 +7,7 @@ export default defineConfig({
 		// Paraglide and Better Auth use AsyncLocalStorage on the server.
 		compatibilityFlags: ['nodejs_compat'],
 		env: {
+			BACKUP_PUBLIC_KEY: bindings.secret(),
 			ORIGIN: bindings.secret(),
 			DATABASE_URL: bindings.secret(),
 			BETTER_AUTH_SECRET: bindings.secret(),

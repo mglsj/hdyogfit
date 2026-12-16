@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 
 /** E2E runs the production build against its own database and the local Dex sign-in. */
@@ -20,6 +21,9 @@ export default defineConfig({
 		reuseExistingServer: false,
 		env: {
 			DATABASE_URL: E2E_DATABASE_URL,
+			BACKUP_PUBLIC_KEY: JSON.stringify(
+				generateKeyPairSync('rsa', { modulusLength: 4096 }).publicKey.export({ format: 'jwk' })
+			),
 			ORIGIN: 'http://localhost:4173',
 			AUTH_PROVIDER: 'oidc',
 			OIDC_DISCOVERY_URL: 'http://localhost:5556/dex/.well-known/openid-configuration',

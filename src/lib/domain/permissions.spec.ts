@@ -38,6 +38,8 @@ describe('can', () => {
 			'access.manage',
 			'schedule.manage',
 			'packages.manage',
+			'backup.download',
+			'import.manage',
 			'finance.view'
 		] as const) {
 			expect(can(owner, action, morningAdult)).toBe(true);
