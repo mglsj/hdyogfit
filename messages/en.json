@@ -684,5 +684,7 @@
 	"roster_other_day": "Another day",
 	"err_future_day": "That day hasn't happened yet.",
 	"err_class_cancelled": "That class was cancelled.",
-	"err_not_eligible": "This person can't join that class."
+	"err_not_eligible": "This person can't join that class.",
+	"err_changed_elsewhere": "Someone else just changed this day. Look again and choose once more.",
+	"err_before_joining": "This person hadn't joined yet on that day."
 }

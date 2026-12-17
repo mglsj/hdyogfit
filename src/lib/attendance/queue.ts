@@ -12,6 +12,8 @@ export type QueuedMark = {
 	memberId: string;
 	intended: 'present' | 'absent';
 	baseVersion: number;
+	/** An owner tapped it while the class was shown as closed: a deliberate correction. */
+	correction?: boolean;
 	queuedAt: number;
 	/** Shown if the mark has a problem, and for visitors not yet on the roster. */
 	fullName?: string;

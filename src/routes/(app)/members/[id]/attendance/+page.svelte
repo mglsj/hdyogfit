@@ -36,10 +36,18 @@
 		busy = true;
 		problem = null;
 		try {
-			await fixAttendance({ memberId: params.id, date: picked, batchId, status });
+			await fixAttendance({
+				memberId: params.id,
+				date: picked,
+				batchId,
+				status,
+				baseVersion: pickedDay?.version ?? 0
+			});
 			picked = null;
 		} catch (e) {
 			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
+			// Show what is recorded now, in case someone else changed it.
+			void getMemberAttendance({ memberId: params.id, month }).refresh();
 		} finally {
 			busy = false;
 		}

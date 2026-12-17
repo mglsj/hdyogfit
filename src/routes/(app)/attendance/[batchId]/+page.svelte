@@ -52,25 +52,33 @@
 		void goto(value === today ? '?' : `?date=${value}`, { replace: true, reset: false });
 	}
 
+	/** Each load's number: only the newest may change the screen (an owner may switch days). */
+	let loadCount = 0;
+
 	/** Fetches the roster; `again` skips the copy the app already holds. */
 	async function load(again = false) {
+		const ticket = ++loadCount;
+		const current = () => ticket === loadCount;
+		const asked = day;
 		try {
-			const query = getRoster({ batchId: params.batchId, date: day });
+			const query = getRoster({ batchId: params.batchId, date: asked });
 			if (again) await query.refresh();
 			const fresh = await query;
+			if (!current()) return;
 			roster = fresh;
 			fromCopy = false;
 			problem = null;
 			writeCache(localStorage, rosterKey(data.userId, params.batchId, fresh.session.date), fresh);
 			keepPageForOffline();
 		} catch (e) {
+			if (!current()) return;
 			const status = (e as { status?: number }).status;
 			if (status && status < 500) {
 				problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
 			} else {
 				const copy = readCache<Roster>(
 					localStorage,
-					rosterKey(data.userId, params.batchId, day ?? today)
+					rosterKey(data.userId, params.batchId, asked ?? today)
 				);
 				if (copy) {
 					roster = copy;
@@ -80,7 +88,7 @@
 				}
 			}
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -150,6 +158,7 @@
 			memberId: entry.memberId,
 			intended: shown(entry) === 'present' ? 'absent' : 'present',
 			baseVersion: entry.version,
+			correction: data.role === 'owner' && roster.session.status === 'closed',
 			fullName: entry.fullName
 		});
 	}
@@ -189,6 +198,7 @@
 			memberId: visitor.id,
 			intended: 'present',
 			baseVersion: visitor.version,
+			correction: data.role === 'owner' && roster.session.status === 'closed',
 			fullName: visitor.fullName
 		});
 		search = '';

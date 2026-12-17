@@ -18,7 +18,8 @@ export const fixAttendance = command(
 		memberId: uuid,
 		date,
 		batchId: uuid,
-		status: v.picklist(['present', 'absent'])
+		status: v.picklist(['present', 'absent']),
+		baseVersion: v.pipe(v.number(), v.integer(), v.minValue(0))
 	}),
 	async (input) => {
 		await guardCall(() => correctAttendance(database, requireActor(), input));

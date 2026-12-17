@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, ilike, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -31,6 +31,11 @@ export type MarkOp = {
 	intended: 'present' | 'absent';
 	/** The attendance version the device was looking at (0 when there was none). */
 	baseVersion: number;
+	/**
+	 * An owner tapped this while the class was already shown as closed: a deliberate
+	 * correction. Without it, a mark arriving after the class closed is checked first.
+	 */
+	correction?: boolean;
 };
 
 export type MarkResult = {
@@ -105,7 +110,11 @@ export async function openRoster(
 		.from(member)
 		.where(
 			or(
-				and(eq(member.defaultBatchId, batchId), eq(member.status, 'active')),
+				and(
+					eq(member.defaultBatchId, batchId),
+					eq(member.status, 'active'),
+					lte(member.joiningDate, date)
+				),
 				marksHere.length
 					? inArray(
 							member.id,
@@ -354,8 +363,10 @@ async function applyMark(
 				current.sessionId === op.sessionId);
 		if (alreadyThere) return finish('unchanged', null);
 
-		// Owners correct closed classes directly; anyone else's late mark is checked first.
-		if (status === 'closed' && actor.role !== 'owner') return finish('review', 'late_after_close');
+		// Owners correct a class they saw closed; anything else arriving after the close is checked first.
+		if (status === 'closed' && !(actor.role === 'owner' && op.correction)) {
+			return finish('review', 'late_after_close');
+		}
 		// Teachers take today's attendance; anything sent on a later day is checked by an owner.
 		if (actor.role !== 'owner' && date !== today) return finish('review', 'late_sync');
 		if (currentVersion !== op.baseVersion) return finish('review', 'changed_on_another_device');
@@ -434,7 +445,14 @@ export async function closeSession(
 		const expected = await tx
 			.select({ id: member.id })
 			.from(member)
-			.where(and(eq(member.defaultBatchId, session.batchId), eq(member.status, 'active')));
+			.where(
+				and(
+					eq(member.defaultBatchId, session.batchId),
+					eq(member.status, 'active'),
+					// Nobody is absent from a class held before they joined.
+					lte(member.joiningDate, session.date)
+				)
+			);
 		if (expected.length) {
 			await tx
 				.insert(attendance)
@@ -475,6 +493,8 @@ export type CalendarDay = {
 	batchName: string | null;
 	/** For owners: the classes running that day the person could be marked in. */
 	classes: { batchId: string; batchName: string }[];
+	/** The mark's version (0 when none), sent back with a correction to catch a clash. */
+	version: number;
 };
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -510,7 +530,12 @@ export async function attendanceMonth(
 	const [schedule, marks, locked] = await Promise.all([
 		classesOnDates(db, dates),
 		db
-			.select({ date: attendance.date, status: attendance.status, batchName: batch.name })
+			.select({
+				date: attendance.date,
+				status: attendance.status,
+				version: attendance.version,
+				batchName: batch.name
+			})
 			.from(attendance)
 			.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
 			.innerJoin(batch, eq(batch.id, classSession.batchId))
@@ -536,7 +561,7 @@ export async function attendanceMonth(
 					? 'closed'
 					: 'expected';
 		const choices =
-			owner && date <= today
+			owner && date <= today && date >= person.joiningDate
 				? classes
 						.filter((c) => c.status !== 'cancelled')
 						.filter((c) => c.eligibility === 'all' || c.eligibility === person.category)
@@ -551,7 +576,8 @@ export async function attendanceMonth(
 			date,
 			status,
 			batchName: marked?.batchName ?? own?.batchName ?? null,
-			classes: choices
+			classes: choices,
+			version: marked?.version ?? 0
 		};
 	});
 	return {
@@ -571,6 +597,8 @@ export type CorrectionInput = {
 	date: StudioDate;
 	batchId: string;
 	status: 'present' | 'absent';
+	/** The day's version the owner was looking at; a newer one means someone else changed it. */
+	baseVersion: number;
 };
 
 /**
@@ -591,10 +619,11 @@ export async function correctAttendance(
 		);
 		await assertOpen(tx, input.date);
 		const [person] = await tx
-			.select({ id: member.id, category: member.category })
+			.select({ id: member.id, category: member.category, joiningDate: member.joiningDate })
 			.from(member)
 			.where(eq(member.id, input.memberId));
 		if (!person) throw new RuleError('not_found');
+		if (input.date < person.joiningDate) throw new RuleError('before_joining');
 		const session = await ensureSession(tx, input.batchId, input.date);
 		if (session.status === 'cancelled') throw new RuleError('class_cancelled');
 		if (
@@ -611,6 +640,7 @@ export async function correctAttendance(
 			.where(and(eq(attendance.memberId, input.memberId), eq(attendance.date, input.date)))
 			.for('update');
 		if (current?.status === input.status && current.sessionId === session.id) return;
+		if ((current?.version ?? 0) !== input.baseVersion) throw new RuleError('changed_elsewhere');
 		if (current) {
 			await tx
 				.update(attendance)

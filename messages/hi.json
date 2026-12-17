@@ -684,5 +684,7 @@
 	"roster_other_day": "दूसरा दिन",
 	"err_future_day": "वह दिन अभी आया नहीं है।",
 	"err_class_cancelled": "वह क्लास रद्द हुई थी।",
-	"err_not_eligible": "यह व्यक्ति उस क्लास में नहीं आ सकता।"
+	"err_not_eligible": "यह व्यक्ति उस क्लास में नहीं आ सकता।",
+	"err_changed_elsewhere": "इस दिन को अभी किसी और ने बदला है। फिर से देखकर चुनें।",
+	"err_before_joining": "उस दिन तक यह व्यक्ति जुड़ा नहीं था।"
 }

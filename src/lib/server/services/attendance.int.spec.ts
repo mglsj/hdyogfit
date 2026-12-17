@@ -209,17 +209,52 @@ describe('roster', () => {
 		expect(late.result).toBe('review');
 	});
 
-	it('lets an owner correct a closed class from an earlier day straight away', async () => {
+	it('lets an owner correct a class they saw was closed straight away', async () => {
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
 		await closeSession(database, owner, session.id, MONDAY);
 		const [fixed] = await applyMarks(
 			database,
 			owner,
 			MONDAY,
-			[mark(session.id, parentId, 'present', 1)],
+			[{ ...mark(session.id, parentId, 'present', 1), correction: true }],
 			TUESDAY
 		);
 		expect(fixed).toMatchObject({ result: 'applied', status: 'present', version: 2 });
+	});
+
+	it('keeps an owner’s mark queued before the class was closed for review', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const [first] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		await closeSession(database, owner, session.id, MONDAY);
+		// An undo made offline while the class was still open, sent after it closed.
+		const [late] = await applyMarks(
+			database,
+			owner,
+			MONDAY,
+			[mark(session.id, parentId, 'absent', first.version)],
+			MONDAY
+		);
+		expect(late).toMatchObject({ result: 'review', status: 'present' });
+	});
+
+	it('leaves people who had not joined yet off an earlier day’s class', async () => {
+		const late = await registerMember(database, owner, {
+			fullName: 'Late Joiner',
+			phone: '9222222222',
+			joiningDate: TUESDAY,
+			category: 'senior',
+			defaultBatchId: morningId,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const { session, entries } = await openRoster(database, owner, morningId, MONDAY);
+		expect(entries.map((e) => e.fullName)).toEqual(['Meera Mehta']);
+		await closeSession(database, owner, session.id, TUESDAY);
+		const marks = await database.db
+			.select()
+			.from(attendance)
+			.where(eq(attendance.memberId, late.id));
+		expect(marks).toEqual([]);
 	});
 
 	it('lets an instructor take only their own batch, even on a retry', async () => {
@@ -634,16 +669,61 @@ describe('attendance calendar', () => {
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
 		await closeSession(database, owner, session.id, MONDAY);
 		const input = { memberId: parentId, date: MONDAY, batchId: morningId };
-		await correctAttendance(database, owner, { ...input, status: 'present' }, TUESDAY);
-		expect((await dayOf(owner, parentId, MONDAY)).status).toBe('present');
-		await correctAttendance(database, owner, { ...input, status: 'absent' }, TUESDAY);
+		const before = await dayOf(owner, parentId, MONDAY);
+		expect(before).toMatchObject({ status: 'absent', version: 1 });
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'present', baseVersion: 1 },
+			TUESDAY
+		);
+		const after = await dayOf(owner, parentId, MONDAY);
+		expect(after).toMatchObject({ status: 'present', version: 2 });
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'absent', baseVersion: 2 },
+			TUESDAY
+		);
 		expect((await dayOf(owner, parentId, MONDAY)).status).toBe('absent');
+	});
+
+	it('refuses a correction made on a day someone else just changed', async () => {
+		const input = { memberId: parentId, date: MONDAY, batchId: morningId };
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'present', baseVersion: 0 },
+			TUESDAY
+		);
+		// A second owner still looking at the day as it was before.
+		await expect(
+			correctAttendance(database, owner, { ...input, status: 'absent', baseVersion: 0 }, TUESDAY)
+		).rejects.toEqual(new RuleError('changed_elsewhere'));
+		// Choosing what is already recorded is fine.
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'present', baseVersion: 0 },
+			TUESDAY
+		);
+		expect((await dayOf(owner, parentId, MONDAY)).status).toBe('present');
 	});
 
 	it('moves a day’s attendance to the class the person really came to', async () => {
 		const input = { memberId: parentId, date: MONDAY, status: 'present' as const };
-		await correctAttendance(database, owner, { ...input, batchId: morningId }, TUESDAY);
-		await correctAttendance(database, owner, { ...input, batchId: eveningId }, TUESDAY);
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, batchId: morningId, baseVersion: 0 },
+			TUESDAY
+		);
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, batchId: eveningId, baseVersion: 1 },
+			TUESDAY
+		);
 		const rows = await database.db
 			.select()
 			.from(attendance)
@@ -660,14 +740,42 @@ describe('attendance calendar', () => {
 			startDate: '2026-04-01'
 		});
 		const input = { memberId: parentId, date: MONDAY, batchId: morningId };
-		await correctAttendance(database, owner, { ...input, status: 'present' }, TUESDAY);
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'present', baseVersion: 0 },
+			TUESDAY
+		);
 		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
-		await correctAttendance(database, owner, { ...input, status: 'absent' }, TUESDAY);
+		await correctAttendance(
+			database,
+			owner,
+			{ ...input, status: 'absent', baseVersion: 1 },
+			TUESDAY
+		);
 		expect((await dayCharges(parentId, MONDAY)).reduce((a, b) => a + b, 0)).toBe(0);
 	});
 
+	it('refuses days before someone joined, and offers no classes on them', async () => {
+		const early = {
+			memberId: parentId,
+			batchId: morningId,
+			status: 'present' as const,
+			baseVersion: 0
+		};
+		await expect(
+			correctAttendance(database, owner, { ...early, date: '2026-03-30' }, TUESDAY)
+		).rejects.toEqual(new RuleError('before_joining'));
+		expect((await dayOf(owner, parentId, '2026-03-30')).classes).toEqual([]);
+	});
+
 	it('refuses future days, days without that class, locked months and non-owners', async () => {
-		const input = { memberId: parentId, batchId: morningId, status: 'present' as const };
+		const input = {
+			memberId: parentId,
+			batchId: morningId,
+			status: 'present' as const,
+			baseVersion: 0
+		};
 		await expect(
 			correctAttendance(database, owner, { ...input, date: '2026-06-03' }, TUESDAY)
 		).rejects.toEqual(new RuleError('future_day'));

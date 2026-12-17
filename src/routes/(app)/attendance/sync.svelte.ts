@@ -72,12 +72,13 @@ class AttendanceSync {
 				);
 				const outcomes = await syncMarks({
 					date,
-					ops: marks.map(({ opId, sessionId, memberId, intended, baseVersion }) => ({
+					ops: marks.map(({ opId, sessionId, memberId, intended, baseVersion, correction }) => ({
 						opId,
 						sessionId,
 						memberId,
 						intended,
-						baseVersion
+						baseVersion,
+						correction
 					}))
 				});
 				const names = new Map(marks.map((q) => [q.opId, q.fullName]));

@@ -53,7 +53,8 @@ export const syncMarks = command(
 					sessionId: uuid,
 					memberId: uuid,
 					intended: v.picklist(['present', 'absent']),
-					baseVersion: v.pipe(v.number(), v.integer(), v.minValue(0))
+					baseVersion: v.pipe(v.number(), v.integer(), v.minValue(0)),
+					correction: v.optional(v.boolean())
 				})
 			),
 			v.maxLength(200)
