@@ -22,6 +22,7 @@
 <form {...addMovement} class="flex flex-col gap-6" novalidate>
 	<input {...f.opId.as('hidden', opId)} />
 	<ChoiceCards
+		errors={f.kind.issues()}
 		legend={m.move_kind()}
 		columns={1}
 		options={[
@@ -34,19 +35,19 @@
 		radio={(value: 'investment' | 'withdrawal' | 'deposit' | 'cash_withdrawal' | 'opening') =>
 			f.kind.as('radio', value)}
 	/>
-	<Field.Error errors={f.kind.issues()} />
 
 	{#if needsOwner}
 		<ChoiceCards
+			errors={f.ownerUserId.issues()}
 			legend={m.move_owner()}
 			options={setup.owners.map((o) => ({ value: o.userId, label: o.name }))}
 			radio={(value: string) => f.ownerUserId.as('radio', value)}
 		/>
-		<Field.Error errors={f.ownerUserId.issues()} />
 	{/if}
 
 	{#if needsMethod}
 		<ChoiceCards
+			errors={f.method.issues()}
 			legend={m.move_method()}
 			options={[
 				{ value: 'cash', label: methodLabel.cash() },
@@ -60,29 +61,42 @@
 		<Field.Field data-invalid={f.amount.issues() ? true : undefined}>
 			<Field.Label for="amount">{m.move_amount()}</Field.Label>
 			<Input
+				enterkeyhint="next"
 				id="amount"
-				class="h-14 text-xl"
+				aria-describedby={f.amount.issues() ? 'amount-error' : undefined}
+				class="min-h-14 text-xl"
 				inputmode="decimal"
 				autocomplete="off"
 				{...f.amount.as('text')}
 			/>
-			<Field.Error errors={f.amount.issues()} />
+			<Field.Error id="amount-error" errors={f.amount.issues()} />
 		</Field.Field>
 		<Field.Field data-invalid={f.date.issues() ? true : undefined}>
 			<Field.Label for="date">{m.move_date()}</Field.Label>
 			<Input
+				autocomplete="off"
+				enterkeyhint="done"
 				id="date"
-				class="h-12 text-base"
+				aria-describedby={f.date.issues() ? 'date-error' : undefined}
+				class="min-h-12 text-base"
 				max={setup.today}
 				{...f.date.as('date', setup.today)}
 			/>
-			<Field.Error errors={f.date.issues()} />
+			<Field.Error id="date-error" errors={f.date.issues()} />
 		</Field.Field>
 		<Field.Field>
 			<Field.Label for="note">
 				{m.move_note()} <span class="text-muted-foreground">({m.optional()})</span>
 			</Field.Label>
-			<Input id="note" class="h-12 text-base" {...f.note.as('text')} />
+			<Input
+				autocomplete="off"
+				enterkeyhint="done"
+				id="note"
+				aria-describedby={f.note.issues() ? 'note-error' : undefined}
+				class="min-h-12 text-base"
+				{...f.note.as('text')}
+			/>
+			<Field.Error id="note-error" errors={f.note.issues()} />
 		</Field.Field>
 	</Field.Group>
 

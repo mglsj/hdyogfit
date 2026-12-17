@@ -63,9 +63,16 @@
 					{#if waiving === r.id}
 						<label class="flex flex-col gap-2">
 							<span>{m.renew_waive_reason()}</span>
-							<Input class="h-12 text-base" bind:value={reason} />
+							<Input
+								type="text"
+								autocomplete="off"
+								enterkeyhint="done"
+								name="waiverReason"
+								class="min-h-12 text-base"
+								bind:value={reason}
+							/>
 						</label>
-						<div class="grid grid-cols-2 gap-2">
+						<div class="paired-grid grid gap-2">
 							<Button variant="outline" size="lg" onclick={() => (waiving = null)}>
 								{m.cancel()}
 							</Button>
@@ -79,7 +86,7 @@
 							</Button>
 						</div>
 					{:else}
-						<div class="grid gap-2 sm:grid-cols-2">
+						<div class="grid gap-2 @lg:grid-cols-2">
 							<Button
 								size="lg"
 								disabled={busy}
@@ -118,7 +125,7 @@
 						<a href="/members/{r.memberId}" class="text-lg font-medium underline">{r.fullName}</a>
 						<p class="text-muted-foreground">{markText(r)}</p>
 					</div>
-					<div class="grid grid-cols-2 gap-2">
+					<div class="paired-grid grid gap-2">
 						<Button
 							size="lg"
 							disabled={busy}

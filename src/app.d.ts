@@ -14,6 +14,10 @@ declare global {
 				defaultDashboard: 'studio' | 'finance';
 			};
 		}
+		/** Cloudflare Workers request context (adapter-cloudflare). */
+		interface Platform {
+			ctx?: { waitUntil(promise: Promise<unknown>): void };
+		}
 	}
 }
 

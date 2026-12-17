@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { auth, authProvider } from '#lib/server/auth.ts';
+import { getAuth, authProvider } from '#lib/server/auth.ts';
 import { OIDC_PROVIDER_ID } from '#lib/server/auth-options.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -19,7 +19,7 @@ export const actions: Actions = {
 			newUserCallbackURL: '/welcome'
 		};
 		const provider = authProvider === 'oidc' ? OIDC_PROVIDER_ID : 'google';
-		const result = await auth.api.signInSocial({ body: { provider, ...callback } });
+		const result = await getAuth().api.signInSocial({ body: { provider, ...callback } });
 		// The sign-in page belongs to Google (or the local stand-in), so it is an external redirect.
 		if (result.url) redirect(303, result.url, { external: true });
 		return fail(400);

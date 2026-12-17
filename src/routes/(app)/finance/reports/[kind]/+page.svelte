@@ -111,13 +111,16 @@
 	{/if}
 
 	{#if uses.dates}
-		<div class="grid grid-cols-2 gap-2">
+		<div class="paired-grid grid gap-2">
 			<div class="flex flex-col gap-1">
 				<Label for="from">{m.filter_from()}</Label>
 				<Input
+					name="from"
+					autocomplete="off"
+					enterkeyhint="next"
 					id="from"
 					type="date"
-					class="h-11"
+					class="min-h-11"
 					value={from}
 					min={yearStart}
 					max={yearEnd}
@@ -128,9 +131,12 @@
 			<div class="flex flex-col gap-1">
 				<Label for="to">{m.filter_to()}</Label>
 				<Input
+					name="to"
+					autocomplete="off"
+					enterkeyhint="done"
 					id="to"
 					type="date"
-					class="h-11"
+					class="min-h-11"
 					value={to}
 					min={yearStart}
 					max={yearEnd}
@@ -143,25 +149,32 @@
 
 	{#if uses.people}
 		<ToggleGroup.Root
+			aria-label={m.form_category()}
 			type="single"
 			variant="outline"
 			value={group || 'all'}
 			onValueChange={(v: string) => v && choose({ group: v === 'all' ? '' : v })}
 			class="w-full"
 		>
-			<ToggleGroup.Item value="all" class="h-11 flex-1">{m.filter_all()}</ToggleGroup.Item>
-			<ToggleGroup.Item value="junior" class="h-11 flex-1">{m.category_junior()}</ToggleGroup.Item>
-			<ToggleGroup.Item value="senior" class="h-11 flex-1">{m.category_senior()}</ToggleGroup.Item>
+			<ToggleGroup.Item value="all" class="min-h-11 flex-1">{m.filter_all()}</ToggleGroup.Item>
+			<ToggleGroup.Item value="junior" class="min-h-11 flex-1">
+				{m.category_junior()}
+			</ToggleGroup.Item>
+			<ToggleGroup.Item value="senior" class="min-h-11 flex-1">
+				{m.category_senior()}
+			</ToggleGroup.Item>
 		</ToggleGroup.Root>
 	{/if}
 
-	<div class="grid grid-cols-2 gap-2">
+	<div class="paired-grid grid gap-2">
 		{#if uses.people}
 			<div class="flex flex-col gap-1">
 				<Label for="batch">{m.filter_batch()}</Label>
 				<NativeSelect.Root
+					name="batch"
+					autocomplete="off"
 					id="batch"
-					class="h-11 w-full"
+					class="min-h-11 w-full"
 					value={batchId}
 					onchange={(e: SelectChange) => choose({ batch: e.currentTarget.value })}
 				>
@@ -176,8 +189,10 @@
 			<div class="flex flex-col gap-1">
 				<Label for="package">{m.filter_package()}</Label>
 				<NativeSelect.Root
+					name="package"
+					autocomplete="off"
 					id="package"
-					class="h-11 w-full"
+					class="min-h-11 w-full"
 					value={packageId}
 					onchange={(e: SelectChange) => choose({ package: e.currentTarget.value })}
 				>
@@ -192,8 +207,10 @@
 			<div class="flex flex-col gap-1">
 				<Label for="method">{m.filter_method()}</Label>
 				<NativeSelect.Root
+					name="method"
+					autocomplete="off"
 					id="method"
-					class="h-11 w-full"
+					class="min-h-11 w-full"
 					value={method}
 					onchange={(e: SelectChange) => choose({ method: e.currentTarget.value })}
 				>
@@ -209,8 +226,10 @@
 			<div class="flex flex-col gap-1">
 				<Label for="kind">{m.filter_kind()}</Label>
 				<NativeSelect.Root
+					name="kind"
+					autocomplete="off"
 					id="kind"
-					class="h-11 w-full"
+					class="min-h-11 w-full"
 					value={expenseKind}
 					onchange={(e: SelectChange) => choose({ kind: e.currentTarget.value })}
 				>

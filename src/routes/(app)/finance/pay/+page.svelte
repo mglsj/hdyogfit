@@ -81,18 +81,28 @@
 
 {#if !party}
 	<Section title={m.pay_who()}>
-		<div class="relative">
-			<Search class="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
+		<search class="relative">
+			<Search
+				aria-hidden="true"
+				class="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
+			/>
 			<Input
+				name="search"
+				autocomplete="off"
+				inputmode="search"
+				spellcheck={false}
+				autocapitalize="none"
+				autocorrect="off"
+				enterkeyhint="search"
 				type="search"
-				class="h-12 pl-10 text-base"
+				class="min-h-12 pl-10 text-base"
 				placeholder={m.pay_search()}
 				aria-label={m.pay_search()}
 				bind:value={text}
 			/>
-		</div>
+		</search>
 		{#each found as p (p.party)}
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				{#snippet child({ props })}
 					<a href="/finance/pay?party={encodeURIComponent(p.party)}" {...props}>
 						<Item.Content>
@@ -106,7 +116,7 @@
 								{m.pay_owes({ amount: formatRupees(p.due) })}
 							</span>
 						{/if}
-						<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+						<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 					</a>
 				{/snippet}
 			</Item.Root>
@@ -115,7 +125,7 @@
 		{/each}
 	</Section>
 {:else if payer}
-	<div class="mb-6 flex items-center justify-between gap-3 rounded-xl border bg-card p-4">
+	<div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
 		<div>
 			<p class="text-lg font-semibold">{payer.name}</p>
 			<p class="text-muted-foreground">
@@ -134,12 +144,17 @@
 		}}
 	>
 		<Field.Group>
-			<div class="grid grid-cols-2 gap-3">
+			<div class="paired-grid grid gap-3">
 				<Field.Field>
 					<Field.Label for="cash">{m.pay_cash()}</Field.Label>
 					<Input
+						name="cash"
+						type="text"
+						enterkeyhint="next"
 						id="cash"
-						class="h-14 text-xl"
+						aria-invalid={cashPaise === null}
+						aria-describedby={cashPaise === null ? 'amount-error' : undefined}
+						class="min-h-14 text-xl"
 						inputmode="decimal"
 						autocomplete="off"
 						bind:value={cash}
@@ -148,8 +163,13 @@
 				<Field.Field>
 					<Field.Label for="upi">{m.pay_upi()}</Field.Label>
 					<Input
+						name="upi"
+						type="text"
+						enterkeyhint="next"
 						id="upi"
-						class="h-14 text-xl"
+						aria-invalid={upiPaise === null}
+						aria-describedby={upiPaise === null ? 'amount-error' : undefined}
+						class="min-h-14 text-xl"
 						inputmode="decimal"
 						autocomplete="off"
 						bind:value={upi}
@@ -157,7 +177,9 @@
 				</Field.Field>
 			</div>
 			{#if !valid}
-				<p class="text-destructive">{m.err_invalid_amount()}</p>
+				<p id="amount-error" aria-live="polite" class="text-destructive">
+					{m.err_invalid_amount()}
+				</p>
 			{:else if total > 0 && total > dueNow}
 				<p class="text-muted-foreground">{m.pay_extra({ amount: formatRupees(total - dueNow) })}</p>
 			{:else if total > 0 && total < dueNow}
@@ -167,9 +189,12 @@
 			<Field.Field>
 				<Field.Label for="receivedOn">{m.pay_date()}</Field.Label>
 				<Input
+					name="receivedOn"
+					autocomplete="off"
+					enterkeyhint="next"
 					id="receivedOn"
 					type="date"
-					class="h-12 text-base"
+					class="min-h-12 text-base"
 					max={studioToday()}
 					bind:value={receivedOn}
 				/>
@@ -179,7 +204,7 @@
 		{#if openBills.length > 1}
 			<fieldset class="flex flex-col gap-2">
 				<legend class="mb-2 text-sm font-medium">{m.pay_bills()}</legend>
-				<div class="grid grid-cols-2 gap-2">
+				<div class="paired-grid grid gap-2">
 					{#each [false, true] as option (option)}
 						<label
 							class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 py-2 has-checked:border-primary has-checked:bg-accent"
@@ -187,6 +212,7 @@
 							<input
 								type="radio"
 								name="mode"
+								value={option ? 'choose' : 'auto'}
 								class="size-5 accent-(--primary)"
 								checked={choose === option}
 								onchange={() => (choose = option)}
@@ -199,6 +225,8 @@
 					{#each openBills as b (b.id)}
 						<label class="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-3 py-2">
 							<Checkbox
+								name="billIds"
+								value={b.id}
 								checked={chosen.includes(b.id)}
 								onCheckedChange={(on) =>
 									(chosen = on ? [...chosen, b.id] : chosen.filter((id) => id !== b.id))}
@@ -218,7 +246,15 @@
 			<Field.Label for="note">
 				{m.pay_note()} <span class="text-muted-foreground">({m.optional()})</span>
 			</Field.Label>
-			<Input id="note" class="h-12 text-base" bind:value={note} />
+			<Input
+				name="note"
+				type="text"
+				autocomplete="off"
+				enterkeyhint="done"
+				id="note"
+				class="min-h-12 text-base"
+				bind:value={note}
+			/>
 		</Field.Field>
 
 		{#if problem}
@@ -228,15 +264,19 @@
 		{/if}
 
 		<div
-			class="sticky bottom-20 z-30 -mx-4 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
+			class="save-bar sticky bottom-(--nav-space) z-30 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
 		>
 			<Button
 				type="submit"
+				aria-live="polite"
 				size="xl"
 				class="w-full"
 				disabled={busy || !valid || total <= 0 || (choose && chosen.length === 0)}
 			>
-				{#if busy}<Spinner data-icon="inline-start" />{m.saving()}{:else}{m.pay_save({
+				{#if busy}<Spinner
+						aria-hidden="true"
+						data-icon="inline-start"
+					/>{m.saving()}{:else}{m.pay_save({
 						amount: formatRupees(total)
 					})}{/if}
 			</Button>

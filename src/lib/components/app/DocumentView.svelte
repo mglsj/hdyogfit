@@ -50,14 +50,19 @@
 	}
 </script>
 
+<p class="sr-only" role="status">{busy ? m.loading() : ''}</p>
+
 <div class="flex flex-col gap-4">
-	<div class="grid gap-2 sm:grid-cols-2">
+	<div class="grid gap-2 @lg:grid-cols-2">
 		<Button size="xl" disabled={busy || !ready} onclick={() => make(true)}>
-			{#if busy}<Spinner data-icon="inline-start" />{:else}<Share2 data-icon="inline-start" />{/if}
+			{#if busy}<Spinner aria-hidden="true" data-icon="inline-start" />{:else}<Share2
+					aria-hidden="true"
+					data-icon="inline-start"
+				/>{/if}
 			{m.doc_share()}
 		</Button>
 		<Button size="xl" variant="outline" disabled={busy || !ready} onclick={() => make(false)}>
-			<Download data-icon="inline-start" />
+			<Download aria-hidden="true" data-icon="inline-start" />
 			{m.doc_download()}
 		</Button>
 	</div>

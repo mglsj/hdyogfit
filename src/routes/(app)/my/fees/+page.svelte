@@ -56,7 +56,7 @@
 			{/if}
 		{:else}
 			<p class="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-400">
-				<CircleCheck class="size-5" />{m.portal_all_paid()}
+				<CircleCheck aria-hidden="true" class="size-5" />{m.portal_all_paid()}
 			</p>
 		{/if}
 		{#if account.credit > 0}
@@ -65,14 +65,14 @@
 			</p>
 		{/if}
 		<Button variant="outline" size="lg" href="/my/statement/{encodeURIComponent(account.party)}">
-			<FileText data-icon="inline-start" />{m.portal_see_statement()}
+			<FileText aria-hidden="true" data-icon="inline-start" />{m.portal_see_statement()}
 		</Button>
 	</section>
 {/each}
 
 <Section title={m.portal_bills()}>
 	{#each fees.bills as b (b.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
 				<a href="/my/bills/{b.id}" {...props}>
 					<Item.Content class="min-w-0">
@@ -85,7 +85,7 @@
 							{billState[b.state]()}
 						</span>
 					</span>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -96,7 +96,7 @@
 
 <Section title={m.portal_receipts()}>
 	{#each fees.receipts as p (p.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card {p.voidedAt ? 'opacity-60' : ''}">
+		<Item.Root variant="outline" class="bg-card {p.voidedAt ? 'opacity-60' : ''}">
 			{#snippet child({ props })}
 				<a href="/my/receipts/{p.id}" {...props}>
 					<Item.Content class="min-w-0">
@@ -109,7 +109,7 @@
 						</Item.Description>
 					</Item.Content>
 					<span class="font-semibold tabular-nums">{formatRupees(p.totalPaise)}</span>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>

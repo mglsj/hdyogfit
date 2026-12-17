@@ -19,18 +19,36 @@
 	<Field.Group>
 		<Field.Field data-invalid={f.displayName.issues() ? true : undefined}>
 			<Field.Label for="displayName">{m.access_name()}</Field.Label>
-			<Input id="displayName" autocapitalize="words" {...f.displayName.as('text')} />
-			<Field.Error errors={f.displayName.issues()} />
+			<Input
+				autocomplete="name"
+				enterkeyhint="next"
+				id="displayName"
+				aria-describedby={f.displayName.issues() ? 'displayName-error' : undefined}
+				autocapitalize="words"
+				{...f.displayName.as('text')}
+			/>
+			<Field.Error id="displayName-error" errors={f.displayName.issues()} />
 		</Field.Field>
 		<Field.Field data-invalid={f.email.issues() ? true : undefined}>
 			<Field.Label for="email">{m.access_email()}</Field.Label>
-			<Input id="email" autocomplete="off" {...f.email.as('email')} />
-			<Field.Description>{m.access_email_hint()}</Field.Description>
-			<Field.Error errors={f.email.issues()} />
+			<Input
+				inputmode="email"
+				spellcheck={false}
+				autocapitalize="none"
+				autocorrect="off"
+				enterkeyhint="done"
+				id="email"
+				aria-describedby={f.email.issues() ? 'email-hint email-error' : 'email-hint'}
+				autocomplete="email"
+				{...f.email.as('email')}
+			/>
+			<Field.Description id="email-hint">{m.access_email_hint()}</Field.Description>
+			<Field.Error id="email-error" errors={f.email.issues()} />
 		</Field.Field>
 	</Field.Group>
 
 	<ChoiceCards
+		errors={f.role.issues()}
 		legend={m.access_role()}
 		columns={1}
 		options={optionsOf(roleLabel)}
@@ -38,21 +56,25 @@
 	/>
 
 	{#if isClient}
-		<fieldset class="flex flex-col gap-2">
+		<fieldset aria-describedby="members-hint" class="flex flex-col gap-2">
 			<legend class="mb-1 text-sm font-medium">{m.access_members()}</legend>
-			<p class="mb-1 text-sm text-muted-foreground">{m.access_members_hint()}</p>
+			<p id="members-hint" class="mb-1 text-sm text-muted-foreground">{m.access_members_hint()}</p>
 			{#each members as member (member.id)}
 				<label
 					class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 has-checked:border-primary has-checked:bg-accent"
 				>
-					<input {...f.memberIds.as('checkbox', member.id)} class="size-5 accent-(--primary)" />
+					<input
+						aria-describedby={f.memberIds.issues() ? 'members-error' : undefined}
+						{...f.memberIds.as('checkbox', member.id)}
+						class="size-5 shrink-0 accent-(--primary)"
+					/>
 					<span>{member.fullName}</span>
 					{#if member.familyName}<span class="text-sm text-muted-foreground">
 							· {member.familyName}
 						</span>{/if}
 				</label>
 			{/each}
-			<Field.Error errors={f.memberIds.issues()} />
+			<Field.Error id="members-error" errors={f.memberIds.issues()} />
 		</fieldset>
 	{/if}
 

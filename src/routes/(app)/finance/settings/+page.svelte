@@ -26,13 +26,30 @@
 
 <Section title={m.studio_title()}>
 	<p class="text-muted-foreground">{m.studio_hint()}</p>
-	<form {...saveStudio} class="flex flex-col gap-4" novalidate>
+	<form aria-label={m.studio_title()} {...saveStudio} class="flex flex-col gap-4" novalidate>
 		<Field.Group>
 			{#each [['name', m.studio_name()], ['address', m.studio_address()], ['phone', m.studio_phone()], ['upiId', m.studio_upi()], ['upiName', m.studio_upi_name()]] as const as [key, label] (key)}
 				<Field.Field data-invalid={s[key].issues() ? true : undefined}>
 					<Field.Label for="studio-{key}">{label}</Field.Label>
-					<Input id="studio-{key}" class="h-12 text-base" {...s[key].as('text', studio[key])} />
-					<Field.Error errors={s[key].issues()} />
+					<Input
+						autocomplete={key === 'phone'
+							? 'tel'
+							: key === 'name'
+								? 'organization'
+								: key === 'address'
+									? 'street-address'
+									: 'off'}
+						inputmode={key === 'phone' ? 'tel' : key === 'upiId' ? 'email' : 'text'}
+						{...key === 'phone' || key === 'upiId'
+							? { spellcheck: false, autocapitalize: 'none' as const, autocorrect: 'off' as const }
+							: {}}
+						enterkeyhint={key === 'upiName' ? 'done' : 'next'}
+						id="studio-{key}"
+						aria-describedby={s[key].issues() ? `studio-${key}-error` : undefined}
+						class="min-h-12 text-base"
+						{...s[key].as(key === 'phone' ? 'tel' : 'text', studio[key])}
+					/>
+					<Field.Error id="studio-{key}-error" errors={s[key].issues()} />
 				</Field.Field>
 			{/each}
 		</Field.Group>
@@ -47,7 +64,7 @@
 	<p class="text-muted-foreground">{m.reminders_hint()}</p>
 	{#each setup.reminders as reminder (reminder.id)}
 		<div
-			class="flex items-center justify-between gap-3 rounded-xl border bg-card p-3 {reminder.active
+			class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 {reminder.active
 				? ''
 				: 'opacity-60'}"
 		>
@@ -64,47 +81,67 @@
 		<p class="text-muted-foreground">{m.reminders_none()}</p>
 	{/each}
 
-	<form {...keepReminder} class="mt-2 flex flex-col gap-4 rounded-xl border p-4" novalidate>
+	<form
+		aria-label={m.reminder_add()}
+		{...keepReminder}
+		class="mt-2 flex flex-col gap-4 rounded-xl border p-4"
+		novalidate
+	>
 		<h3 class="font-semibold">{m.reminder_add()}</h3>
 		<Field.Group>
 			<Field.Field data-invalid={r.title.issues() ? true : undefined}>
 				<Field.Label for="reminder-title">{m.reminder_name()}</Field.Label>
-				<Input id="reminder-title" class="h-12 text-base" {...r.title.as('text')} />
-				<Field.Error errors={r.title.issues()} />
+				<Input
+					autocomplete="off"
+					enterkeyhint="next"
+					id="reminder-title"
+					aria-describedby={r.title.issues() ? 'reminder-title-error' : undefined}
+					class="min-h-12 text-base"
+					{...r.title.as('text')}
+				/>
+				<Field.Error id="reminder-title-error" errors={r.title.issues()} />
 			</Field.Field>
 			<Field.Field data-invalid={r.category.issues() ? true : undefined}>
 				<Field.Label for="reminder-kind">{m.reminder_kind()}</Field.Label>
 				<NativeSelect.Root
+					autocomplete="off"
 					id="reminder-kind"
-					class="h-12 text-base"
+					aria-describedby={r.category.issues() ? 'reminder-kind-error' : undefined}
+					class="min-h-12 text-base"
 					{...r.category.as('select', setup.categories[0]?.code ?? '')}
 				>
 					{#each setup.categories as c (c.code)}
 						<NativeSelect.Option value={c.code}>{name(c)}</NativeSelect.Option>
 					{/each}
 				</NativeSelect.Root>
-				<Field.Error errors={r.category.issues()} />
+				<Field.Error id="reminder-kind-error" errors={r.category.issues()} />
 			</Field.Field>
-			<div class="grid grid-cols-2 gap-3">
+			<div class="paired-grid grid gap-3">
 				<Field.Field data-invalid={r.amount.issues() ? true : undefined}>
 					<Field.Label for="reminder-amount">{m.reminder_amount()}</Field.Label>
 					<Input
+						autocomplete="off"
+						enterkeyhint="next"
 						id="reminder-amount"
-						class="h-12 text-base"
+						aria-describedby={r.amount.issues() ? 'reminder-amount-error' : undefined}
+						class="min-h-12 text-base"
 						inputmode="decimal"
 						{...r.amount.as('text')}
 					/>
-					<Field.Error errors={r.amount.issues()} />
+					<Field.Error id="reminder-amount-error" errors={r.amount.issues()} />
 				</Field.Field>
 				<Field.Field data-invalid={r.dayOfMonth.issues() ? true : undefined}>
 					<Field.Label for="reminder-day">{m.reminder_day()}</Field.Label>
 					<Input
+						autocomplete="off"
+						enterkeyhint="done"
 						id="reminder-day"
-						class="h-12 text-base"
+						aria-describedby={r.dayOfMonth.issues() ? 'reminder-day-error' : undefined}
+						class="min-h-12 text-base"
 						inputmode="numeric"
 						{...r.dayOfMonth.as('text', '1')}
 					/>
-					<Field.Error errors={r.dayOfMonth.issues()} />
+					<Field.Error id="reminder-day-error" errors={r.dayOfMonth.issues()} />
 				</Field.Field>
 			</div>
 		</Field.Group>

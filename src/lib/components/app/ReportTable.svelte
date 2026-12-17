@@ -8,7 +8,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	/**
-	 * A report on screen: scrolls sideways on a phone with the first column kept in view.
+	 * A report on screen: scrolls sideways on a phone and keeps the first column visible on larger screens.
 	 * Tap a heading to sort by it; tap again to reverse.
 	 */
 	let {
@@ -56,7 +56,13 @@
 	const right = (column: Column) => column.kind === 'money' || column.kind === 'number';
 </script>
 
-<div class="overflow-x-auto rounded-xl border bg-card">
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll wide reports.) -->
+<div
+	role="region"
+	aria-label={table.title}
+	tabindex="0"
+	class="report-table w-full min-w-0 overflow-x-auto rounded-xl border bg-card"
+>
 	<table class="w-full border-separate border-spacing-0 text-sm">
 		<thead>
 			<tr>
@@ -66,19 +72,20 @@
 						class={[
 							'border-b bg-muted px-3 py-2 font-medium whitespace-nowrap',
 							right(column) ? 'text-right' : 'text-left',
-							i === 0 && 'sticky left-0 z-10'
+							i === 0 && 'z-10 sm:sticky sm:left-0'
 						]}
 						aria-sort={sortKey === column.key ? (descending ? 'descending' : 'ascending') : 'none'}
 					>
 						<button
 							type="button"
-							class="inline-flex min-h-8 items-center gap-1 underline-offset-4 hover:underline"
+							class="inline-flex min-h-12 items-center gap-1 underline-offset-4 hover:underline"
 							aria-label={m.report_sort({ column: column.label })}
 							onclick={() => sortBy(column.key)}
 						>
 							{column.label}
 							{#if sortKey === column.key}
-								{#if descending}<ArrowDown class="size-3.5" />{:else}<ArrowUp
+								{#if descending}<ArrowDown aria-hidden="true" class="size-3.5" />{:else}<ArrowUp
+										aria-hidden="true"
 										class="size-3.5"
 									/>{/if}
 							{/if}
@@ -96,7 +103,7 @@
 							class={[
 								'border-b px-3 py-2 whitespace-nowrap',
 								right(column) && 'text-right tabular-nums',
-								i === 0 && 'sticky left-0 z-10 bg-card font-medium'
+								i === 0 && 'z-10 bg-card font-medium sm:sticky sm:left-0'
 							]}
 						>
 							{#if cell}{@render cell({ column, row, text })}{:else}{text}{/if}
@@ -113,7 +120,7 @@
 							class={[
 								'bg-muted px-3 py-2 whitespace-nowrap',
 								right(column) && 'text-right tabular-nums',
-								i === 0 && 'sticky left-0 z-10'
+								i === 0 && 'z-10 sm:sticky sm:left-0'
 							]}
 						>
 							{show(column, table.totals[column.key])}

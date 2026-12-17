@@ -21,11 +21,11 @@
 	const inactive = $derived(member.status === 'inactive');
 </script>
 
-<Item.Root variant="outline" class={['flex-nowrap bg-card', inactive && 'opacity-60']}>
+<Item.Root variant="outline" class={['bg-card', inactive && 'opacity-60']}>
 	{#snippet child({ props })}
 		<a href="/members/{member.id}" {...props}>
 			<Item.Media>
-				<Avatar.Root class="size-12">
+				<Avatar.Root aria-hidden="true" class="size-12 @max-xs:size-9">
 					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
 						{initials(member.fullName)}
 					</Avatar.Fallback>
@@ -33,12 +33,12 @@
 			</Item.Media>
 			<Item.Content class="min-w-0">
 				<Item.Title class="text-base">{member.fullName}</Item.Title>
-				<Item.Description class="truncate">
+				<Item.Description class="wrap-anywhere">
 					{[category, inactive ? m.status_inactive() : null, detail].filter(Boolean).join(' · ')}
 				</Item.Description>
 			</Item.Content>
 			{@render trailing?.()}
-			<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+			<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 		</a>
 	{/snippet}
 </Item.Root>

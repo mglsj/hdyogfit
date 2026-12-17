@@ -20,12 +20,19 @@
 <main
 	class="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-8 p-6 text-center"
 >
-	<img src="/logo.webp" alt={m.app_name()} width="240" height="240" class="size-60" />
-	<p class="text-lg text-muted-foreground">{m.login_subtitle()}</p>
+	<img
+		src="/logo.webp"
+		alt={m.app_name()}
+		width="240"
+		height="240"
+		fetchpriority="high"
+		class="h-auto w-60 max-w-full"
+	/>
+	<h1 class="text-lg text-muted-foreground">{m.login_subtitle()}</h1>
 
 	{#if errorMessage}
 		<Alert.Root variant="destructive" class="text-left">
-			<CircleAlert />
+			<CircleAlert aria-hidden="true" />
 			<Alert.Description>{errorMessage}</Alert.Description>
 		</Alert.Root>
 	{/if}

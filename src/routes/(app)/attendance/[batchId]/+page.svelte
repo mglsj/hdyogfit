@@ -242,12 +242,15 @@
 {/if}
 
 {#if data.role === 'owner'}
-	<div class="mb-4 flex items-center gap-3">
+	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<Label for="roster-day" class="text-base">{m.roster_other_day()}</Label>
 		<Input
+			name="roster-day"
+			autocomplete="off"
+			enterkeyhint="done"
 			id="roster-day"
 			type="date"
-			class="h-11 w-auto text-base"
+			class="min-h-11 w-auto text-base"
 			max={today}
 			value={day ?? today}
 			onchange={openDay}
@@ -259,13 +262,13 @@
 {#if sync}
 	<div
 		class={cn(
-			'sticky top-0 z-30 -mx-4 mb-4 flex items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
+			'roster-status sticky top-0 z-30 mb-4 flex flex-wrap items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
 			pending.length || !sync.online ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'
 		)}
 		role="status"
 		aria-live="polite"
 	>
-		{#if !sync.online}<CloudOff class="size-5 shrink-0" />{/if}
+		{#if !sync.online}<CloudOff aria-hidden="true" class="size-5 shrink-0" />{/if}
 		<div class="flex-1 text-base">
 			{#if sync.queue.length}
 				<p class="font-medium">
@@ -282,7 +285,11 @@
 		</div>
 		{#if sync.queue.length}
 			<Button variant="outline" size="lg" onclick={() => sync.flush()} disabled={sync.sending}>
-				<RefreshCw class={cn(sync.sending && 'animate-spin')} data-icon="inline-start" />
+				<RefreshCw
+					aria-hidden="true"
+					class={cn(sync.sending && 'animate-spin')}
+					data-icon="inline-start"
+				/>
 				{m.attendance_send_now()}
 			</Button>
 		{/if}
@@ -323,12 +330,12 @@
 {/if}
 
 {#if loading}
-	<p class="text-muted-foreground">…</p>
+	<p role="status" class="text-muted-foreground">{m.loading()}</p>
 {:else if roster}
 	{#if roster.session.status === 'cancelled'}
 		<Alert.Root><Alert.Description>{m.attendance_cancelled_today()}</Alert.Description></Alert.Root>
 	{:else}
-		<p class="mb-2 text-lg font-medium">
+		<p aria-live="polite" class="mb-2 text-lg font-medium">
 			{m.attendance_count({ present: presentCount, total: totalCount })}
 		</p>
 
@@ -380,7 +387,11 @@
 										: 'border-muted-foreground/40'
 								)}
 							>
-								{#if state === 'present'}<Check class="size-7" strokeWidth={3} />{/if}
+								{#if state === 'present'}<Check
+										aria-hidden="true"
+										class="size-7"
+										strokeWidth={3}
+									/>{/if}
 							</span>
 							<span class="sr-only">
 								{state === 'present' ? m.attendance_here() : m.attendance_not_marked()}
@@ -401,7 +412,7 @@
 						<span
 							class="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
 						>
-							<Check class="size-7" strokeWidth={3} />
+							<Check aria-hidden="true" class="size-7" strokeWidth={3} />
 						</span>
 					</div>
 				</li>
@@ -411,12 +422,19 @@
 		{#if open && !fromCopy}
 			<section class="mt-6 rounded-xl border p-4">
 				<label for="visitor-search" class="mb-2 flex items-center gap-2 text-base font-medium">
-					<UserPlus class="size-5" />
+					<UserPlus aria-hidden="true" class="size-5" />
 					{m.attendance_visitor_title()}
 				</label>
 				<Input
+					name="visitor-search"
+					type="search"
+					inputmode="search"
+					spellcheck={false}
+					autocapitalize="none"
+					autocorrect="off"
+					enterkeyhint="search"
 					id="visitor-search"
-					class="h-12 text-base"
+					class="min-h-12 text-base"
 					placeholder={m.attendance_visitor_search()}
 					autocomplete="off"
 					bind:value={search}
@@ -432,7 +450,7 @@
 									class="w-full justify-start"
 									onclick={() => addVisitor(visitor)}
 								>
-									<UserPlus data-icon="inline-start" />
+									<UserPlus aria-hidden="true" data-icon="inline-start" />
 									{visitor.fullName}
 								</Button>
 							</li>
@@ -473,8 +491,8 @@
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action class="h-12" onclick={finish} disabled={finishing}>
+			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action class="min-h-12" onclick={finish} disabled={finishing}>
 				{m.attendance_finish()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

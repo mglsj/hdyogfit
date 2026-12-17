@@ -34,17 +34,17 @@
 {/if}
 
 <Button href="/more/access/invite" size="xl" class="mb-6 w-full">
-	<UserPlus data-icon="inline-start" />
+	<UserPlus aria-hidden="true" data-icon="inline-start" />
 	{m.access_invite()}
 </Button>
 
 {#if access.pending.length}
 	<Section title={m.access_waiting()}>
 		{#each access.pending as pending (pending.id)}
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				<Item.Content class="min-w-0">
 					<Item.Title class="text-base">{pending.displayName}</Item.Title>
-					<Item.Description class="truncate">
+					<Item.Description class="wrap-anywhere">
 						{pending.email} · {roleShortLabel[pending.role]()}
 					</Item.Description>
 				</Item.Content>
@@ -64,12 +64,12 @@
 
 <Section title={m.access_people()}>
 	{#each access.people as person (person.userId)}
-		<Item.Root variant="outline" class={['flex-nowrap bg-card', !person.active && 'opacity-60']}>
+		<Item.Root variant="outline" class={['bg-card', !person.active && 'opacity-60']}>
 			{#snippet child({ props })}
 				<a href="/more/access/{person.userId}" {...props}>
 					<Item.Content class="min-w-0">
 						<Item.Title class="text-base">{person.displayName}</Item.Title>
-						<Item.Description class="truncate">
+						<Item.Description class="wrap-anywhere">
 							{person.role === 'client' && person.members.length
 								? person.members.map((g) => g.fullName).join(', ')
 								: person.email}
@@ -78,7 +78,7 @@
 					<Badge variant={person.active ? 'secondary' : 'outline'}>
 						{person.active ? roleShortLabel[person.role]() : m.access_off()}
 					</Badge>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>

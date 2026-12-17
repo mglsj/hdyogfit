@@ -1,5 +1,5 @@
 import { building } from '$app/env';
-import { auth } from '#lib/server/auth.ts';
+import { getAuth } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { getProfile, loadActor } from '#lib/server/services/access.ts';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
@@ -9,7 +9,7 @@ import { cookieName, getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 
 const handleAuth: Handle = async ({ event, resolve }) => {
-	const session = await auth.api.getSession({ headers: event.request.headers });
+	const session = await getAuth().api.getSession({ headers: event.request.headers });
 
 	if (session) {
 		event.locals.session = session.session;
@@ -39,7 +39,7 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		}
 	}
 
-	return svelteKitHandler({ event, resolve, auth, building });
+	return svelteKitHandler({ event, resolve, auth: getAuth(), building });
 };
 
 const handleParaglide: Handle = ({ event, resolve }) =>

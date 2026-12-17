@@ -43,15 +43,15 @@
 	{#snippet actions()}
 		{#if profile.canEdit}
 			<Button href="/members/{member.id}/edit" variant="outline" size="lg">
-				<Pencil data-icon="inline-start" />
+				<Pencil aria-hidden="true" data-icon="inline-start" />
 				{m.edit()}
 			</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
 
-<div class="mb-6 flex items-center gap-4">
-	<Avatar.Root class="size-16">
+<div class="mb-6 flex flex-wrap items-center gap-4">
+	<Avatar.Root aria-hidden="true" class="size-16">
 		<Avatar.Fallback class="bg-accent text-xl font-semibold text-accent-foreground">
 			{initials(member.fullName)}
 		</Avatar.Fallback>
@@ -66,9 +66,9 @@
 	</div>
 </div>
 
-<div class="mb-6 grid grid-cols-2 gap-3">
+<div class="paired-grid mb-6 grid gap-3">
 	<Button href="tel:{member.phone}" size="xl" variant="outline">
-		<Phone data-icon="inline-start" />
+		<Phone aria-hidden="true" data-icon="inline-start" />
 		{m.member_call()}
 	</Button>
 	<Button
@@ -78,7 +78,7 @@
 		size="xl"
 		variant="outline"
 	>
-		<MessageCircle data-icon="inline-start" />
+		<MessageCircle aria-hidden="true" data-icon="inline-start" />
 		{m.member_whatsapp()}
 	</Button>
 </div>
@@ -87,7 +87,7 @@
 	{@const studio = profile.studioName}
 	{@const guardian = member.category === 'junior' ? member.guardians[0] : null}
 	{@const phone = guardian?.guardianMember?.phone ?? guardian?.phone ?? member.phone}
-	<div class="mb-6 grid gap-2 sm:grid-cols-2">
+	<div class="mb-6 grid gap-2 @lg:grid-cols-2">
 		<WhatsAppShare
 			{phone}
 			label={m.wa_welcome_label()}
@@ -153,7 +153,7 @@
 </Section>
 
 <Button href="/members/{member.id}/attendance" size="xl" variant="outline" class="mb-6 w-full">
-	<CalendarCheck data-icon="inline-start" />
+	<CalendarCheck aria-hidden="true" data-icon="inline-start" />
 	{m.attcal_see()}
 </Button>
 
@@ -181,7 +181,7 @@
 							size="icon-lg"
 							aria-label={m.member_call()}
 						>
-							<Phone />
+							<Phone aria-hidden="true" />
 						</Button>
 					</Item.Actions>
 				{/if}
@@ -209,7 +209,7 @@
 {#if profile.canSeeNotes && member.privateNote}
 	<Section title={m.form_private_note()}>
 		<Alert.Root>
-			<ShieldAlert />
+			<ShieldAlert aria-hidden="true" />
 			<Alert.Description class="text-base whitespace-pre-line">
 				{member.privateNote}
 			</Alert.Description>

@@ -55,7 +55,7 @@
 	</p>
 {/if}
 
-<div class="mb-4 grid grid-cols-2 gap-2">
+<div class="paired-grid mb-4 grid gap-2">
 	<div class="rounded-xl border bg-card p-3">
 		<p class="text-sm text-muted-foreground">{m.pay_due_now()}</p>
 		<p
@@ -74,7 +74,7 @@
 
 <div class="mb-6 flex flex-col gap-2">
 	<Button size="xl" href="/finance/pay?party={encodeURIComponent(params.party)}">
-		<HandCoins data-icon="inline-start" />{m.money_record_payment()}
+		<HandCoins aria-hidden="true" data-icon="inline-start" />{m.money_record_payment()}
 	</Button>
 	{#if payer.due > 0}
 		<WhatsAppShare
@@ -101,7 +101,7 @@
 
 <Section title={m.payer_bills()}>
 	{#each [...payer.bills].reverse() as b (b.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
 				<a href="/finance/bills/{b.id}" {...props}>
 					<Item.Content>
@@ -116,7 +116,7 @@
 							{billState[b.state]()}
 						</span>
 					</span>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -127,7 +127,7 @@
 
 <Section title={m.payer_payments()}>
 	{#each payer.payments as p (p.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card {p.voidedAt ? 'opacity-60' : ''}">
+		<Item.Root variant="outline" class="bg-card {p.voidedAt ? 'opacity-60' : ''}">
 			{#snippet child({ props })}
 				<a href="/finance/receipts/{p.id}" {...props}>
 					<Item.Content>
@@ -141,7 +141,7 @@
 						</Item.Description>
 					</Item.Content>
 					<span class="font-semibold tabular-nums">{formatRupees(p.totalPaise)}</span>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -161,11 +161,20 @@
 		<div class="flex flex-col gap-4">
 			<div class="flex flex-col gap-2">
 				<Label for="refund-amount">{m.payer_refund_amount()}</Label>
-				<Input id="refund-amount" class="h-12 text-base" inputmode="decimal" bind:value={amount} />
+				<Input
+					name="refund-amount"
+					type="text"
+					autocomplete="off"
+					enterkeyhint="next"
+					id="refund-amount"
+					class="min-h-12 text-base"
+					inputmode="decimal"
+					bind:value={amount}
+				/>
 			</div>
 			<fieldset class="flex flex-col gap-2">
 				<legend class="mb-1 text-sm font-medium">{m.payer_refund_from()}</legend>
-				<div class="grid grid-cols-2 gap-2">
+				<div class="paired-grid grid gap-2">
 					{#each ['cash', 'bank'] as const as option (option)}
 						<label
 							class="flex min-h-12 items-center gap-3 rounded-xl border-2 bg-card px-3 has-checked:border-primary has-checked:bg-accent"
@@ -184,7 +193,15 @@
 			</fieldset>
 			<div class="flex flex-col gap-2">
 				<Label for="refund-reason">{m.reason_label()}</Label>
-				<Input id="refund-reason" class="h-12 text-base" bind:value={reason} />
+				<Input
+					name="refund-reason"
+					type="text"
+					autocomplete="off"
+					enterkeyhint="done"
+					id="refund-reason"
+					class="min-h-12 text-base"
+					bind:value={reason}
+				/>
 			</div>
 		</div>
 		{#if problem}
@@ -193,9 +210,14 @@
 			</Alert.Root>
 		{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
-			<Button class="h-12" disabled={busy || !amount.trim() || !reason.trim()} onclick={refund}>
-				{m.payer_refund()}
+			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
+			<Button
+				aria-live="polite"
+				class="min-h-12"
+				disabled={busy || !amount.trim() || !reason.trim()}
+				onclick={refund}
+			>
+				{busy ? m.saving() : m.payer_refund()}
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

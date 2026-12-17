@@ -31,6 +31,7 @@
 			<a href="/attendance/{session.batchId}" class="relative block rounded-xl">
 				<ClassCard {session} />
 				<ChevronRight
+					aria-hidden="true"
 					class="pointer-events-none absolute top-1/2 right-4 size-6 -translate-y-1/2 text-muted-foreground"
 				/>
 			</a>

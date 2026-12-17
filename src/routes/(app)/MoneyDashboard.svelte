@@ -18,7 +18,7 @@
 	const width = (amount: number) => `${Math.max(0, (amount / top) * 100)}%`;
 </script>
 
-<div class="mb-6 grid grid-cols-2 gap-2">
+<div class="paired-grid mb-6 grid gap-2 @2xl:grid-cols-3">
 	{#snippet tile(label: string, amount: number, hint?: string, tone = '')}
 		<div class="flex flex-col gap-1 rounded-xl border bg-card p-3">
 			<span class="text-sm text-muted-foreground">{label}</span>
@@ -53,16 +53,16 @@
 
 <div class="mb-6 grid gap-2">
 	<Button size="xl" href="/finance" class="justify-start">
-		<HandCoins data-icon="inline-start" />{m.dash_open_finance()}
+		<HandCoins aria-hidden="true" data-icon="inline-start" />{m.dash_open_finance()}
 	</Button>
 	<Button size="xl" variant="outline" href="/finance/reports" class="justify-start">
-		<Sheet data-icon="inline-start" />{m.dash_reports()}
+		<Sheet aria-hidden="true" data-icon="inline-start" />{m.dash_reports()}
 	</Button>
 </div>
 
 <Section title={m.dash_trend()}>
 	<div class="rounded-xl border bg-card p-4">
-		<div class="mb-3 flex gap-4 text-sm text-muted-foreground" aria-hidden="true">
+		<div class="mb-3 flex flex-wrap gap-4 text-sm text-muted-foreground" aria-hidden="true">
 			<span class="flex items-center gap-1.5">
 				<span class="size-3 rounded-sm bg-(--series-1)"></span>{m.dash_received()}
 			</span>
@@ -73,25 +73,29 @@
 		<ul class="flex flex-col gap-3">
 			{#each money.trend as t (t.month)}
 				<li
-					class="grid grid-cols-[4.5rem_1fr] items-center gap-x-3"
+					class="grid items-center gap-x-3 @sm:grid-cols-[4.5rem_minmax(0,1fr)]"
 					aria-label="{monthLabel(t.month)}: {m.dash_received()} {formatRupees(
 						t.collected
 					)}, {m.dash_spent()} {formatRupees(t.expenses)}"
 				>
-					<span class="row-span-2 text-sm font-medium">{monthLabel(t.month)}</span>
+					<span class="text-sm font-medium @sm:row-span-2">{monthLabel(t.month)}</span>
 					<div
 						class="flex items-center gap-2"
 						title="{m.dash_received()} {formatRupees(t.collected)}"
 					>
 						<span class="h-2.5 rounded-r bg-(--series-1)" style:width={width(t.collected)}></span>
-						<span class="shrink-0 text-xs tabular-nums">{formatRupees(t.collected)}</span>
+						<span class="max-w-[calc(100%-0.5rem)] shrink-0 text-xs tabular-nums">
+							{formatRupees(t.collected)}
+						</span>
 					</div>
 					<div
 						class="mt-0.5 flex items-center gap-2"
 						title="{m.dash_spent()} {formatRupees(t.expenses)}"
 					>
 						<span class="h-2.5 rounded-r bg-(--series-2)" style:width={width(t.expenses)}></span>
-						<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+						<span
+							class="max-w-[calc(100%-0.5rem)] shrink-0 text-xs text-muted-foreground tabular-nums"
+						>
 							{formatRupees(t.expenses)}
 						</span>
 					</div>

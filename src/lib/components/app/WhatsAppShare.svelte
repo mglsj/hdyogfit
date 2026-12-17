@@ -36,7 +36,7 @@
 	<Drawer.Trigger>
 		{#snippet child({ props })}
 			<Button {...props} variant="outline" size="xl" class="w-full">
-				<MessageCircle data-icon="inline-start" />{label}
+				<MessageCircle aria-hidden="true" data-icon="inline-start" />{label}
 			</Button>
 		{/snippet}
 	</Drawer.Trigger>
@@ -54,12 +54,16 @@
 				value={locale}
 				onValueChange={preview}
 			>
-				<ToggleGroup.Item value="en" lang="en" class="h-12 flex-1 text-base">
+				<ToggleGroup.Item value="en" lang="en" class="min-h-12 flex-1 text-base">
 					English
 				</ToggleGroup.Item>
-				<ToggleGroup.Item value="hi" lang="hi" class="h-12 flex-1 text-base">हिंदी</ToggleGroup.Item>
+				<ToggleGroup.Item value="hi" lang="hi" class="min-h-12 flex-1 text-base">
+					हिंदी
+				</ToggleGroup.Item>
 			</ToggleGroup.Root>
 			<Textarea
+				name="message"
+				autocomplete="off"
 				aria-label={m.wa_message()}
 				lang={locale}
 				bind:value={text}
@@ -77,9 +81,9 @@
 				rel="noopener"
 				disabled={!text.trim()}
 			>
-				<MessageCircle data-icon="inline-start" />{m.wa_open()}
+				<MessageCircle aria-hidden="true" data-icon="inline-start" />{m.wa_open()}
 			</Button>
-			<Drawer.Close class="h-12 text-base font-medium">{m.cancel()}</Drawer.Close>
+			<Drawer.Close class="min-h-12 text-base font-medium">{m.cancel()}</Drawer.Close>
 		</Drawer.Footer>
 	</Drawer.Content>
 </Drawer.Root>

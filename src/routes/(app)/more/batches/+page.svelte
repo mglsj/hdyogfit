@@ -22,10 +22,7 @@
 		{@const timing = scheduleOn(batch, data.today) ?? batch.schedules.at(-1)}
 		<Item.Root
 			variant="outline"
-			class={[
-				'flex-nowrap bg-card',
-				batch.activeUntil && batch.activeUntil < data.today && 'opacity-60'
-			]}
+			class={['bg-card', batch.activeUntil && batch.activeUntil < data.today && 'opacity-60']}
 		>
 			{#snippet child({ props })}
 				<a href="/more/batches/{batch.id}" {...props}>
@@ -44,7 +41,7 @@
 								.join(' · ')}
 						</Item.Description>
 					</Item.Content>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -52,6 +49,6 @@
 </div>
 
 <Button href="/more/batches/new" size="xl" variant="outline" class="mt-4 w-full">
-	<Plus data-icon="inline-start" />
+	<Plus aria-hidden="true" data-icon="inline-start" />
 	{m.batch_add()}
 </Button>

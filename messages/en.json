@@ -6,6 +6,8 @@
 	"backup_missing": "Backups haven’t been set up yet.",
 	"backup_last": "Last downloaded on {date}.",
 	"app_name": "Heeradhan YogFit",
+	"skip_to_main": "Skip to main content",
+	"loading": "Loading…",
 	"nav_home": "Home",
 	"nav_attendance": "Attendance",
 	"nav_members": "Members",

@@ -55,15 +55,19 @@
 	}
 </script>
 
-<div class="grid grid-cols-2 gap-2">
+<p class="sr-only" role="status">{busy ? m.loading() : ''}</p>
+
+<div class="paired-grid grid gap-2">
 	<Button size="lg" variant="outline" disabled={busy !== null} onclick={excel}>
-		{#if busy === 'xlsx'}<Spinner data-icon="inline-start" />{:else}<FileSpreadsheet
+		{#if busy === 'xlsx'}<Spinner
+				aria-hidden="true"
 				data-icon="inline-start"
-			/>{/if}
+			/>{:else}<FileSpreadsheet aria-hidden="true" data-icon="inline-start" />{/if}
 		{m.export_excel()}
 	</Button>
 	<Button size="lg" variant="outline" disabled={busy !== null} onclick={pdf}>
-		{#if busy === 'pdf'}<Spinner data-icon="inline-start" />{:else}<FileText
+		{#if busy === 'pdf'}<Spinner aria-hidden="true" data-icon="inline-start" />{:else}<FileText
+				aria-hidden="true"
 				data-icon="inline-start"
 			/>{/if}
 		{m.export_pdf()}

@@ -31,14 +31,14 @@
 <PageHeader title={m.calendar_title()} back="/more" />
 
 <Button href="/more/calendar/new" size="xl" class="mb-6 w-full">
-	<Plus data-icon="inline-start" />
+	<Plus aria-hidden="true" data-icon="inline-start" />
 	{m.calendar_add()}
 </Button>
 
 <Section title={m.calendar_upcoming()}>
 	{#each data.exceptions as exception (exception.id)}
 		<div class="flex flex-col gap-2">
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				<Item.Content>
 					<Item.Title class="text-base">{formatDate(exception.date)}</Item.Title>
 					<Item.Description class="text-foreground">
@@ -57,7 +57,7 @@
 						disabled={removing === exception.id}
 						onclick={() => remove(exception.id)}
 					>
-						<Trash />
+						<Trash aria-hidden="true" />
 					</Button>
 				</Item.Actions>
 			</Item.Root>
@@ -91,7 +91,7 @@
 				{#each day.classes as session (session.batchId)}
 					<span
 						class={[
-							'flex items-center gap-2',
+							'flex flex-wrap items-center gap-2 wrap-anywhere',
 							session.status === 'cancelled' && 'text-muted-foreground line-through'
 						]}
 					>

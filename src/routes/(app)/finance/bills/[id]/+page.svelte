@@ -36,7 +36,7 @@
 {#if bill.settlements.length}
 	<Section title={m.doc_payments()}>
 		{#each bill.settlements as s, i (i)}
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				{#snippet child({ props })}
 					{#if s.id && s.source !== 'credit' && s.source !== 'release'}
 						<a href="/finance/receipts/{s.id}" {...props}>
@@ -45,7 +45,7 @@
 								{#if s.receivedOn}<Item.Description>{plain(s.receivedOn)}</Item.Description>{/if}
 							</Item.Content>
 							<span class="font-semibold tabular-nums">{formatRupees(s.amount)}</span>
-							<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+							<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 						</a>
 					{:else}
 						<div {...props}>

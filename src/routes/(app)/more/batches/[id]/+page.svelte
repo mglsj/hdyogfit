@@ -30,44 +30,83 @@
 <PageHeader title={batch.name} back="/more/batches" />
 
 <Section title={m.batch_change_timing()}>
-	<form {...timing} class="flex flex-col gap-4 rounded-xl border p-4" novalidate>
+	<form
+		aria-label={m.batch_change_timing()}
+		{...timing}
+		class="flex flex-col gap-4 rounded-xl border p-4"
+		novalidate
+	>
 		<input {...t.batchId.as('hidden', batch.id)} />
 		<WeekdayPicker
+			errors={t.weekdays.issues()}
 			legend={m.batch_days()}
 			checkbox={(day: string) =>
 				t.weekdays.as('checkbox', day, current?.weekdays.includes(Number(day)) ?? false)}
 		/>
-		<Field.Error errors={t.weekdays.issues()} />
-		<div class="grid grid-cols-2 gap-4">
+		<div class="paired-grid grid gap-4">
 			<Field.Field>
 				<Field.Label for="startTime">{m.batch_start()}</Field.Label>
-				<Input id="startTime" {...t.startTime.as('time', current?.startTime ?? '')} />
+				<Input
+					autocomplete="off"
+					enterkeyhint="next"
+					id="startTime"
+					aria-describedby={t.startTime.issues() ? 'startTime-error' : undefined}
+					{...t.startTime.as('time', current?.startTime ?? '')}
+				/>
+				<Field.Error id="startTime-error" errors={t.startTime.issues()} />
 			</Field.Field>
 			<Field.Field data-invalid={t.endTime.issues() ? true : undefined}>
 				<Field.Label for="endTime">{m.batch_end()}</Field.Label>
-				<Input id="endTime" {...t.endTime.as('time', current?.endTime ?? '')} />
-				<Field.Error errors={t.endTime.issues()} />
+				<Input
+					autocomplete="off"
+					enterkeyhint="next"
+					id="endTime"
+					aria-describedby={t.endTime.issues() ? 'endTime-error' : undefined}
+					{...t.endTime.as('time', current?.endTime ?? '')}
+				/>
+				<Field.Error id="endTime-error" errors={t.endTime.issues()} />
 			</Field.Field>
 		</div>
 		<Field.Field>
 			<Field.Label for="effectiveFrom">{m.batch_change_from()}</Field.Label>
-			<Input id="effectiveFrom" {...t.effectiveFrom.as('date', data.today)} />
-			<Field.Description>{m.batch_change_hint()}</Field.Description>
+			<Input
+				autocomplete="off"
+				enterkeyhint="done"
+				id="effectiveFrom"
+				aria-describedby={t.effectiveFrom.issues()
+					? 'effectiveFrom-hint effectiveFrom-error'
+					: 'effectiveFrom-hint'}
+				{...t.effectiveFrom.as('date', data.today)}
+			/>
+			<Field.Description id="effectiveFrom-hint">{m.batch_change_hint()}</Field.Description>
+			<Field.Error id="effectiveFrom-error" errors={t.effectiveFrom.issues()} />
 		</Field.Field>
-		<ReasonField input={t.reason.as('text')} />
+		<ReasonField errors={t.reason.issues()} input={t.reason.as('text')} />
 		<SaveBar pending={timing.pending > 0} issues={t.allIssues()?.filter((i) => !i.path?.length)} />
 	</form>
 </Section>
 
 <Section title={m.batch_details()}>
-	<form {...details} class="flex flex-col gap-4 rounded-xl border p-4" novalidate>
+	<form
+		aria-label={m.batch_details()}
+		{...details}
+		class="flex flex-col gap-4 rounded-xl border p-4"
+		novalidate
+	>
 		<input {...d.id.as('hidden', batch.id)} />
 		<Field.Field data-invalid={d.name.issues() ? true : undefined}>
 			<Field.Label for="name">{m.batch_name()}</Field.Label>
-			<Input id="name" {...d.name.as('text', batch.name)} />
-			<Field.Error errors={d.name.issues()} />
+			<Input
+				autocomplete="off"
+				enterkeyhint="next"
+				id="name"
+				aria-describedby={d.name.issues() ? 'name-error' : undefined}
+				{...d.name.as('text', batch.name)}
+			/>
+			<Field.Error id="name-error" errors={d.name.issues()} />
 		</Field.Field>
 		<ChoiceCards
+			errors={d.eligibility.issues()}
 			legend={m.batch_eligibility()}
 			columns={1}
 			options={optionsOf(eligibilityLabel)}
@@ -76,7 +115,9 @@
 		<Field.Field>
 			<Field.Label for="instructorUserId">{m.batch_instructor()}</Field.Label>
 			<NativeSelect
+				autocomplete="off"
 				id="instructorUserId"
+				aria-describedby={d.instructorUserId.issues() ? 'instructorUserId-error' : undefined}
 				class="w-full"
 				{...d.instructorUserId.as('select', batch.instructorUserId ?? '')}
 			>
@@ -85,24 +126,38 @@
 					<NativeSelectOption value={teacher.userId}>{teacher.displayName}</NativeSelectOption>
 				{/each}
 			</NativeSelect>
+			<Field.Error id="instructorUserId-error" errors={d.instructorUserId.issues()} />
 		</Field.Field>
 		<Field.Field>
 			<Field.Label for="capacity">
 				{m.batch_capacity()} <span class="text-muted-foreground">({m.optional()})</span>
 			</Field.Label>
 			<Input
+				autocomplete="off"
+				enterkeyhint="next"
 				id="capacity"
+				aria-describedby={d.capacity.issues() ? 'capacity-hint capacity-error' : 'capacity-hint'}
 				inputmode="numeric"
 				{...d.capacity.as('text', batch.capacity ? String(batch.capacity) : '')}
 			/>
-			<Field.Description>{m.batch_capacity_hint()}</Field.Description>
+			<Field.Description id="capacity-hint">{m.batch_capacity_hint()}</Field.Description>
+			<Field.Error id="capacity-error" errors={d.capacity.issues()} />
 		</Field.Field>
 		<Field.Field>
 			<Field.Label for="activeUntil">
 				{m.batch_ends_on()} <span class="text-muted-foreground">({m.optional()})</span>
 			</Field.Label>
-			<Input id="activeUntil" {...d.activeUntil.as('date', batch.activeUntil ?? '')} />
-			<Field.Description>{m.batch_ends_on_hint()}</Field.Description>
+			<Input
+				autocomplete="off"
+				enterkeyhint="done"
+				id="activeUntil"
+				aria-describedby={d.activeUntil.issues()
+					? 'activeUntil-hint activeUntil-error'
+					: 'activeUntil-hint'}
+				{...d.activeUntil.as('date', batch.activeUntil ?? '')}
+			/>
+			<Field.Description id="activeUntil-hint">{m.batch_ends_on_hint()}</Field.Description>
+			<Field.Error id="activeUntil-error" errors={d.activeUntil.issues()} />
 		</Field.Field>
 		<SaveBar pending={details.pending > 0} issues={d.allIssues()?.filter((i) => !i.path?.length)} />
 	</form>

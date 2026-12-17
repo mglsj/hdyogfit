@@ -35,12 +35,12 @@
 		<Item.Root variant="outline" class="min-h-16">
 			{#snippet child({ props })}
 				<a href={r.href} {...props}>
-					<Item.Media variant="icon"><r.icon /></Item.Media>
+					<Item.Media variant="icon"><r.icon aria-hidden="true" /></Item.Media>
 					<Item.Content>
 						<Item.Title class="text-base">{reportTitle[r.key]()}</Item.Title>
 						<Item.Description>{reportHint[r.key]()}</Item.Description>
 					</Item.Content>
-					<Item.Actions><ChevronRight class="size-5" /></Item.Actions>
+					<Item.Actions><ChevronRight aria-hidden="true" class="size-5" /></Item.Actions>
 				</a>
 			{/snippet}
 		</Item.Root>

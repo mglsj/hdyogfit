@@ -75,10 +75,10 @@
 		href="/finance?month={shift(-1)}"
 		aria-label={m.money_prev_month()}
 	>
-		<ChevronLeft class="size-6" />
+		<ChevronLeft aria-hidden="true" class="size-6" />
 	</Button>
-	<span class="flex items-center gap-2 text-lg font-semibold">
-		{#if data.locked}<Lock class="size-4 text-muted-foreground" />{/if}
+	<span class="flex flex-wrap items-center gap-2 text-lg font-semibold wrap-anywhere">
+		{#if data.locked}<Lock aria-hidden="true" class="size-4 text-muted-foreground" />{/if}
 		{monthName}
 	</span>
 	{#if isFuture}
@@ -90,28 +90,28 @@
 			href="/finance?month={shift(1)}"
 			aria-label={m.money_next_month()}
 		>
-			<ChevronRight class="size-6" />
+			<ChevronRight aria-hidden="true" class="size-6" />
 		</Button>
 	{/if}
 </div>
 
-<div class="mb-6 grid grid-cols-2 gap-2">
-	<Button size="xl" href="/finance/pay" class="h-16 flex-col gap-0.5 text-base">
-		<HandCoins class="size-6" />
+<div class="paired-grid mb-6 grid gap-2">
+	<Button size="xl" href="/finance/pay" class="min-h-16 flex-col gap-0.5 text-base">
+		<HandCoins aria-hidden="true" class="size-6" />
 		{m.money_record_payment()}
 	</Button>
 	<Button
 		size="xl"
 		variant="outline"
 		href="/finance/expense"
-		class="h-16 flex-col gap-0.5 text-base"
+		class="min-h-16 flex-col gap-0.5 text-base"
 	>
-		<Receipt class="size-6" />
+		<Receipt aria-hidden="true" class="size-6" />
 		{m.money_add_expense()}
 	</Button>
 </div>
 
-<div class="mb-6 grid grid-cols-2 gap-2">
+<div class="paired-grid mb-6 grid gap-2">
 	{#snippet tile(label: string, amount: number, hint?: string, tone = '')}
 		<div class="flex flex-col gap-1 rounded-xl border bg-card p-3">
 			<span class="text-sm text-muted-foreground">{label}</span>
@@ -144,7 +144,7 @@
 {#if data.reminders.length}
 	<Section title={m.money_reminders()}>
 		{#each data.reminders as r (r.id)}
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				<Item.Content>
 					<Item.Title class="text-base">{r.title}</Item.Title>
 					<Item.Description>
@@ -162,7 +162,7 @@
 
 <Section title={m.money_who_owes()}>
 	{#each data.owing as o (o.party)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
 				<a href="/finance/payer/{encodeURIComponent(o.party)}" {...props}>
 					<Item.Content>
@@ -171,7 +171,7 @@
 					<span class="font-semibold text-amber-700 tabular-nums dark:text-amber-400">
 						{formatRupees(o.due)}
 					</span>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -187,7 +187,7 @@
 
 <Section title={m.money_expenses_list()}>
 	{#each data.expenses as e (e.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card {e.reversedAt ? 'opacity-60' : ''}">
+		<Item.Root variant="outline" class="bg-card {e.reversedAt ? 'opacity-60' : ''}">
 			<Item.Content>
 				<Item.Title class="text-base {e.reversedAt ? 'line-through' : ''}">
 					{categoryName(e)}{e.payee ? ` · ${e.payee}` : ''}
@@ -228,23 +228,23 @@
 <Section title={m.money_tools()}>
 	<div class="grid gap-2">
 		<Button variant="outline" size="xl" href="/finance/reports" class="justify-start">
-			<Sheet data-icon="inline-start" />{m.dash_reports()}
+			<Sheet aria-hidden="true" data-icon="inline-start" />{m.dash_reports()}
 		</Button>
 		<Button variant="outline" size="xl" href="/finance/money" class="justify-start">
-			<Landmark data-icon="inline-start" />{m.money_owner_money()}
+			<Landmark aria-hidden="true" data-icon="inline-start" />{m.money_owner_money()}
 		</Button>
 		<Button variant="outline" size="xl" href="/finance/packages" class="justify-start">
-			<Tag data-icon="inline-start" />{m.money_prices()}
+			<Tag aria-hidden="true" data-icon="inline-start" />{m.money_prices()}
 		</Button>
 		<Button variant="outline" size="xl" href="/finance/settings" class="justify-start">
-			<Settings data-icon="inline-start" />{m.money_settings()}
+			<Settings aria-hidden="true" data-icon="inline-start" />{m.money_settings()}
 		</Button>
 	</div>
 </Section>
 
 {#if data.locked}
 	<Alert.Root class="mb-6">
-		<Lock />
+		<Lock aria-hidden="true" />
 		<Alert.Title>{m.money_locked()}</Alert.Title>
 		<Alert.Description class="flex flex-col gap-3">
 			<p>{m.money_locked_hint()}</p>
@@ -262,7 +262,7 @@
 			</Alert.Root>
 		{/if}
 		<Button variant="outline" size="lg" class="self-start" disabled={lockBusy} onclick={lock}>
-			<Lock data-icon="inline-start" />{m.money_lock()}
+			<Lock aria-hidden="true" data-icon="inline-start" />{m.money_lock()}
 		</Button>
 	</div>
 {/if}

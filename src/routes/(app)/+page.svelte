@@ -27,7 +27,7 @@
 	<FamilyHome />
 {:else if data.role === 'owner'}
 	<Tabs.Root bind:value={view}>
-		<Tabs.List class="mb-6 grid h-12 w-full grid-cols-2">
+		<Tabs.List class="mb-6 grid min-h-12 w-full grid-cols-2">
 			<Tabs.Trigger value="studio" class="text-base">{m.dashboard_studio()}</Tabs.Trigger>
 			<Tabs.Trigger value="finance" class="text-base">{m.dashboard_finance()}</Tabs.Trigger>
 		</Tabs.List>

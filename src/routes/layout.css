@@ -126,23 +126,176 @@
 	* {
 		@apply border-border outline-ring/50;
 	}
-	body {
-		@apply bg-background text-foreground;
-	}
-	/* Taller, easier-to-tap form controls everywhere. */
-	[data-slot='input'],
-	[data-slot='native-select'] {
-		height: 2.75rem;
-		font-size: 1rem;
-	}
-	[data-slot='textarea'] {
-		font-size: 1rem;
-	}
+
 	html {
 		@apply font-sans;
-		/* The phone's own text size setting already scales this (text-scale meta in app.html),
-		   so start from the normal size: a bigger base on top made large-text phones too zoomed. */
-		font-size: 100%;
-		-webkit-tap-highlight-color: transparent;
+		--nav-space: calc(4.5rem + env(safe-area-inset-bottom));
+		scroll-padding-bottom: calc(var(--nav-space) + 1rem);
+		-webkit-tap-highlight-color: color-mix(in srgb, var(--primary) 12%, transparent);
+	}
+	@media (min-width: 48rem) {
+		html {
+			--nav-space: env(safe-area-inset-bottom);
+		}
+	}
+	html:has(.save-bar, .add-member) {
+		scroll-padding-bottom: calc(var(--nav-space) + 6rem);
+	}
+	html:has(.roster-status) {
+		scroll-padding-top: 7rem;
+	}
+	body {
+		@apply bg-background text-foreground;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+		overflow-wrap: break-word;
+	}
+	:where(h1, h2, h3, h4, h5, h6) {
+		text-wrap: balance;
+		scroll-margin-top: 1rem;
+	}
+	p {
+		text-wrap: pretty;
+	}
+	:where(a, button, input, select, textarea, label, summary) {
+		touch-action: manipulation;
+	}
+	:where(.flex > *, .grid > *, fieldset, [data-slot='item-content']) {
+		min-width: 0;
+	}
+	:where(.paired-grid) {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, max(12rem, 46%)), 1fr));
+	}
+}
+
+/* Unlayered so these defaults also cover the utility classes on generated controls. */
+:where(:focus-visible) {
+	outline: 3px solid var(--ring);
+	outline-offset: 2px;
+}
+:where(
+	[data-slot='button'],
+	[data-slot='badge'],
+	[data-slot='tabs-trigger'],
+	[data-slot='toggle-group-item'],
+	[data-slot='tabs-list'],
+	[data-slot='alert-dialog-cancel'],
+	[data-slot='alert-dialog-action']
+) {
+	height: auto;
+	white-space: normal;
+	overflow-wrap: break-word;
+	transition-property: color, background-color, border-color, box-shadow;
+}
+:where([data-slot='button'], [data-slot='tabs-trigger'], [data-slot='toggle-group-item']) {
+	min-height: max(48px, 3rem);
+	padding-block: 0.5rem;
+	text-align: center;
+}
+:where([data-slot='button'][aria-label]:has(> svg:only-child)) {
+	min-width: 48px;
+}
+
+:where(
+	[data-slot='button']:not(.add-member),
+	[data-slot='badge'],
+	[data-slot='tabs-trigger'],
+	[data-slot='toggle-group-item'],
+	[data-slot='alert-dialog-action'],
+	[data-slot='alert-dialog-cancel']
+) {
+	max-width: 100%;
+}
+:where([data-slot='empty']) {
+	padding-inline: min(6vw, 3rem);
+}
+:where([data-slot='button'].min-h-16) {
+	min-height: 4rem;
+}
+
+:where([data-slot='field-label'], summary) {
+	flex-wrap: wrap;
+}
+:where([data-slot='toggle-group']) {
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+:where([data-slot='toggle-group-item']) {
+	flex-basis: 4rem;
+}
+:where([data-slot='native-select-wrapper']) {
+	width: 100%;
+	max-width: 100%;
+}
+:where([data-slot='input'], [data-slot='native-select'], [data-slot='textarea']) {
+	min-height: max(48px, 3rem);
+	height: auto;
+	max-width: 100%;
+	font-size: max(1rem, 1em);
+}
+:where([data-slot='input'].text-xl) {
+	font-size: 1.25rem;
+	min-height: 3.5rem;
+}
+:where([data-slot='textarea'].min-h-40) {
+	min-height: 10rem;
+}
+:where([data-slot='native-select']) {
+	background-color: var(--background);
+	color: var(--foreground);
+	text-overflow: ellipsis;
+}
+:where([data-slot='item-content']) {
+	flex: 1 1 min(8rem, 100%);
+}
+:where([data-slot='item-actions'], [data-slot='item-title']) {
+	max-width: 100%;
+	flex-wrap: wrap;
+}
+:where([data-slot='item-title'], [data-slot='item-description']) {
+	-webkit-line-clamp: unset;
+	overflow: visible;
+}
+:where(
+	[data-slot='drawer-content'],
+	[data-slot='sheet-content'],
+	[data-slot='alert-dialog-content'],
+	[data-slot='dialog-content']
+) {
+	overscroll-behavior: contain;
+	overflow-y: auto;
+	max-height: 90vh;
+	max-height: 90dvh;
+	padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+:where([data-slot='alert-dialog-content']) {
+	grid-template-columns: minmax(0, 1fr);
+	padding-inline: min(5vw, 1.5rem);
+}
+:where([data-slot='alert-dialog-footer']) {
+	flex-wrap: wrap;
+}
+:where(.report-table :is(th, td):first-child) {
+	max-width: min(14rem, 40vw);
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+:where(.report-table :is(a, button)) {
+	display: inline-flex;
+	align-items: center;
+	min-height: 48px;
+}
+@media (max-height: 32rem) {
+	:where(.save-bar, .roster-status) {
+		position: static;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	:where(*),
+	:where(*)::before,
+	:where(*)::after {
+		animation-duration: 0.01ms;
+		animation-iteration-count: 1;
+		transition-duration: 0s;
+		scroll-behavior: auto;
 	}
 }

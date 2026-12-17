@@ -103,7 +103,7 @@
 		locale={getLocale() === 'hi' ? 'hi-IN' : 'en-IN'}
 		weekdayFormat="short"
 		fixedWeeks
-		class="w-full rounded-xl border bg-card p-2 [--cell-size:--spacing(11)]"
+		class="w-full min-w-0 rounded-xl border bg-card p-1 [--cell-size:3rem] [&_[data-calendar-header]]:h-auto [&_[data-calendar-header]]:min-h-12 [&_[data-calendar-heading]]:text-center [&_[data-calendar-heading]]:wrap-anywhere [&_td]:h-auto [&_th]:wrap-anywhere [&_tr>*]:min-w-0 [&_tr>*]:flex-1"
 	>
 		{#snippet day({ day: date, outsideMonth }: { day: DateValue; outsideMonth: boolean })}
 			{@const iso = date.toString()}
@@ -115,7 +115,7 @@
 			})}
 			<CalendarPrimitive.Day
 				class={cn(
-					'flex size-(--cell-size) flex-col items-center justify-center gap-0.5 rounded-lg text-sm leading-none select-none',
+					'flex min-h-(--cell-size) w-full flex-col items-center justify-center gap-0.5 rounded-lg text-sm leading-none select-none',
 					'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 					'data-[disabled]:opacity-40',
 					onPick &&
@@ -144,7 +144,7 @@
 			{@const style = look({ date: '0000-00-00', status: item.status, batchName: null })}
 			<li class="flex items-center gap-2">
 				<span class={cn('flex size-6 items-center justify-center rounded-md', style.class)}>
-					{#if style.icon}<style.icon class="size-3.5" />{/if}
+					{#if style.icon}<style.icon aria-hidden="true" class="size-3.5" />{/if}
 				</span>
 				{item.label()}
 			</li>

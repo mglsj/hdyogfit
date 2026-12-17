@@ -8,13 +8,13 @@
 <main class="flex min-h-dvh items-center justify-center p-6">
 	<Empty.Root>
 		<Empty.Header>
-			<Empty.Title>
+			<h1 class="text-xl font-semibold">
 				{page.status === 404
 					? m.not_found()
 					: page.status === 403
 						? m.not_allowed()
 						: m.something_wrong()}
-			</Empty.Title>
+			</h1>
 		</Empty.Header>
 		<Empty.Content>
 			<Button href="/" size="xl">{m.go_home()}</Button>

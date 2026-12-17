@@ -27,13 +27,16 @@
 		{#each home.notices as notice, i (i)}
 			<div class="flex items-start gap-3 rounded-xl border bg-card p-4">
 				{#if notice.kind === 'announcement'}
-					<Megaphone class="mt-0.5 size-5 shrink-0 text-primary" />
+					<Megaphone aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-primary" />
 					<div class="min-w-0">
 						<p class="font-medium">{notice.title}</p>
 						{#if notice.body}<p class="whitespace-pre-line">{notice.body}</p>{/if}
 					</div>
 				{:else if notice.kind === 'dues'}
-					<IndianRupee class="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-400" />
+					<IndianRupee
+						aria-hidden="true"
+						class="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-400"
+					/>
 					<div class="flex min-w-0 grow flex-col gap-3">
 						<p class="font-medium">
 							{m.portal_dues({ amount: formatRupees(notice.amount), name: notice.name })}
@@ -41,12 +44,12 @@
 						<Button href="/my/fees" size="lg">{m.portal_see_fees()}</Button>
 					</div>
 				{:else if notice.kind === 'renewal'}
-					<CalendarClock class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+					<CalendarClock aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
 					<p class="font-medium">
 						{m.portal_renewal({ name: notice.fullName, date: day(notice.date) })}
 					</p>
 				{:else}
-					<CalendarX class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+					<CalendarX aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
 					<div>
 						<p class="font-medium">{day(notice.date)}</p>
 						<p>
@@ -67,7 +70,7 @@
 	{#each home.members as member (member.id)}
 		<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
 			<div class="flex items-center gap-3">
-				<Avatar.Root class="size-12">
+				<Avatar.Root aria-hidden="true" class="size-12">
 					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
 						{initials(member.fullName)}
 					</Avatar.Fallback>
@@ -93,7 +96,7 @@
 				{/if}
 			</p>
 			<Button href="/my/attendance/{member.id}" variant="outline" size="lg">
-				<CalendarCheck data-icon="inline-start" />{m.portal_classes()}
+				<CalendarCheck aria-hidden="true" data-icon="inline-start" />{m.portal_classes()}
 			</Button>
 		</div>
 	{:else}
@@ -105,6 +108,6 @@
 
 {#if home.members.length}
 	<Button href="/my/fees" size="xl" class="w-full">
-		<IndianRupee data-icon="inline-start" />{m.portal_fees_title()}
+		<IndianRupee aria-hidden="true" data-icon="inline-start" />{m.portal_fees_title()}
 	</Button>
 {/if}

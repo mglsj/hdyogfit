@@ -10,6 +10,19 @@
 		issues,
 		label = m.save()
 	}: { pending: boolean; issues?: { message: string }[]; label?: string } = $props();
+
+	let bar: HTMLDivElement;
+	// Only move focus after a submission, never as someone types.
+	let wasPending = false;
+	$effect(() => {
+		if (wasPending && !pending) {
+			const invalid = bar.closest('form')?.querySelector<HTMLElement>('[aria-invalid="true"]');
+			const details = invalid?.closest('details');
+			if (details) details.open = true;
+			invalid?.focus();
+		}
+		wasPending = pending;
+	});
 </script>
 
 {#if issues?.length}
@@ -21,9 +34,13 @@
 {/if}
 
 <div
-	class="sticky bottom-20 z-30 -mx-4 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
+	bind:this={bar}
+	class="save-bar sticky bottom-(--nav-space) z-30 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
 >
-	<Button type="submit" size="xl" class="w-full" disabled={pending}>
-		{#if pending}<Spinner data-icon="inline-start" />{m.saving()}{:else}{label}{/if}
+	<Button aria-live="polite" type="submit" size="xl" class="w-full" disabled={pending}>
+		{#if pending}<Spinner
+				aria-hidden="true"
+				data-icon="inline-start"
+			/>{m.saving()}{:else}{label}{/if}
 	</Button>
 </div>

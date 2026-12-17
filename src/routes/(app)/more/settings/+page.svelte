@@ -18,6 +18,7 @@
 	class="flex flex-col gap-6"
 >
 	<ChoiceCards
+		errors={f.locale.issues()}
 		legend={m.settings_language()}
 		options={[
 			{ value: 'hi', label: 'हिंदी' },
@@ -28,6 +29,7 @@
 
 	{#if settings.role === 'owner'}
 		<ChoiceCards
+			errors={f.defaultDashboard.issues()}
 			legend={m.settings_dashboard()}
 			options={[
 				{ value: 'studio', label: m.dashboard_studio() },

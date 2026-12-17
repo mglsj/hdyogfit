@@ -27,15 +27,26 @@ export function socialProviders(env: AuthProviderEnv) {
 	};
 }
 
-/** Always installed so the API is typed; it has no providers unless AUTH_PROVIDER is `oidc`. */
+/**
+ * Always installed so the API is typed; it has no providers unless AUTH_PROVIDER is `oidc`.
+ * The stand-in is Dex, so its endpoints are spelled out from the issuer rather than discovered:
+ * discovery would run while the Worker starts, where Cloudflare forbids network calls, so the
+ * provider was skipped until a later retry.
+ */
 export function oidcPlugin(env: AuthProviderEnv) {
+	const issuer = (env.OIDC_DISCOVERY_URL ?? '').replace(
+		/\/\.well-known\/openid-configuration$/,
+		''
+	);
 	return genericOAuth({
 		config:
 			env.AUTH_PROVIDER === 'oidc'
 				? [
 						{
 							providerId: OIDC_PROVIDER_ID,
-							discoveryUrl: env.OIDC_DISCOVERY_URL ?? '',
+							authorizationUrl: `${issuer}/auth`,
+							tokenUrl: `${issuer}/token`,
+							userInfoUrl: `${issuer}/userinfo`,
 							clientId: env.OIDC_CLIENT_ID ?? '',
 							clientSecret: env.OIDC_CLIENT_SECRET,
 							scopes: ['openid', 'email', 'profile'],

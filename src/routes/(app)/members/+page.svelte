@@ -20,27 +20,35 @@
 	{#snippet actions()}
 		{#if canAdd}
 			<Button href="/members/new" class="hidden md:inline-flex" size="lg">
-				<UserPlus data-icon="inline-start" />
+				<UserPlus aria-hidden="true" data-icon="inline-start" />
 				{m.member_add()}
 			</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
 
-<div class="relative mb-4">
+<search class="relative mb-4">
 	<Search
+		aria-hidden="true"
 		class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
 	/>
 	<Input
+		name="search"
+		autocomplete="off"
+		inputmode="search"
+		spellcheck={false}
+		autocapitalize="none"
+		autocorrect="off"
+		enterkeyhint="search"
 		type="search"
 		placeholder={m.members_search()}
 		aria-label={m.members_search()}
 		bind:value={search}
 		class="pl-10"
 	/>
-</div>
+</search>
 
-<div class="flex flex-col gap-2">
+<div class="flex flex-col gap-2 pb-20 md:pb-0">
 	{#each members as member (member.id)}
 		<MemberRow {member} detail={member.batchName} />
 	{:else}
@@ -58,10 +66,10 @@
 	<Button
 		href="/members/new"
 		size="xl"
-		class="fixed right-4 bottom-24 z-30 rounded-full shadow-lg md:hidden"
+		class="add-member fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(var(--nav-space)+1rem)] z-30 max-w-[calc(100%-2rem)] rounded-full shadow-lg md:hidden"
 		aria-label={m.member_add()}
 	>
-		<UserPlus data-icon="inline-start" />
+		<UserPlus aria-hidden="true" data-icon="inline-start" />
 		{m.member_add()}
 	</Button>
 {/if}

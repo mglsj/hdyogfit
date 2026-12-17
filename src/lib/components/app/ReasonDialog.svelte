@@ -51,23 +51,35 @@
 		</AlertDialog.Header>
 		<div class="flex flex-col gap-2">
 			<Label for="reason-dialog">{m.reason_label()}</Label>
-			<Input id="reason-dialog" class="h-12 text-base" bind:value={reason} />
+			<Input
+				name="reason-dialog"
+				type="text"
+				autocomplete="off"
+				enterkeyhint="done"
+				id="reason-dialog"
+				aria-describedby={problem ? 'reason-problem' : undefined}
+				class="min-h-12 text-base"
+				bind:value={reason}
+			/>
 		</div>
 		{#if problem}
-			<Alert.Root variant="destructive">
+			<Alert.Root id="reason-problem" variant="destructive">
 				<Alert.Description>{problem}</Alert.Description>
 			</Alert.Root>
 		{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
 			<Button
-				class="h-12"
+				class="min-h-12"
 				variant={destructive ? 'destructive' : 'default'}
+				aria-live="polite"
 				disabled={busy || !reason.trim()}
 				onclick={confirm}
 			>
-				{#if busy}<Spinner data-icon="inline-start" />{/if}
-				{confirmLabel}
+				{#if busy}<Spinner
+						aria-hidden="true"
+						data-icon="inline-start"
+					/>{m.saving()}{:else}{confirmLabel}{/if}
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

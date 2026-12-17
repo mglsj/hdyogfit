@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Field from '#lib/components/ui/field/index.js';
 	import X from '@lucide/svelte/icons/x';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -38,7 +39,7 @@
 {#if person.role === 'client'}
 	<Section title={m.access_can_see()}>
 		{#each person.members as grant (grant.memberId)}
-			<Item.Root variant="outline" class="flex-nowrap bg-card">
+			<Item.Root variant="outline" class="bg-card">
 				<Item.Content><Item.Title class="text-base">{grant.fullName}</Item.Title></Item.Content>
 				<Item.Actions>
 					<Button
@@ -49,7 +50,7 @@
 						onclick={() =>
 							run(() => removeMemberAccess({ userId: person.userId, memberId: grant.memberId }))}
 					>
-						<X />
+						<X aria-hidden="true" />
 					</Button>
 				</Item.Actions>
 			</Item.Root>
@@ -58,11 +59,13 @@
 		{/each}
 
 		{#if data.otherMembers.length}
-			<form {...give} class="flex gap-2">
+			<form {...give} class="flex flex-col gap-2 sm:flex-row">
 				<input {...give.fields.userId.as('hidden', person.userId)} />
 				<NativeSelect
+					autocomplete="off"
 					class="w-full"
 					aria-label={m.access_give()}
+					aria-describedby={give.fields.memberId.issues() ? 'member-error' : undefined}
 					{...give.fields.memberId.as('select')}
 				>
 					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
@@ -70,10 +73,11 @@
 						<NativeSelectOption value={member.id}>{member.fullName}</NativeSelectOption>
 					{/each}
 				</NativeSelect>
-				<Button type="submit" size="lg" class="h-11" disabled={give.pending > 0}>
+				<Button type="submit" size="lg" class="min-h-11" disabled={give.pending > 0}>
 					{m.access_give()}
 				</Button>
 			</form>
+			<Field.Error id="member-error" errors={give.fields.memberId.issues()} />
 		{/if}
 	</Section>
 {/if}

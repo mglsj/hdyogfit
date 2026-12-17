@@ -28,7 +28,7 @@
 </script>
 
 <Button href="/members/new" size="xl" class="mb-6 w-full">
-	<UserPlus data-icon="inline-start" />
+	<UserPlus aria-hidden="true" data-icon="inline-start" />
 	{m.home_add_member()}
 </Button>
 
@@ -36,7 +36,7 @@
 
 {#each staff.notices as notice (notice.id)}
 	<div class="mb-4 flex items-start gap-3 rounded-xl border bg-card p-4">
-		<Megaphone class="mt-0.5 size-5 shrink-0 text-primary" />
+		<Megaphone aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-primary" />
 		<div class="min-w-0">
 			<p class="font-medium">{notice.title}</p>
 			{#if notice.body}<p class="whitespace-pre-line">{notice.body}</p>{/if}
@@ -56,7 +56,7 @@
 	<Section title={m.home_calendar()}>
 		{#each staff.calendarChanges as c (c.id)}
 			<div class="flex items-start gap-3 rounded-xl border bg-card p-4">
-				<CalendarX class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+				<CalendarX aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
 				<div>
 					<p class="font-medium">{formatDate(c.date, { weekday: 'long', year: undefined })}</p>
 					<p>{c.batchName ?? m.home_whole_studio()} · {changeText(c)}</p>
@@ -72,7 +72,7 @@
 		<MemberRow {member} detail={formatDayMonth(member.dateOfBirth!)}>
 			{#snippet trailing()}
 				<Badge variant={member.inDays === 0 ? 'default' : 'secondary'}>
-					<Cake />
+					<Cake aria-hidden="true" />
 					{birthdayLabel(member.inDays)}
 				</Badge>
 			{/snippet}

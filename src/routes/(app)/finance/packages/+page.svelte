@@ -16,7 +16,7 @@
 
 <Section title={m.packages_title()}>
 	{#each data.packages as pkg (pkg.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
 				<a href="/finance/packages/{pkg.id}" {...props}>
 					<Item.Content>
@@ -41,7 +41,7 @@
 							</Item.Description>
 						{/if}
 					</Item.Content>
-					<ChevronRight class="size-5 shrink-0 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>

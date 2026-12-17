@@ -64,7 +64,7 @@
 
 {#if record.locked}
 	<Alert.Root class="mb-4">
-		<Lock />
+		<Lock aria-hidden="true" />
 		<Alert.Description>{m.attcal_fix_locked()}</Alert.Description>
 	</Alert.Root>
 {/if}
@@ -107,7 +107,7 @@
 					<li class="flex flex-col gap-2">
 						<span class="font-medium" id="class-{option.batchId}">{option.batchName}</span>
 						<div
-							class="grid grid-cols-2 gap-2"
+							class="paired-grid grid gap-2"
 							role="group"
 							aria-labelledby="class-{option.batchId}"
 						>

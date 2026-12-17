@@ -40,7 +40,7 @@
 </h2>
 <ul class="flex flex-col divide-y rounded-xl border bg-card">
 	{#each marked as day (day.date)}
-		<li class="flex items-center justify-between gap-3 p-4">
+		<li class="flex flex-wrap items-center justify-between gap-3 p-4">
 			<span>
 				<span class="block font-medium">{formatDate(day.date, { year: undefined })}</span>
 				<span class="text-sm text-muted-foreground">{day.batchName}</span>

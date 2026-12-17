@@ -45,12 +45,12 @@
 
 <div class="flex flex-col gap-2">
 	{#each links as link (link.href)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
 				<a href={link.href} {...props}>
-					<Item.Media variant="icon"><link.icon class="size-6" /></Item.Media>
+					<Item.Media variant="icon"><link.icon aria-hidden="true" class="size-6" /></Item.Media>
 					<Item.Content><Item.Title class="text-base">{link.label}</Item.Title></Item.Content>
-					<ChevronRight class="size-5 text-muted-foreground" />
+					<ChevronRight aria-hidden="true" class="size-5 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
@@ -59,7 +59,7 @@
 
 <form method="POST" action="/logout" class="mt-8" onsubmit={signOut}>
 	<Button type="submit" variant="outline" size="xl" class="w-full">
-		<LogOut data-icon="inline-start" />
+		<LogOut aria-hidden="true" data-icon="inline-start" />
 		{m.sign_out()}
 	</Button>
 </form>

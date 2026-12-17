@@ -17,7 +17,7 @@
 		</p>{/if}
 	{#if data.configured}
 		<Button href="/more/backup/download" download size="xl" class="w-full">
-			<Download data-icon="inline-start" />{m.backup_download()}
+			<Download aria-hidden="true" data-icon="inline-start" />{m.backup_download()}
 		</Button>
 	{:else}
 		<Alert.Root><Alert.Description>{m.backup_missing()}</Alert.Description></Alert.Root>

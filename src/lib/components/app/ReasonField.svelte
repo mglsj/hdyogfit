@@ -5,11 +5,19 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** Optional "why the change?" box; the answer goes into the audit log. */
-	let { input }: { input: ComponentProps<typeof Input> } = $props();
+	let { input, errors }: { input: ComponentProps<typeof Input>; errors?: { message: string }[] } =
+		$props();
 </script>
 
 <Field.Field>
 	<Field.Label for="reason">{m.form_reason()}</Field.Label>
-	<Input id="reason" {...input} />
-	<Field.Description>{m.form_reason_hint()}</Field.Description>
+	<Input
+		autocomplete="off"
+		enterkeyhint="done"
+		id="reason"
+		aria-describedby={errors?.length ? 'reason-hint reason-error' : 'reason-hint'}
+		{...input}
+	/>
+	<Field.Description id="reason-hint">{m.form_reason_hint()}</Field.Description>
+	<Field.Error id="reason-error" {errors} />
 </Field.Field>

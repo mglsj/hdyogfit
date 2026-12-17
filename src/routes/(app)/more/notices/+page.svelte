@@ -41,17 +41,17 @@
 <p class="-mt-3 mb-4 text-muted-foreground">{m.notices_hint()}</p>
 
 <Button href="/more/notices/new" size="xl" class="mb-6 w-full">
-	<Plus data-icon="inline-start" />
+	<Plus aria-hidden="true" data-icon="inline-start" />
 	{m.notices_add()}
 </Button>
 
 <div class="flex flex-col gap-2">
 	{#each data.notices as notice (notice.id)}
-		<Item.Root variant="outline" class="flex-nowrap bg-card">
+		<Item.Root variant="outline" class="bg-card">
 			<Item.Content class="min-w-0">
 				<Item.Title class="text-base">{notice.title}</Item.Title>
 				{#if notice.body}
-					<Item.Description class="line-clamp-3 text-foreground">{notice.body}</Item.Description>
+					<Item.Description class="text-foreground">{notice.body}</Item.Description>
 				{/if}
 				<Item.Description class="flex flex-wrap items-center gap-2">
 					<Badge variant={when(notice) === m.notices_showing() ? 'default' : 'secondary'}>
@@ -68,7 +68,7 @@
 					aria-label={m.notices_remove()}
 					onclick={() => (removing = notice.id)}
 				>
-					<Trash />
+					<Trash aria-hidden="true" />
 				</Button>
 			</Item.Actions>
 		</Item.Root>
@@ -89,9 +89,9 @@
 			<AlertDialog.Description class="text-base">{m.notices_remove_text()}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
-				class="h-12 bg-destructive text-white hover:bg-destructive/90"
+				class="min-h-12 bg-destructive text-white hover:bg-destructive/90"
 				disabled={busy}
 				onclick={remove}
 			>

@@ -88,23 +88,30 @@
 	<YearSwitch {fy} {current} href={(next: string) => link({ fy: next })} />
 
 	<ToggleGroup.Root
+		aria-label={m.form_category()}
 		type="single"
 		variant="outline"
 		value={group || 'all'}
 		onValueChange={(v: string) => v && choose({ group: v === 'all' ? '' : v })}
 		class="w-full"
 	>
-		<ToggleGroup.Item value="all" class="h-11 flex-1">{m.filter_all()}</ToggleGroup.Item>
-		<ToggleGroup.Item value="junior" class="h-11 flex-1">{m.category_junior()}</ToggleGroup.Item>
-		<ToggleGroup.Item value="senior" class="h-11 flex-1">{m.category_senior()}</ToggleGroup.Item>
+		<ToggleGroup.Item value="all" class="min-h-11 flex-1">{m.filter_all()}</ToggleGroup.Item>
+		<ToggleGroup.Item value="junior" class="min-h-11 flex-1">
+			{m.category_junior()}
+		</ToggleGroup.Item>
+		<ToggleGroup.Item value="senior" class="min-h-11 flex-1">
+			{m.category_senior()}
+		</ToggleGroup.Item>
 	</ToggleGroup.Root>
 
-	<div class="grid grid-cols-2 gap-2">
+	<div class="paired-grid grid gap-2">
 		<div class="flex flex-col gap-1">
 			<Label for="batch">{m.filter_batch()}</Label>
 			<NativeSelect.Root
+				name="batch"
+				autocomplete="off"
 				id="batch"
-				class="h-11 w-full"
+				class="min-h-11 w-full"
 				value={batchId}
 				onchange={(e: SelectChange) => choose({ batch: e.currentTarget.value })}
 			>
@@ -117,8 +124,10 @@
 		<div class="flex flex-col gap-1">
 			<Label for="package">{m.filter_package()}</Label>
 			<NativeSelect.Root
+				name="package"
+				autocomplete="off"
 				id="package"
-				class="h-11 w-full"
+				class="min-h-11 w-full"
 				value={packageId}
 				onchange={(e: SelectChange) => choose({ package: e.currentTarget.value })}
 			>

@@ -58,7 +58,7 @@
 			size="xl"
 			class="justify-start"
 		>
-			<IndianRupee data-icon="inline-start" />{m.member_fees()}
+			<IndianRupee aria-hidden="true" data-icon="inline-start" />{m.member_fees()}
 		</Button>
 	</Section>
 
@@ -68,9 +68,9 @@
 				<AlertDialog.Title>{m.plan_end_confirm()}</AlertDialog.Title>
 			</AlertDialog.Header>
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel class="h-12">{m.cancel()}</AlertDialog.Cancel>
+				<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
 				<AlertDialog.Action
-					class="h-12"
+					class="min-h-12"
 					onclick={async () => {
 						if (plan) await stopPlan({ membershipId: plan.id, memberId });
 						confirmEnd = false;
