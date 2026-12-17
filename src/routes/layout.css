@@ -140,8 +140,9 @@
 	}
 	html {
 		@apply font-sans;
-		/* Bigger base size: every rem-based control grows for easy tapping and reading. */
-		font-size: 112.5%;
+		/* The phone's own text size setting already scales this (text-scale meta in app.html),
+		   so start from the normal size: a bigger base on top made large-text phones too zoomed. */
+		font-size: 100%;
 		-webkit-tap-highlight-color: transparent;
 	}
 }

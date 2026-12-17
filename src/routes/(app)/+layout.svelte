@@ -48,24 +48,24 @@
 		<ul class="flex">
 			{#each items as item (item.href)}
 				{@const active = isActive(item, page.url.pathname)}
-				<li class="flex-1">
+				<li class="min-w-0 flex-1">
 					<a
 						href={item.href}
 						aria-current={active ? 'page' : undefined}
 						class={cn(
-							'flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium',
+							'flex min-h-16 flex-col items-center justify-center gap-1 py-1 text-xs font-medium',
 							active ? 'text-primary' : 'text-muted-foreground'
 						)}
 					>
 						<span
 							class={cn(
-								'flex h-8 w-14 items-center justify-center rounded-full',
+								'flex h-8 w-full max-w-14 items-center justify-center rounded-full',
 								active && 'bg-accent'
 							)}
 						>
 							<item.icon class="size-6" />
 						</span>
-						{item.label()}
+						<span class="max-w-full truncate px-0.5">{item.label()}</span>
 					</a>
 				</li>
 			{/each}
