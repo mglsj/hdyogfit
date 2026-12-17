@@ -117,3 +117,28 @@ test('a class opened from the list still opens after a reload without signal', a
 	await expect(tick(page, 'Meera Mehta')).toBeVisible();
 	await context.setOffline(false);
 });
+
+test('an owner fixes a day on a member’s attendance calendar', async ({ page }, info) => {
+	const name = `Calendar Cara ${info.project.name}`;
+	const id = await addMember(name, 'Morning');
+	await signIn(page, 'owner');
+	await page.goto(`/members/${id}`);
+	await page.getByRole('link', { name: 'See attendance' }).click();
+	await expect(page.getByRole('heading', { name: 'Attendance calendar' })).toBeVisible();
+
+	// Today has a Morning class nobody marked yet.
+	const today = page.locator('[data-bits-day][data-today]');
+	await expect(today).toHaveAccessibleName(/: Not marked$/);
+	await today.click();
+	await expect(page.getByText('What really happened on this day?')).toBeVisible();
+	await page
+		.getByRole('group', { name: 'Morning' })
+		.getByRole('button', { name: 'Came', exact: true })
+		.click();
+	await expect(today).toHaveAccessibleName(/: Came$/);
+	await expect(page.getByText('Came 1 · Missed 0')).toBeVisible();
+
+	const database = await e2eDatabase();
+	const rows = await database.db.select().from(attendance).where(eq(attendance.memberId, id));
+	expect(rows.map((r) => r.status)).toEqual(['present']);
+});

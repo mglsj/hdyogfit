@@ -112,15 +112,23 @@ describe('attendance review', () => {
 		const { id: memberId } = await registerMember(database, owner, base);
 		const { session } = await openRoster(database, owner, batchId, '2026-06-01');
 		await closeSession(database, owner, session.id);
-		await applyMarks(database, owner, '2026-06-01', [
-			{
-				opId: crypto.randomUUID(),
-				sessionId: session.id,
-				memberId,
-				intended: 'present',
-				baseVersion: 1
-			}
-		]);
+		// A teacher's mark after the class was closed waits for an owner.
+		const teacher = { ...instructor, batchIds: [batchId] };
+		await applyMarks(
+			database,
+			teacher,
+			'2026-06-01',
+			[
+				{
+					opId: crypto.randomUUID(),
+					sessionId: session.id,
+					memberId,
+					intended: 'present',
+					baseVersion: 1
+				}
+			],
+			'2026-06-01'
+		);
 		const [review] = await attendanceReviews(database.db, owner);
 		expect(review).toMatchObject({
 			fullName: 'Meera Mehta',
@@ -138,15 +146,23 @@ describe('attendance review', () => {
 		const { id: memberId } = await registerMember(database, owner, base);
 		const { session } = await openRoster(database, owner, batchId, '2026-06-01');
 		await closeSession(database, owner, session.id);
-		await applyMarks(database, owner, '2026-06-01', [
-			{
-				opId: crypto.randomUUID(),
-				sessionId: session.id,
-				memberId,
-				intended: 'present',
-				baseVersion: 1
-			}
-		]);
+		// A teacher's mark after the class was closed waits for an owner.
+		const teacher = { ...instructor, batchIds: [batchId] };
+		await applyMarks(
+			database,
+			teacher,
+			'2026-06-01',
+			[
+				{
+					opId: crypto.randomUUID(),
+					sessionId: session.id,
+					memberId,
+					intended: 'present',
+					baseVersion: 1
+				}
+			],
+			'2026-06-01'
+		);
 		const [review] = await attendanceReviews(database.db, owner);
 		await resolveAttendanceReview(database, owner, review.id, 'dismiss');
 		const after = await openRoster(database, owner, batchId, '2026-06-01');

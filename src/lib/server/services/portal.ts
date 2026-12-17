@@ -1,11 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
-	attendance,
 	batch,
 	bill,
 	calendarException,
-	classSession,
 	member,
 	membership,
 	membershipMember,
@@ -72,11 +70,6 @@ export function namesGranted(actor: Actor, snapshot: unknown) {
 /** Throws unless the client may see this payer's receipts and balance. */
 export async function assertClientParty(db: Db, actor: Actor, party: string) {
 	if (!(await clientParties(db, actor)).includes(party)) throw new ForbiddenError('portal.payer');
-}
-
-function assertGranted(actor: Actor, memberId: string) {
-	clientOnly(actor);
-	if (!actor.memberIds.includes(memberId)) throw new ForbiddenError('portal.member');
 }
 
 /** The family's people, their plans and what to know today: notices, dues, closures, renewals. */
@@ -256,37 +249,6 @@ export async function portalFees(db: Db, actor: Actor) {
 		accounts: accounts.map((a) => ({ party: a.party, name: a.name, due: a.due, credit: a.credit })),
 		bills,
 		receipts
-	};
-}
-
-/** One granted person's classes in a month, newest first. */
-export async function portalAttendance(db: Db, actor: Actor, memberId: string, month: string) {
-	assertGranted(actor, memberId);
-	const from = `${month}-01`;
-	const to = addDays(`${month}-28`, 4).slice(0, 7) + '-01';
-	const days = await db
-		.select({
-			date: attendance.date,
-			status: attendance.status,
-			batchName: batch.name
-		})
-		.from(attendance)
-		.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
-		.innerJoin(batch, eq(batch.id, classSession.batchId))
-		.where(
-			and(eq(attendance.memberId, memberId), gte(attendance.date, from), lt(attendance.date, to))
-		)
-		.orderBy(desc(attendance.date));
-	const [person] = await db
-		.select({ fullName: member.fullName })
-		.from(member)
-		.where(eq(member.id, memberId));
-	return {
-		fullName: person?.fullName ?? '',
-		month,
-		days,
-		present: days.filter((d) => d.status === 'present').length,
-		absent: days.filter((d) => d.status === 'absent').length
 	};
 }
 

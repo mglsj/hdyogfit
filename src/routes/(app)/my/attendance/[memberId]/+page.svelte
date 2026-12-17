@@ -1,8 +1,7 @@
 <script lang="ts">
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import AttendanceCalendar from '#lib/components/app/AttendanceCalendar.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
@@ -18,49 +17,29 @@
 		return asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= thisMonth ? asked : thisMonth;
 	});
 	const record = $derived(await getPortalAttendance({ memberId: params.memberId, month }));
-
-	function shift(by: number) {
-		const [y, mo] = month.split('-').map(Number);
-		const d = new Date(Date.UTC(y, mo - 1 + by, 1));
-		return d.toISOString().slice(0, 7);
-	}
-	const title = $derived(
-		formatDate(`${month}-01`, { weekday: undefined, day: undefined, month: 'long' })
+	/** The classes that were marked, newest first, with the batch they were in. */
+	const marked = $derived(
+		record.days.filter((d) => d.status === 'present' || d.status === 'absent').toReversed()
 	);
+
+	function showMonth(next: string) {
+		void goto(`?month=${next}`, { replace: true, reset: false });
+	}
 </script>
 
 <PageHeader title={record.fullName} back="/" />
-
-<nav class="mb-4 flex items-center justify-between gap-2" aria-label={m.portal_classes()}>
-	<Button
-		variant="outline"
-		size="icon-lg"
-		href="?month={shift(-1)}"
-		aria-label={m.portal_previous_month()}
-	>
-		<ChevronLeft />
-	</Button>
-	<h2 class="text-lg font-semibold">{title}</h2>
-	{#if month < thisMonth}
-		<Button
-			variant="outline"
-			size="icon-lg"
-			href="?month={shift(1)}"
-			aria-label={m.portal_next_month()}
-		>
-			<ChevronRight />
-		</Button>
-	{:else}
-		<span class="size-10"></span>
-	{/if}
-</nav>
 
 <p class="mb-4 rounded-xl border bg-card p-4 text-center text-lg font-medium">
 	{m.portal_month_summary({ present: record.present, absent: record.absent })}
 </p>
 
+<AttendanceCalendar {month} today={record.today} days={record.days} onMonth={showMonth} />
+
+<h2 class="mt-6 mb-2 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+	{m.portal_classes()}
+</h2>
 <ul class="flex flex-col divide-y rounded-xl border bg-card">
-	{#each record.days as day, i (i)}
+	{#each marked as day (day.date)}
 		<li class="flex items-center justify-between gap-3 p-4">
 			<span>
 				<span class="block font-medium">{formatDate(day.date, { year: undefined })}</span>

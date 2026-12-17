@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { attendance, charge, membership, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
-import { applyMarks, closeSession, openRoster, type MarkOp } from './attendance';
+import {
+	applyMarks,
+	attendanceMonth,
+	closeSession,
+	correctAttendance,
+	openRoster,
+	type MarkOp
+} from './attendance';
+import { lockMonth } from './finance';
 import { openRenewalReviews, resolveRenewal } from './billing';
 import { createMembership, endMembership, membershipsOf } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
@@ -188,13 +196,30 @@ describe('roster', () => {
 		expect(after.entries[0].status).toBe('absent');
 	});
 
-	it('sends marks that arrive after the class was closed to review', async () => {
-		const { session } = await openRoster(database, owner, morningId, MONDAY);
-		await closeSession(database, owner, session.id);
-		const [late] = await applyMarks(database, owner, MONDAY, [
-			mark(session.id, parentId, 'present', 1)
-		]);
+	it('sends a teacher’s marks that arrive after the class was closed to review', async () => {
+		const { session } = await openRoster(database, instructor, eveningId, MONDAY);
+		await closeSession(database, instructor, session.id, MONDAY);
+		const [late] = await applyMarks(
+			database,
+			instructor,
+			MONDAY,
+			[mark(session.id, childId, 'present', 1)],
+			MONDAY
+		);
 		expect(late.result).toBe('review');
+	});
+
+	it('lets an owner correct a closed class from an earlier day straight away', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await closeSession(database, owner, session.id, MONDAY);
+		const [fixed] = await applyMarks(
+			database,
+			owner,
+			MONDAY,
+			[mark(session.id, parentId, 'present', 1)],
+			TUESDAY
+		);
+		expect(fixed).toMatchObject({ result: 'applied', status: 'present', version: 2 });
 	});
 
 	it('lets an instructor take only their own batch, even on a retry', async () => {
@@ -554,5 +579,110 @@ describe('renewal review corrections', () => {
 			['2026-04-15', '2026-05-15'],
 			[MONDAY, '2026-07-01']
 		]);
+	});
+});
+
+describe('attendance calendar', () => {
+	const dayOf = async (actor: Actor, memberId: string, date: string) =>
+		(await attendanceMonth(database.db, actor, memberId, date.slice(0, 7), TUESDAY)).days.find(
+			(d) => d.date === date
+		)!;
+
+	it('shows each day of the month: came, missed, closed, no class or still to come', async () => {
+		const monday = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(monday.session.id, parentId)]);
+		await addCalendarException(database, owner, {
+			date: '2026-06-03',
+			batchId: null,
+			kind: 'holiday',
+			reason: 'Festival'
+		});
+		const saturday = await openRoster(database, owner, morningId, '2026-05-30');
+		await closeSession(database, owner, saturday.session.id, '2026-05-30');
+
+		const month = await attendanceMonth(database.db, owner, parentId, '2026-06', TUESDAY);
+		expect(month.days).toHaveLength(30);
+		expect(month).toMatchObject({ fullName: 'Meera Mehta', present: 1, absent: 0, locked: false });
+		const status = (date: string) => month.days.find((d) => d.date === date)!.status;
+		expect(status(MONDAY)).toBe('present');
+		expect(month.days.find((d) => d.date === MONDAY)!.batchName).toBe('Morning');
+		expect(status(TUESDAY)).toBe('expected');
+		expect(status('2026-06-03')).toBe('closed');
+		expect(status('2026-06-07')).toBe('none'); // Sunday: no class
+		expect((await dayOf(owner, parentId, '2026-05-30')).status).toBe('absent');
+	});
+
+	it('offers an owner the classes a person could have joined that day', async () => {
+		const day = await dayOf(owner, parentId, MONDAY);
+		expect(day.classes.map((c) => c.batchName)).toEqual(['Morning', 'Evening']);
+	});
+
+	it('shows a family only the people granted to them, and keeps teachers out', async () => {
+		const parent: Actor = { ...owner, role: 'client', memberIds: [childId] };
+		const month = await attendanceMonth(database.db, parent, childId, '2026-06', TUESDAY);
+		expect(month.fullName).toBe('Arjun Mehta');
+		expect(month.days[0].classes).toEqual([]);
+		await expect(
+			attendanceMonth(database.db, parent, parentId, '2026-06', TUESDAY)
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(
+			attendanceMonth(database.db, instructor, childId, '2026-06', TUESDAY)
+		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+
+	it('lets an owner mark a past day, even after the class was closed', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await closeSession(database, owner, session.id, MONDAY);
+		const input = { memberId: parentId, date: MONDAY, batchId: morningId };
+		await correctAttendance(database, owner, { ...input, status: 'present' }, TUESDAY);
+		expect((await dayOf(owner, parentId, MONDAY)).status).toBe('present');
+		await correctAttendance(database, owner, { ...input, status: 'absent' }, TUESDAY);
+		expect((await dayOf(owner, parentId, MONDAY)).status).toBe('absent');
+	});
+
+	it('moves a day’s attendance to the class the person really came to', async () => {
+		const input = { memberId: parentId, date: MONDAY, status: 'present' as const };
+		await correctAttendance(database, owner, { ...input, batchId: morningId }, TUESDAY);
+		await correctAttendance(database, owner, { ...input, batchId: eveningId }, TUESDAY);
+		const rows = await database.db
+			.select()
+			.from(attendance)
+			.where(and(eq(attendance.memberId, parentId), eq(attendance.date, MONDAY)));
+		expect(rows).toHaveLength(1);
+		expect((await dayOf(owner, parentId, MONDAY)).batchName).toBe('Evening');
+	});
+
+	it('takes back a per-class charge when an owner corrects a visit to missed', async () => {
+		await createMembership(database, owner, {
+			kind: 'per_class',
+			packageId: 'parent_child',
+			memberIds: [parentId, childId],
+			startDate: '2026-04-01'
+		});
+		const input = { memberId: parentId, date: MONDAY, batchId: morningId };
+		await correctAttendance(database, owner, { ...input, status: 'present' }, TUESDAY);
+		expect(await dayCharges(parentId, MONDAY)).toEqual([5000]);
+		await correctAttendance(database, owner, { ...input, status: 'absent' }, TUESDAY);
+		expect((await dayCharges(parentId, MONDAY)).reduce((a, b) => a + b, 0)).toBe(0);
+	});
+
+	it('refuses future days, days without that class, locked months and non-owners', async () => {
+		const input = { memberId: parentId, batchId: morningId, status: 'present' as const };
+		await expect(
+			correctAttendance(database, owner, { ...input, date: '2026-06-03' }, TUESDAY)
+		).rejects.toEqual(new RuleError('future_day'));
+		await expect(
+			correctAttendance(database, owner, { ...input, date: '2026-05-31' }, TUESDAY)
+		).rejects.toEqual(new RuleError('no_class'));
+		await expect(
+			correctAttendance(database, instructor, { ...input, date: MONDAY }, TUESDAY)
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await lockMonth(database, owner, '2026-05');
+		await expect(
+			correctAttendance(database, owner, { ...input, date: '2026-05-30' }, TUESDAY)
+		).rejects.toEqual(new RuleError('month_locked'));
+		expect((await attendanceMonth(database.db, owner, parentId, '2026-05', TUESDAY)).locked).toBe(
+			true
+		);
 	});
 });

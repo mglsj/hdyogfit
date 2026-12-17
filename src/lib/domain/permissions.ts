@@ -26,7 +26,9 @@ export type Action =
 	/** Take a batch's attendance (pass the batch id). */
 	| 'attendance.mark'
 	/** Memberships, renewals and charges. */
-	| 'billing.manage';
+	| 'billing.manage'
+	/** Fixing a past day on someone's attendance calendar. */
+	| 'attendance.correct';
 
 /** The single source of truth for who may do what (docs/PERMISSIONS.md). */
 export function can(

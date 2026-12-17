@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, ilike, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -13,13 +13,14 @@ import {
 } from '../db/schema';
 import { coverageOn, renewalSoon } from '#lib/domain/billing.ts';
 import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
+import { addDays } from '#lib/format.ts';
 import { can, type Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { rebillDay } from './billing';
-import { authorize, RuleError } from './errors';
+import { authorize, ForbiddenError, RuleError } from './errors';
 import { assertOpen, isLocked } from './ledger';
 import { runningOn } from './memberships';
-import { classesOn } from './schedule';
+import { classesOn, classesOnDates } from './schedule';
 
 /** One mark or undo, as a device queued it. */
 export type MarkOp = {
@@ -87,25 +88,8 @@ export async function openRoster(
 	date: StudioDate
 ) {
 	authorize(actor, 'attendance.mark', undefined, batchId);
-	const planned = (await classesOn(database.db, date)).find((c) => c.batchId === batchId);
-	if (!planned) throw new RuleError('no_class');
-
-	await database.db
-		.insert(classSession)
-		.values({
-			batchId,
-			date,
-			startTime: planned.startTime,
-			endTime: planned.endTime,
-			status: planned.status === 'cancelled' ? 'cancelled' : 'open'
-		})
-		.onConflictDoNothing();
-	const [{ id: sessionId }] = await database.db
-		.select({ id: classSession.id })
-		.from(classSession)
-		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
-	const found = await getSession(database.db, sessionId);
-	const session = { ...found, status: await reconcile(database.db, found) };
+	const session = await ensureSession(database.db, batchId, date);
+	const sessionId = session.id;
 
 	const marksHere = await database.db
 		.select({ memberId: attendance.memberId })
@@ -178,6 +162,28 @@ export async function openRoster(
 		});
 	}
 	return { session, entries };
+}
+
+/** The class session for a batch on a date, created on first use and kept in step with the calendar. */
+async function ensureSession(db: Db, batchId: string, date: StudioDate) {
+	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
+	if (!planned) throw new RuleError('no_class');
+	await db
+		.insert(classSession)
+		.values({
+			batchId,
+			date,
+			startTime: planned.startTime,
+			endTime: planned.endTime,
+			status: planned.status === 'cancelled' ? 'cancelled' : 'open'
+		})
+		.onConflictDoNothing();
+	const [{ id }] = await db
+		.select({ id: classSession.id })
+		.from(classSession)
+		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
+	const found = await getSession(db, id);
+	return { ...found, status: await reconcile(db, found) };
 }
 
 /**
@@ -348,7 +354,8 @@ async function applyMark(
 				current.sessionId === op.sessionId);
 		if (alreadyThere) return finish('unchanged', null);
 
-		if (status === 'closed') return finish('review', 'late_after_close');
+		// Owners correct closed classes directly; anyone else's late mark is checked first.
+		if (status === 'closed' && actor.role !== 'owner') return finish('review', 'late_after_close');
 		// Teachers take today's attendance; anything sent on a later day is checked by an owner.
 		if (actor.role !== 'owner' && date !== today) return finish('review', 'late_sync');
 		if (currentVersion !== op.baseVersion) return finish('review', 'changed_on_another_device');
@@ -450,6 +457,191 @@ export async function closeSession(
 			action: 'session.close',
 			entity: 'class_session',
 			entityId: sessionId
+		});
+	});
+}
+
+/**
+ * How a day looks on a person's attendance calendar:
+ * came or missed (a mark), `expected` (their class, not marked yet or still to come),
+ * `closed` (their class was cancelled or a holiday) or `none` (no class for them).
+ */
+export type CalendarStatus = 'present' | 'absent' | 'expected' | 'closed' | 'none';
+
+export type CalendarDay = {
+	date: StudioDate;
+	status: CalendarStatus;
+	/** The class the mark is in, or the person's own class. */
+	batchName: string | null;
+	/** For owners: the classes running that day the person could be marked in. */
+	classes: { batchId: string; batchName: string }[];
+};
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** One person's month, day by day. Owners see anyone; families only the people granted to them. */
+export async function attendanceMonth(
+	db: Db,
+	actor: Actor,
+	memberId: string,
+	month: string,
+	today: StudioDate = studioToday()
+) {
+	if (!MONTH.test(month)) throw new RuleError('invalid_month', 'month');
+	const [person] = await db
+		.select({
+			id: member.id,
+			fullName: member.fullName,
+			category: member.category,
+			joiningDate: member.joiningDate,
+			defaultBatchId: member.defaultBatchId
+		})
+		.from(member)
+		.where(eq(member.id, memberId));
+	const target = { memberId, defaultBatchId: person?.defaultBatchId ?? null };
+	if (!can(actor, 'member.view', target)) throw new ForbiddenError('member.view');
+	if (!person) throw new RuleError('not_found');
+
+	const from = `${month}-01`;
+	const next = addDays(`${month}-28`, 4).slice(0, 7) + '-01';
+	const dates: StudioDate[] = [];
+	for (let d = from; d < next; d = addDays(d, 1)) dates.push(d);
+
+	const [schedule, marks, locked] = await Promise.all([
+		classesOnDates(db, dates),
+		db
+			.select({ date: attendance.date, status: attendance.status, batchName: batch.name })
+			.from(attendance)
+			.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
+			.innerJoin(batch, eq(batch.id, classSession.batchId))
+			.where(
+				and(
+					eq(attendance.memberId, memberId),
+					gte(attendance.date, from),
+					lt(attendance.date, next)
+				)
+			),
+		isLocked(db, from)
+	]);
+	const owner = actor.role === 'owner';
+	const days: CalendarDay[] = dates.map((date) => {
+		const classes = schedule.get(date) ?? [];
+		const own = classes.find((c) => c.batchId === person.defaultBatchId);
+		const marked = marks.find((m) => m.date === date);
+		const status: CalendarStatus = marked
+			? marked.status
+			: !own || date < person.joiningDate
+				? 'none'
+				: own.status === 'cancelled'
+					? 'closed'
+					: 'expected';
+		const choices =
+			owner && date <= today
+				? classes
+						.filter((c) => c.status !== 'cancelled')
+						.filter((c) => c.eligibility === 'all' || c.eligibility === person.category)
+						.sort(
+							(a, b) =>
+								Number(b.batchId === person.defaultBatchId) -
+								Number(a.batchId === person.defaultBatchId)
+						)
+						.map((c) => ({ batchId: c.batchId, batchName: c.batchName }))
+				: [];
+		return {
+			date,
+			status,
+			batchName: marked?.batchName ?? own?.batchName ?? null,
+			classes: choices
+		};
+	});
+	return {
+		memberId,
+		fullName: person.fullName,
+		month,
+		today,
+		locked,
+		days,
+		present: days.filter((d) => d.status === 'present').length,
+		absent: days.filter((d) => d.status === 'absent').length
+	};
+}
+
+export type CorrectionInput = {
+	memberId: string;
+	date: StudioDate;
+	batchId: string;
+	status: 'present' | 'absent';
+};
+
+/**
+ * An owner sets what really happened on a past day, even after the class was closed.
+ * One mark per person per day: it moves to the chosen class, and any day charge follows.
+ */
+export async function correctAttendance(
+	database: Database,
+	actor: Actor,
+	input: CorrectionInput,
+	today: StudioDate = studioToday()
+) {
+	authorize(actor, 'attendance.correct');
+	if (input.date > today) throw new RuleError('future_day');
+	await database.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${input.memberId} || ${input.date}))`
+		);
+		await assertOpen(tx, input.date);
+		const [person] = await tx
+			.select({ id: member.id, category: member.category })
+			.from(member)
+			.where(eq(member.id, input.memberId));
+		if (!person) throw new RuleError('not_found');
+		const session = await ensureSession(tx, input.batchId, input.date);
+		if (session.status === 'cancelled') throw new RuleError('class_cancelled');
+		if (
+			input.status === 'present' &&
+			session.eligibility !== 'all' &&
+			session.eligibility !== person.category
+		) {
+			throw new RuleError('not_eligible');
+		}
+
+		const [current] = await tx
+			.select()
+			.from(attendance)
+			.where(and(eq(attendance.memberId, input.memberId), eq(attendance.date, input.date)))
+			.for('update');
+		if (current?.status === input.status && current.sessionId === session.id) return;
+		if (current) {
+			await tx
+				.update(attendance)
+				.set({
+					status: input.status,
+					sessionId: session.id,
+					version: current.version + 1,
+					updatedBy: actor.userId,
+					updatedAt: new Date()
+				})
+				.where(eq(attendance.id, current.id));
+		} else {
+			await tx.insert(attendance).values({
+				memberId: input.memberId,
+				date: input.date,
+				sessionId: session.id,
+				status: input.status,
+				updatedBy: actor.userId
+			});
+		}
+		await rebillDay(tx, actor, input.memberId, input.date);
+		await audit(tx, actor, {
+			action: 'attendance.correct',
+			entity: 'member',
+			entityId: input.memberId,
+			data: {
+				date: input.date,
+				batchId: input.batchId,
+				from: current?.status ?? null,
+				to: input.status
+			}
 		});
 	});
 }

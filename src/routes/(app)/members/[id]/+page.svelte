@@ -2,6 +2,7 @@
 	import Phone from '@lucide/svelte/icons/phone';
 	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
@@ -150,6 +151,11 @@
 		{/if}
 	</dl>
 </Section>
+
+<Button href="/members/{member.id}/attendance" size="xl" variant="outline" class="mb-6 w-full">
+	<CalendarCheck data-icon="inline-start" />
+	{m.attcal_see()}
+</Button>
 
 <PlanSection memberId={member.id} />
 

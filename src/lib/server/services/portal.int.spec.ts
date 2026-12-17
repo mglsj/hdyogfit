@@ -9,7 +9,8 @@ import { createMembership, endMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
 import { recordPayment } from './payments';
-import { portalAttendance, portalFees, portalHome, portalStatement } from './portal';
+import { attendanceMonth } from './attendance';
+import { portalFees, portalHome, portalStatement } from './portal';
 import { addCalendarException, createBatch } from './schedule';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -169,13 +170,14 @@ describe('family portal', () => {
 
 	it('shows attendance by month for the granted child only', async () => {
 		await bills();
-		const june = await portalAttendance(database.db, parent, arjunId, '2026-06');
-		expect(june.days).toEqual([
-			expect.objectContaining({ date: MONDAY, status: 'present', batchName: 'Evening' })
-		]);
-		await expect(portalAttendance(database.db, parent, meeraId, '2026-06')).rejects.toBeInstanceOf(
-			ForbiddenError
+		const june = await attendanceMonth(database.db, parent, arjunId, '2026-06', MONDAY);
+		expect(june.days.find((d) => d.date === MONDAY)).toEqual(
+			expect.objectContaining({ status: 'present', batchName: 'Evening' })
 		);
+		expect(june.present).toBe(1);
+		await expect(
+			attendanceMonth(database.db, parent, meeraId, '2026-06', MONDAY)
+		).rejects.toBeInstanceOf(ForbiddenError);
 	});
 
 	it('gives reminders for dues, closures for their batch and the studio’s notices', async () => {

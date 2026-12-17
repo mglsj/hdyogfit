@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { browser } from '$app/env';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
 	import CloudOff from '@lucide/svelte/icons/cloud-off';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -10,10 +12,11 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
-	import { formatTime } from '#lib/format.ts';
+	import { formatDate, formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { closeClass, getRoster, searchVisitors } from '../attendance.remote';
@@ -34,10 +37,25 @@
 	let problem = $state<string | null>(null);
 	let loading = $state(true);
 
+	const today = studioToday();
+	/** Owners may open an earlier day's class to correct it; everyone else takes today's. */
+	const day = $derived.by(() => {
+		const asked = page.url.searchParams.get('date');
+		return data.role === 'owner' && asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today
+			? asked
+			: undefined;
+	});
+
+	function openDay(event: Event) {
+		const value = (event.currentTarget as HTMLInputElement).value;
+		if (!value || value > today) return;
+		void goto(value === today ? '?' : `?date=${value}`, { replace: true, reset: false });
+	}
+
 	/** Fetches the roster; `again` skips the copy the app already holds. */
 	async function load(again = false) {
 		try {
-			const query = getRoster({ batchId: params.batchId });
+			const query = getRoster({ batchId: params.batchId, date: day });
 			if (again) await query.refresh();
 			const fresh = await query;
 			roster = fresh;
@@ -52,7 +70,7 @@
 			} else {
 				const copy = readCache<Roster>(
 					localStorage,
-					rosterKey(data.userId, params.batchId, studioToday())
+					rosterKey(data.userId, params.batchId, day ?? today)
 				);
 				if (copy) {
 					roster = copy;
@@ -78,9 +96,17 @@
 			.catch(() => {});
 	}
 
-	onMount(() => {
-		void load();
-		return sync?.onSynced(() => void load(true));
+	onMount(() => sync?.onSynced(() => void load(true)));
+
+	// Loads on opening, and again when an owner picks another day.
+	$effect(() => {
+		void day;
+		// Only the day decides when to load; the request's own state must not restart it.
+		untrack(() => {
+			loading = true;
+			roster = null;
+			void load();
+		});
 	});
 
 	const pending = $derived(
@@ -199,9 +225,24 @@
 
 {#if roster}
 	<p class="-mt-3 mb-3 text-muted-foreground">
+		{#if day}<span class="font-medium text-foreground">{formatDate(day)}</span> ·{/if}
 		{formatTime(roster.session.startTime)} – {formatTime(roster.session.endTime)}
 		· {open ? m.attendance_open() : m.attendance_done()}
 	</p>
+{/if}
+
+{#if data.role === 'owner'}
+	<div class="mb-4 flex items-center gap-3">
+		<Label for="roster-day" class="text-base">{m.roster_other_day()}</Label>
+		<Input
+			id="roster-day"
+			type="date"
+			class="h-11 w-auto text-base"
+			max={today}
+			value={day ?? today}
+			onchange={openDay}
+		/>
+	</div>
 {/if}
 
 <!-- Is everything saved? Always visible, in plain words. -->

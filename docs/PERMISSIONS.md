@@ -8,6 +8,7 @@ Admin registration only. Match a verified Google email to one invited account on
 | View member records                  | Yes             | No               | Own profile        |
 | View roster and birthdays            | Yes             | Assigned batches | No                 |
 | Mark attendance                      | Any open period | Today            | No                 |
+| Attendance calendar                  | View and fix    | No               | Own family, view   |
 | Confirm renewal, record payment      | Yes             | No               | No                 |
 | Discounts, refunds, corrections      | Yes             | No               | No                 |
 | Financial reports, expenses, exports | Yes             | No               | Own documents only |

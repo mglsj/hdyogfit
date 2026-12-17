@@ -61,6 +61,7 @@ test('a parent sees notices, their child and their own receipts, and nothing els
 	await page.getByRole('link', { name: 'Classes attended' }).click();
 	await expect(page.getByRole('heading', { name: 'Arjun Mehta' })).toBeVisible();
 	await expect(page.getByText(/^Came \d+ · Missed \d+$/)).toBeVisible();
+	await expect(page.getByRole('grid')).toBeVisible();
 
 	await page.goto('/my/fees');
 	await expect(page.getByRole('heading', { name: 'Mehta family' })).toBeVisible();

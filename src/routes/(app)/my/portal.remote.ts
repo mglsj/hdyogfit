@@ -1,14 +1,12 @@
 import * as v from 'valibot';
+import { error } from '@sveltejs/kit';
 import { query } from '$app/server';
+import { m } from '#lib/paraglide/messages.js';
 import { db } from '#lib/server/db/index.ts';
 import { guardCall, requireActor } from '#lib/server/guard.ts';
 import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
-import {
-	portalAttendance,
-	portalFees,
-	portalHome,
-	portalStatement
-} from '#lib/server/services/portal.ts';
+import { attendanceMonth } from '#lib/server/services/attendance.ts';
+import { portalFees, portalHome, portalStatement } from '#lib/server/services/portal.ts';
 import { studioDetails } from '#lib/server/services/studio.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 
@@ -35,7 +33,12 @@ export const getPortalFees = query(() =>
 );
 
 export const getPortalAttendance = query(v.object({ memberId: uuid, month }), (input) =>
-	guardCall(() => portalAttendance(db, requireActor(), input.memberId, input.month))
+	guardCall(async () => {
+		const actor = requireActor();
+		// Families only: owners use the member's own page.
+		if (actor.role !== 'client') error(403, m.not_allowed());
+		return attendanceMonth(db, actor, input.memberId, input.month);
+	})
 );
 
 export const getMyBill = query(uuid, (id) => guardCall(() => billDocument(db, requireActor(), id)));
