@@ -686,5 +686,7 @@
 	"err_class_cancelled": "That class was cancelled.",
 	"err_not_eligible": "This person can't join that class.",
 	"err_changed_elsewhere": "Someone else just changed this day. Look again and choose once more.",
-	"err_before_joining": "This person hadn't joined yet on that day."
+	"err_before_joining": "This person hadn't joined yet on that day.",
+	"plan_new_saved": "Saved. Now choose how they pay.",
+	"plan_skip": "Skip for now"
 }

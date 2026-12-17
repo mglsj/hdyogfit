@@ -1,4 +1,8 @@
 <script lang="ts">
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import { page } from '$app/state';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
@@ -13,6 +17,8 @@
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
+	/** Just added: the member is saved, and the plan can wait. */
+	const isNew = $derived(page.url.searchParams.has('new'));
 	const plans = $derived(await getMemberPlans(params.id));
 	const form = $derived(startPlan.for(params.id));
 	const f = $derived(form.fields);
@@ -27,6 +33,18 @@
 </script>
 
 <PageHeader title={m.plan_set_up()} back="/members/{params.id}" />
+
+{#if isNew}
+	<Alert.Root class="mb-6">
+		<CircleCheck />
+		<Alert.Title class="text-base">{m.plan_new_saved()}</Alert.Title>
+		<Alert.Description>
+			<Button href="/members/{params.id}" variant="outline" size="lg" class="mt-2">
+				{m.plan_skip()}
+			</Button>
+		</Alert.Description>
+	</Alert.Root>
+{/if}
 
 {#if plans}
 	<form {...form} class="flex flex-col gap-6" novalidate>

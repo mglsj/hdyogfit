@@ -14,7 +14,13 @@ test('an owner registers a senior with just the basic details', async ({ page },
 	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
 	await page.getByRole('button', { name: 'Save' }).click();
 
+	// Straight on to how they pay.
+	await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}\/plan\?new$/);
+	await page.getByRole('radio', { name: /^Monthly/ }).check();
+	await page.getByRole('button', { name: 'Save' }).click();
+
 	await expect(page).toHaveURL(/\/members\/[0-9a-f-]{36}$/);
+	await expect(page.getByText(/· Monthly$/)).toBeVisible();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expect(page.getByText('98765 43210')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
@@ -36,6 +42,10 @@ test('a junior needs a guardian before they can be saved', async ({ page }, test
 	await page.getByLabel('Choose the guardian').selectOption({ label: 'Meera Mehta' });
 	await page.getByLabel('Relation (for example: mother)').fill('mother');
 	await page.getByRole('button', { name: 'Save' }).click();
+	// A new member goes straight on to their fee plan, which can wait.
+	await expect(page.getByRole('heading', { name: 'Set up plan' })).toBeVisible();
+	await expect(page.getByText('Saved. Now choose how they pay.')).toBeVisible();
+	await page.getByRole('link', { name: 'Skip for now' }).click();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Meera Mehta' })).toBeVisible();
 });

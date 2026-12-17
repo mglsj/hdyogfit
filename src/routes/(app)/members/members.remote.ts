@@ -141,7 +141,8 @@ export const createMember = form(memberForm, async (data, issue) => {
 		() => registerMember(database, actor, toInput(data)),
 		memberIssues(issue)
 	);
-	redirect(303, `/members/${id}`);
+	// Straight on to how they pay, so the fee isn't forgotten (it can be skipped).
+	redirect(303, `/members/${id}/plan?new`);
 });
 
 export const editMember = form(
