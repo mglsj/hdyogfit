@@ -5,6 +5,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PhoneDigits from '#lib/components/app/PhoneDigits.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { categoryLabel, genderLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import ReasonField from '#lib/components/app/ReasonField.svelte';
@@ -71,6 +72,12 @@
 			onselect={setField(f.gender)}
 			radio={(value: string) => f.gender.as('radio', value)}
 		/>
+		{#if f.gender.value()}
+			<!-- Gender is optional: a wrong pick can be taken back. -->
+			<Button variant="link" class="-mt-4 h-11 self-start px-0" onclick={() => f.gender.set('')}>
+				{m.form_gender_clear()}
+			</Button>
+		{/if}
 
 		<Field.Field data-invalid={f.phone.issues() ? true : undefined}>
 			<Field.Label for="phone">{m.form_phone()}</Field.Label>

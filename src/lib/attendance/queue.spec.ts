@@ -68,7 +68,14 @@ describe('offline attendance queue', () => {
 		const first = enqueue(store, 'u1', mark('m1', 'present'), ids);
 		enqueue(store, 'u1', mark('m2', 'present'), ids);
 		const left = settle(store, 'u1', [
-			{ opId: first.opId, result: 'applied', detail: null, status: 'present', version: 1 }
+			{
+				opId: first.opId,
+				sessionId: 's1',
+				result: 'applied',
+				detail: null,
+				status: 'present',
+				version: 1
+			}
 		]);
 		expect(left.map((q) => q.memberId)).toEqual(['m2']);
 	});
@@ -93,7 +100,14 @@ describe('offline attendance queue', () => {
 		expect(readyToSend(queue).map((q) => q.opId)).toEqual([first.opId]);
 
 		const left = settle(store, 'u1', [
-			{ opId: first.opId, result: 'applied', detail: null, status: 'present', version: 1 }
+			{
+				opId: first.opId,
+				sessionId: 's1',
+				result: 'applied',
+				detail: null,
+				status: 'present',
+				version: 1
+			}
 		]);
 		expect(left).toEqual([
 			expect.objectContaining({ opId: undo.opId, baseVersion: 1, after: undefined })
@@ -103,7 +117,14 @@ describe('offline attendance queue', () => {
 	it('keeps marks that failed on the server for the next try', () => {
 		const first = enqueue(store, 'u1', mark('m1', 'present'), ids);
 		const left = settle(store, 'u1', [
-			{ opId: first.opId, result: 'failed', detail: null, status: null, version: 0 }
+			{
+				opId: first.opId,
+				sessionId: null,
+				result: 'failed',
+				detail: null,
+				status: null,
+				version: 0
+			}
 		]);
 		expect(left.map((q) => q.opId)).toEqual([first.opId]);
 	});

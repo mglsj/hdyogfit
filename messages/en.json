@@ -96,6 +96,8 @@
 	"form_more": "More details",
 	"form_dob": "Date of birth",
 	"form_email": "Email",
+	"form_phone_too_long": "That number has too many digits. Check it and type it in.",
+	"form_gender_clear": "Clear",
 	"form_gender": "Gender",
 	"gender_female": "Female",
 	"gender_male": "Male",

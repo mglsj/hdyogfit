@@ -31,7 +31,11 @@ export const getMembers = query(
 		const actor = requireActor();
 		if (!can(actor, 'member.register')) error(403);
 		// The list shows active people unless someone picks Inactive.
-		return listMembers(db, actor, { ...filter, status: filter.status ?? 'active' });
+		return listMembers(db, actor, {
+			...filter,
+			status: filter.status ?? 'active',
+			due: filter.due ? studioToday() : undefined
+		});
 	}
 );
 

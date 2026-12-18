@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { formatDate } from '#lib/format.ts';
@@ -12,9 +13,17 @@
 	let { data }: PageProps = $props();
 	const home = $derived(await getHome());
 
-	// Owners switch between the studio and money views; they start on the one they chose.
+	// Owners switch between the studio and money views; they start on the one they chose,
+	// unless a link asks for one (a notification about a decision opens the studio view).
+	const asked = page.url.searchParams.get('view');
 	// svelte-ignore state_referenced_locally
-	let view = $state(data.defaultDashboard === 'finance' ? 'finance' : 'studio');
+	let view = $state(
+		asked === 'studio' || asked === 'finance'
+			? asked
+			: data.defaultDashboard === 'finance'
+				? 'finance'
+				: 'studio'
+	);
 </script>
 
 <PageHeader

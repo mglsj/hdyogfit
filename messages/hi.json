@@ -96,6 +96,8 @@
 	"form_more": "और जानकारी",
 	"form_dob": "जन्म तिथि",
 	"form_email": "ईमेल",
+	"form_phone_too_long": "इस नंबर में ज़्यादा अंक हैं। जाँचकर टाइप करें।",
+	"form_gender_clear": "हटाएँ",
 	"form_gender": "लिंग",
 	"gender_female": "महिला",
 	"gender_male": "पुरुष",

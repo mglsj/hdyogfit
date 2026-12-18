@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
-import { createMembership } from './memberships';
+import { addPeriod, createMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { listNotifications, markNotificationsSeen } from './notifications';
 import { seedPackages } from './packages';
@@ -128,6 +128,57 @@ describe('notifications', () => {
 		expect(later.items).toContainEqual(
 			expect.objectContaining({ kind: 'due', duePaise: 20000, seen: false })
 		);
+	});
+
+	it("treats next month's fee as new even when it is the same amount", async () => {
+		const { id: memberId } = await registerMember(database, owner, base);
+		const plan = await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'senior',
+			memberIds: [memberId],
+			startDate: '2026-05-05'
+		});
+		const may = await listNotifications(database.db, owner, '2026-05-10');
+		await markNotificationsSeen(
+			database.db,
+			owner,
+			may.items.map((n) => n.key)
+		);
+		await recordPayment(database, owner, {
+			party: `member:${memberId}`,
+			opId: crypto.randomUUID(),
+			receivedOn: '2026-05-10',
+			cashPaise: 100000,
+			upiPaise: 0
+		});
+		await database.transaction((tx) =>
+			addPeriod(tx, owner, {
+				membershipId: plan.id,
+				packageId: 'senior',
+				customRatePaise: null,
+				anchor: '2026-05-05',
+				from: '2026-06-05'
+			})
+		);
+		const june = await listNotifications(database.db, owner, '2026-06-10');
+		expect(june.items).toContainEqual(
+			expect.objectContaining({ kind: 'due', duePaise: 100000, since: '2026-06-05', seen: false })
+		);
+	});
+
+	it('gives each partner on a shared monthly plan their own renewal notice', async () => {
+		const { id: a } = await registerMember(database, owner, base);
+		const { id: b } = await registerMember(database, owner, { ...base, fullName: 'Mohan Mehta' });
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'couple',
+			memberIds: [a, b],
+			startDate: '2026-05-05'
+		});
+		const { items } = await listNotifications(database.db, owner, '2026-05-31');
+		const renewals = items.filter((n) => n.kind === 'renewal');
+		expect(renewals).toHaveLength(2);
+		expect(new Set(items.map((n) => n.key)).size).toBe(items.length);
 	});
 
 	it('is for owners only', async () => {

@@ -19,11 +19,10 @@ export function applyOutcomes(
 		const { status, version } = answer;
 		const conflict = answer.result === 'review' || answer.result === 'rejected';
 		const entry = byMember.get(mark.memberId);
-		if (conflict || !entry) refresh = true;
+		const here = answer.sessionId === sessionId;
+		if (conflict || !entry || (answer.sessionId !== null && !here)) refresh = true;
 		if (entry) {
 			if (entry.version > version) continue;
-			// A conflict can refer to attendance in another class.
-			const here = status !== null && (conflict ? entry.here : true);
 			byMember.set(mark.memberId, {
 				...entry,
 				status,
@@ -31,7 +30,7 @@ export function applyOutcomes(
 				here,
 				elsewhere: here ? null : entry.elsewhere
 			});
-		} else if (!conflict && status === 'present' && mark.fullName && mark.category) {
+		} else if (here && !conflict && status === 'present' && mark.fullName && mark.category) {
 			byMember.set(mark.memberId, {
 				memberId: mark.memberId,
 				fullName: mark.fullName,

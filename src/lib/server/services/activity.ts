@@ -130,9 +130,9 @@ function link(row: EventRow) {
 		case 'announcement':
 			return '/more/notices';
 		case 'studio_setting':
-			return '/more/settings';
+			return '/more/studio';
 		case 'period_lock':
-			return '/finance/settings';
+			return '/finance?month=' + id;
 		default:
 			return row.party ? '/finance/payer/' + encodeURIComponent(row.party) : null;
 	}
@@ -170,7 +170,7 @@ with events as (
  select concat('marks:',session_id,':',submitted_by),max(created_at),submitted_by,
  'attendance.mark','class_session',session_id::text,null,null,
  count(*) filter(where intended='present')::int,count(*) filter(where intended='absent')::int
- from attendance_op group by submitted_by,session_id
+ from attendance_op where result='applied' group by submitted_by,session_id
 ), classified as (
  select *,case ${categories} end as area from events
  where true

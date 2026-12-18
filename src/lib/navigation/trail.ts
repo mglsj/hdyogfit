@@ -18,25 +18,33 @@ export type Trail = { at: number; entries: TrailEntry[] };
 export const emptyTrail = (): Trail => ({ at: -1, entries: [] });
 
 /**
- * Records arriving at the history entry `id` showing `url`. A history entry seen before is
- * a step back or forward (or a reload); a new one is a new page after the current one,
- * which forgets the old forward pages as the browser does. `leftBySubmit` marks the page
- * just left as a submitted form.
+ * Records arriving at the history entry `id` showing `url`. `traverse` is a step back or
+ * forward (or a reload): the entry is looked up. Otherwise it is a new page after the
+ * current one, which forgets the old forward pages as the browser does, even when its
+ * number was used before (SvelteKit numbers a new page as the current one + 1), or the
+ * current page replaced in place (same number). `leftBySubmit` marks the page just left as
+ * a submitted form.
  */
 export function arrive(
 	trail: Trail,
 	id: number,
 	url: string,
-	{ leftBySubmit }: { leftBySubmit: boolean }
+	{ leftBySubmit, traverse = true }: { leftBySubmit: boolean; traverse?: boolean }
 ): Trail {
 	const entries = trail.entries.map((entry, i) =>
 		leftBySubmit && i === trail.at && entry.id !== id ? { ...entry, submitted: true } : entry
 	);
-	const known = entries.findIndex((entry) => entry.id === id);
-	if (known >= 0) {
-		// Same entry with a new address (filters changed in place), or back/forward.
-		entries[known] = { ...entries[known], url };
-		return { at: known, entries };
+	const current = entries[trail.at];
+	if (traverse) {
+		const known = entries.findIndex((entry) => entry.id === id);
+		if (known >= 0) {
+			entries[known] = { ...entries[known], url };
+			return { at: known, entries };
+		}
+	} else if (current?.id === id) {
+		// The same entry with a new address (filters changed in place).
+		entries[trail.at] = { ...current, url };
+		return { at: trail.at, entries };
 	}
 	const kept = entries.slice(0, trail.at + 1);
 	return { at: kept.length, entries: [...kept, { id, url }] };

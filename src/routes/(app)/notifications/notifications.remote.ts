@@ -13,6 +13,16 @@ export const getNotifications = query(async () => {
 	return listNotifications(db, actor, studioToday());
 });
 
+/**
+ * Just the bell's count. The bell is on every page, offline attendance pages included,
+ * so names and amounts stay on the notifications page.
+ */
+export const getUnreadCount = query(async () => {
+	const actor = requireActor();
+	if (!can(actor, 'billing.manage')) return null;
+	return (await listNotifications(db, actor, studioToday())).unread;
+});
+
 /** Clears the bell's count for what this person has now seen. */
 export const markSeen = command(
 	v.pipe(v.array(v.pipe(v.string(), v.maxLength(200))), v.maxLength(500)),
@@ -20,6 +30,6 @@ export const markSeen = command(
 		const actor = requireActor();
 		if (!can(actor, 'billing.manage')) return;
 		await markNotificationsSeen(db, actor, keys);
-		await getNotifications().refresh();
+		await Promise.all([getNotifications().refresh(), getUnreadCount().refresh()]);
 	}
 );

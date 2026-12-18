@@ -23,6 +23,7 @@ const mark = {
 	baseVersion: 0
 };
 const answer = {
+	sessionId: 's',
 	opId: 'op',
 	result: 'applied' as const,
 	detail: null,
@@ -48,7 +49,12 @@ it('ignores failures, other sessions and older answers', () => {
 it.each(['review', 'rejected'] as const)(
 	'refreshes after %s and keeps the returned version',
 	(result) => {
-		const updated = applyOutcomes('s', [entry], [mark], [{ ...answer, result }]);
+		const updated = applyOutcomes(
+			's',
+			[entry],
+			[mark],
+			[{ ...answer, sessionId: 'other', result }]
+		);
 		expect(updated.refresh).toBe(true);
 		expect(updated.entries[0]).toMatchObject({ version: 1, status: 'present', here: false });
 	}
@@ -61,4 +67,15 @@ it('keeps a new visitor visible during refresh', () => {
 	expect(updated.entries).toMatchObject([
 		{ visitor: true, here: true, status: 'present', version: 1 }
 	]);
+});
+
+it('refreshes without ticking the morning roster after a move to evening', () => {
+	const moved = { ...answer, sessionId: 'evening', version: 2 };
+	expect(applyOutcomes('s', [entry], [mark], [moved])).toMatchObject({
+		entries: [{ here: false, version: 2 }],
+		refresh: true
+	});
+	expect(
+		applyOutcomes('s', [], [{ ...mark, fullName: 'Guest', category: 'junior' }], [moved]).entries
+	).toEqual([]);
 });

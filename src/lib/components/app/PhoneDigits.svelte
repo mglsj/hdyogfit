@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { REGEXP_ONLY_DIGITS, type PinInputRootSnippetProps } from 'bits-ui';
 	import * as InputOTP from '#lib/components/ui/input-otp/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { nationalDigits } from './phone';
 
 	/**
 	 * An Indian mobile number as ten boxes (two groups of five, as it is read aloud).
 	 * Shows the national number even when the stored one starts with +91, and accepts a
-	 * pasted number in any common form.
+	 * pasted number in any common form. Numbers here are usually someone else's (a member,
+	 * a guardian), so the browser isn't asked to fill in the owner's own.
 	 */
 	let {
 		id,
@@ -23,11 +26,13 @@
 		onchange: (digits: string) => void;
 	} = $props();
 
-	function national(text: string) {
-		let digits = text.replace(/\D/g, '');
-		if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-		if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-		return digits.slice(0, 10);
+	let tooLong = $state(false);
+
+	function pasted(text: string) {
+		const digits = nationalDigits(text);
+		tooLong = digits === null;
+		// Anything that isn't digits makes the boxes ignore the paste.
+		return digits ?? '-';
 	}
 </script>
 
@@ -36,13 +41,17 @@
 	{name}
 	maxlength={10}
 	pattern={REGEXP_ONLY_DIGITS}
-	pasteTransformer={national}
+	pasteTransformer={pasted}
 	inputmode="numeric"
-	autocomplete="tel-national"
-	aria-invalid={invalid || undefined}
-	aria-describedby={describedby}
-	value={national(value ?? '')}
-	onValueChange={onchange}
+	autocomplete="off"
+	aria-invalid={invalid || tooLong || undefined}
+	aria-describedby={[describedby, tooLong && `${id}-too-long`].filter(Boolean).join(' ') ||
+		undefined}
+	value={nationalDigits(value ?? '') ?? ''}
+	onValueChange={(digits: string) => {
+		tooLong = false;
+		onchange(digits);
+	}}
 	class="w-full"
 >
 	{#snippet children({ cells }: PinInputRootSnippetProps)}
@@ -61,3 +70,6 @@
 		</div>
 	{/snippet}
 </InputOTP.Root>
+{#if tooLong}
+	<p id="{id}-too-long" role="alert" class="text-sm text-destructive">{m.form_phone_too_long()}</p>
+{/if}

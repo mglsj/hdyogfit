@@ -3,19 +3,19 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getNotifications } from './notifications.remote';
+	import { getUnreadCount } from './notifications.remote';
 
-	const notifications = getNotifications();
-	const unread = $derived(notifications.current?.unread ?? 0);
+	const count = getUnreadCount();
+	const unread = $derived(count.current ?? 0);
 
 	// Keep the count fresh while the app stays open.
 	$effect(() => {
-		const timer = setInterval(() => void notifications.refresh(), 5 * 60_000);
+		const timer = setInterval(() => void count.refresh(), 5 * 60_000);
 		return () => clearInterval(timer);
 	});
 </script>
 
-{#if notifications.current}
+{#if count.current != null}
 	<Button
 		href="/notifications"
 		variant="ghost"

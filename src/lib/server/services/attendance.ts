@@ -39,6 +39,7 @@ export type MarkOp = {
 };
 
 export type MarkResult = {
+	sessionId: string | null;
 	opId: string;
 	/** `failed`: something unexpected went wrong; nothing was recorded, so the device retries. */
 	result: 'applied' | 'unchanged' | 'review' | 'rejected' | 'failed';
@@ -72,13 +73,9 @@ type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
  * Keeps a class session in step with the calendar: a holiday or cancellation declared after
  * the roster was opened cancels it, and lifting one reopens it.
  */
-async function reconcile(
-	db: Db,
-	session: Session,
-	calendar = () => classesOn(db, session.date)
-): Promise<Session['status']> {
+async function reconcile(db: Db, session: Session): Promise<Session['status']> {
 	if (session.status === 'closed') return 'closed';
-	const planned = (await calendar()).find((c) => c.batchId === session.batchId);
+	const planned = (await classesOn(db, session.date)).find((c) => c.batchId === session.batchId);
 	const status = !planned || planned.status === 'cancelled' ? 'cancelled' : 'open';
 	if (status !== session.status) {
 		await db.update(classSession).set({ status }).where(eq(classSession.id, session.id));
@@ -283,18 +280,21 @@ export async function applyMarks(
 	ops: MarkOp[],
 	today: StudioDate = studioToday()
 ): Promise<MarkResult[]> {
-	// Share the plan for this date only. Session closure, period locks and billing
-	// still need to be checked inside each mark's transaction.
-	let plan: Awaited<ReturnType<typeof classesOn>> | undefined;
-	const calendar = async (tx: Db) => (plan ??= await classesOn(tx, date));
 	const results: MarkResult[] = [];
 	for (const op of ops) {
 		try {
-			results.push(await applyMark(database, actor, date, op, today, calendar));
+			results.push(await applyMark(database, actor, date, op, today));
 		} catch (error) {
 			// Nothing was recorded for this one; answer the rest and let the device retry it.
 			console.error('attendance mark failed', op.opId, error);
-			results.push({ opId: op.opId, result: 'failed', detail: null, status: null, version: 0 });
+			results.push({
+				opId: op.opId,
+				result: 'failed',
+				detail: null,
+				sessionId: null,
+				status: null,
+				version: 0
+			});
 		}
 	}
 	return results;
@@ -305,8 +305,7 @@ async function applyMark(
 	actor: Actor,
 	date: StudioDate,
 	op: MarkOp,
-	today: StudioDate,
-	calendar: (tx: Db) => ReturnType<typeof classesOn>
+	today: StudioDate
 ): Promise<MarkResult> {
 	return database.transaction(async (tx) => {
 		// One change at a time per person and day, so devices sending together can't both insert.
@@ -317,7 +316,7 @@ async function applyMark(
 		const finish = async (
 			result: Exclude<MarkResult['result'], 'failed'>,
 			detail: string | null,
-			saved?: Pick<MarkResult, 'status' | 'version'>
+			saved?: Pick<MarkResult, 'status' | 'version' | 'sessionId'>
 		) => {
 			await tx.insert(attendanceOp).values({
 				opId: op.opId,
@@ -341,6 +340,7 @@ async function applyMark(
 				opId: op.opId,
 				result,
 				detail,
+				sessionId: current?.sessionId ?? null,
 				status: current?.status ?? null,
 				version: current?.version ?? 0
 			};
@@ -350,7 +350,7 @@ async function applyMark(
 		if (!session || session.date !== date) return finish('rejected', 'wrong_session');
 		if (!can(actor, 'attendance.mark', undefined, session.batchId))
 			return finish('rejected', 'forbidden');
-		const status = await reconcile(tx, session, () => calendar(tx));
+		const status = await reconcile(tx, session);
 		if (status === 'cancelled') return finish('rejected', 'class_cancelled');
 		const [person] = await tx
 			.select({ id: member.id, status: member.status, category: member.category })
@@ -373,7 +373,8 @@ async function applyMark(
 			(op.intended === 'present' &&
 				current?.status === 'present' &&
 				current.sessionId === op.sessionId);
-		if (alreadyThere) return finish('unchanged', null, current ?? { status: null, version: 0 });
+		if (alreadyThere)
+			return finish('unchanged', null, current ?? { sessionId: null, status: null, version: 0 });
 
 		// Owners correct a class they saw closed; anything else arriving after the close is checked first.
 		if (status === 'closed' && !(actor.role === 'owner' && op.correction)) {
@@ -391,7 +392,11 @@ async function applyMark(
 			(session.eligibility === 'all' || session.eligibility === person.category);
 		if (op.intended === 'present' && !eligible) return finish('review', 'not_eligible');
 
-		const fields = { status: attendance.status, version: attendance.version };
+		const fields = {
+			sessionId: attendance.sessionId,
+			status: attendance.status,
+			version: attendance.version
+		};
 		let saved;
 		if (current) {
 			[saved] = await tx
@@ -437,6 +442,7 @@ async function answerFor(db: Db, seen: typeof attendanceOp.$inferSelect): Promis
 		opId: seen.opId,
 		result: seen.result,
 		detail: seen.detail,
+		sessionId: current?.sessionId ?? null,
 		status: current?.status ?? null,
 		version: current?.version ?? 0
 	};

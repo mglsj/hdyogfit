@@ -246,7 +246,8 @@ export async function listMembers(
 		familyId?: string;
 		status?: 'active' | 'inactive' | 'all';
 		gender?: NonNullable<RegisterMemberInput['gender']>;
-		due?: boolean;
+		/** Only people with fees still due on bills whose month has started by this day. */
+		due?: StudioDate;
 	}
 ) {
 	const conditions: (SQL | undefined)[] = [visibleMembers(actor)];
@@ -257,6 +258,7 @@ export async function listMembers(
 		conditions.push(sql`exists (
 			select 1 from ${bill}
 			where ${bill.party} = coalesce('family:' || ${member.familyId}, 'member:' || ${member.id})
+			and ${bill.serviceFrom} <= ${filter.due}
 			and coalesce((select sum(${charge.amountPaise}) from ${charge} where ${charge.billId} = ${bill.id}), 0)
 			> coalesce((select sum(${allocation.amountPaise}) from ${allocation} where ${allocation.billId} = ${bill.id}), 0)
 		)`);

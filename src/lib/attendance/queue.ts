@@ -25,6 +25,7 @@ export type QueuedMark = {
 };
 
 export type MarkOutcome = {
+	sessionId: string | null;
 	opId: string;
 	/** `failed`: nothing was saved; the mark stays queued and is sent again. */
 	result: 'applied' | 'unchanged' | 'review' | 'rejected' | 'failed';

@@ -7,7 +7,7 @@
 	import MemberRow from '#lib/components/app/MemberRow.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Check from '@lucide/svelte/icons/check';
@@ -27,8 +27,22 @@
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 	function onSearch() {
 		clearTimeout(searchTimer);
-		searchTimer = setTimeout(() => update({ search: search.trim() }), 400);
+		searchTimer = setTimeout(() => {
+			searchTimer = undefined;
+			update({ search: search.trim() });
+		}, 400);
 	}
+	// Opening a result before the pause ends: keep the search on this page, so Back finds
+	// it, and never let the late timer change the next page's address.
+	beforeNavigate(({ from }) => {
+		if (!searchTimer || !from) return;
+		clearTimeout(searchTimer);
+		searchTimer = undefined;
+		const url = new URL(from.url);
+		if (search.trim()) url.searchParams.set('search', search.trim());
+		else url.searchParams.delete('search');
+		void replaceState(url, page.state);
+	});
 	const statuses = optionsOf({ active: m.members_active, inactive: m.status_inactive });
 	const genders = optionsOf(genderLabel);
 	const categories = optionsOf(categoryLabel);

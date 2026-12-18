@@ -137,13 +137,15 @@ describe('members service', () => {
 				upiPaise: 0
 			});
 		const due = async () =>
-			(await listMembers(database.db, owner, { due: true })).map((row) => row.id);
+			(await listMembers(database.db, owner, { due: date })).map((row) => row.id);
 		await pay(`family:${familyId}`, 40000);
 		expect(await due()).toEqual([parent.id, relative.id, solo.id]);
 		expect(
-			await listMembers(database.db, owner, { due: true, gender: 'male', search: 'Verma' })
+			await listMembers(database.db, owner, { due: date, gender: 'male', search: 'Verma' })
 		).toMatchObject([{ id: relative.id, gender: 'male' }]);
-		expect(await listMembers(database.db, instructor, { due: true })).toEqual([]);
+		expect(await listMembers(database.db, instructor, { due: date })).toEqual([]);
+		// A month that hasn't started yet isn't due.
+		expect(await listMembers(database.db, owner, { due: '2026-05-31' })).toEqual([]);
 		await pay(`family:${familyId}`, 60000);
 		expect(await due()).toEqual([solo.id]);
 		await pay(`member:${solo.id}`, 100000);

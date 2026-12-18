@@ -67,7 +67,10 @@ export function trackNavigation(roots: () => string[]) {
 		if (id === null || !to) return;
 		const leftBySubmit = !!from && submittedOn === from.url.pathname + from.url.search;
 		submittedOn = null;
-		trail = arrive(trail, id, to.url.pathname + to.url.search, { leftBySubmit });
+		// Back/forward and a fresh load look the entry up; anything else is a new page (or the
+		// same entry replaced), whatever number it got.
+		const traverse = type === 'popstate' || type === 'enter';
+		trail = arrive(trail, id, to.url.pathname + to.url.search, { leftBySubmit, traverse });
 		writeJson(TRAIL_KEY, trail);
 
 		// Back (or a main page opened from the bar) comes back where it was left. Lists load

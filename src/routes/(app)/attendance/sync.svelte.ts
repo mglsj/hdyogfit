@@ -16,6 +16,8 @@ import {
 import { applyOutcomes, type Roster } from '#lib/attendance/roster.ts';
 import { syncMarks } from './attendance.remote';
 
+type Acknowledgement = { marks: QueuedMark[]; outcomes: MarkOutcome[] };
+const acknowledgementKey = (userId: string) => queueKey(userId) + ':ack';
 const RETRY_MS = 30_000;
 /** Well under what the server accepts in one request. */
 const CHUNK = 100;
@@ -32,6 +34,7 @@ class AttendanceSync {
 	/** Marks the server didn't apply, for showing to the person who made them. */
 	problems = $state<(MarkOutcome & { fullName?: string })[]>([]);
 	#listeners = new Set<(marks: QueuedMark[], outcomes: MarkOutcome[]) => void>();
+	#pendingWrites = 0;
 	#pause: ReturnType<typeof setTimeout> | undefined;
 	#events = new AbortController();
 	#timer: ReturnType<typeof setInterval> | undefined;
@@ -44,8 +47,17 @@ class AttendanceSync {
 		addEventListener(
 			'storage',
 			(event) => {
-				if (event.key === null || event.key === queueKey(userId))
-					this.queue = loadQueue(localStorage, userId);
+				if (event.key === acknowledgementKey(userId) && event.newValue) {
+					const { marks, outcomes } = JSON.parse(event.newValue) as Acknowledgement;
+					this.#notify(marks, outcomes);
+				} else if (event.key === null || event.key === queueKey(userId)) {
+					// A delayed "sent" event must not read ahead past an acknowledgement.
+					if (
+						!this.#pendingWrites &&
+						(event.key === null || event.newValue === localStorage.getItem(event.key))
+					)
+						this.queue = loadQueue(localStorage, userId);
+				}
 			},
 			{ signal }
 		);
@@ -69,30 +81,59 @@ class AttendanceSync {
 		return () => this.#listeners.delete(listener);
 	}
 
+	#notify(marks: QueuedMark[], outcomes: MarkOutcome[]) {
+		for (const listener of [...this.#listeners]) listener(marks, outcomes);
+	}
+
+	// Storage notifications can lag writes. Keep the lock only for the
+	// read/modify/write, never while waiting for the network.
+	#mutate(change: (queue: QueuedMark[]) => QueuedMark[]) {
+		const run = () => {
+			if (this.#events.signal.aborted) return;
+			const queue = change(loadQueue(localStorage, this.userId));
+			if (!this.#pendingWrites) this.queue = queue;
+		};
+		return navigator.locks ? navigator.locks.request(queueKey(this.userId), run) : run();
+	}
+
 	mark(mark: Omit<QueuedMark, 'opId' | 'queuedAt'>) {
-		const { queue } = enqueueMark(this.queue, mark);
-		saveQueue(localStorage, this.userId, queue);
-		this.queue = queue;
 		clearTimeout(this.#pause);
 		this.#pause = setTimeout(() => void this.flush(), 500);
+		// Show taps synchronously, including rapid undo while waiting for the lock.
+		const opId = crypto.randomUUID();
+		const apply = (queue: QueuedMark[]) => enqueueMark(queue, mark, () => opId).queue;
+		this.queue = apply(this.queue);
+		this.#pendingWrites++;
+		void this.#mutate((current) => {
+			this.#pendingWrites--;
+			const queue = apply(current);
+			saveQueue(localStorage, this.userId, queue);
+			return queue;
+		});
 	}
 
 	async flush() {
 		clearTimeout(this.#pause);
 		this.#pause = undefined;
-		if (!this.online || this.sending || !this.queue.length) return;
+		if (!this.online || this.sending || (!this.queue.length && !this.#pendingWrites)) return;
 		this.sending = true;
 		try {
 			// Answers release marks that waited on them, so keep going until nothing is ready.
-			for (let ready = readyToSend(this.queue); ready.length; ready = readyToSend(this.queue)) {
-				const date = ready[0].date;
-				const marks = ready.filter((q) => q.date === date).slice(0, CHUNK);
-				this.queue = markSent(
-					localStorage,
-					this.userId,
-					marks.map((q) => q.opId),
-					this.queue
-				);
+			while (true) {
+				let marks: QueuedMark[] = [];
+				await this.#mutate((current) => {
+					const ready = readyToSend(current);
+					if (!ready.length) return current;
+					marks = ready.filter((q) => q.date === ready[0].date).slice(0, CHUNK);
+					return markSent(
+						localStorage,
+						this.userId,
+						marks.map((q) => q.opId),
+						current
+					);
+				});
+				if (!marks.length) break;
+				const date = marks[0].date;
 				const outcomes = await syncMarks({
 					date,
 					ops: marks.map(({ opId, sessionId, memberId, intended, baseVersion, correction }) => ({
@@ -105,17 +146,24 @@ class AttendanceSync {
 					}))
 				});
 				if (this.#events.signal.aborted) return;
-				// This chunk may include classes that are no longer on screen.
-				const keys = new Set(marks.map((q) => rosterKey(this.userId, q.batchId, date)));
-				for (const key of keys) {
-					const copy = readCache<Roster>(localStorage, key);
-					if (!copy) continue;
-					const { entries } = applyOutcomes(copy.session.id, copy.entries, marks, outcomes);
-					writeCache(localStorage, key, { ...copy, entries });
-				}
-				for (const listener of [...this.#listeners]) listener(marks, outcomes);
+				await this.#mutate((current) => {
+					// This chunk may include classes that are no longer on screen.
+					const keys = new Set(marks.map((q) => rosterKey(this.userId, q.batchId, date)));
+					for (const key of keys) {
+						const copy = readCache<Roster>(localStorage, key);
+						if (!copy) continue;
+						const { entries } = applyOutcomes(copy.session.id, copy.entries, marks, outcomes);
+						writeCache(localStorage, key, { ...copy, entries });
+					}
+					this.#notify(marks, outcomes);
+					// Use the same storage event stream as the queue so peers see the
+					// answers before settlement. No acknowledgement history is retained.
+					const key = acknowledgementKey(this.userId);
+					writeCache(localStorage, key, { marks, outcomes });
+					localStorage.removeItem(key);
+					return settle(localStorage, this.userId, outcomes, current);
+				});
 				const names = new Map(marks.map((q) => [q.opId, q.fullName]));
-				this.queue = settle(localStorage, this.userId, outcomes, this.queue);
 				this.problems.push(
 					...outcomes
 						.filter((o) => o.result === 'review' || o.result === 'rejected')

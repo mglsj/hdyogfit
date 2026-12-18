@@ -22,14 +22,15 @@ export type Notification = Base &
 		| { kind: 'renewal'; name: string; renewsOn: StudioDate }
 	);
 
-type DueRow = { party: Party; since: StudioDate; due: number };
+type DueRow = { party: Party; since: StudioDate; due: number; bills: string };
 
 /** Payers with money still due on bills whose service has started, with the oldest start. */
 async function feesDue(db: Db, today: StudioDate) {
 	const rows = (await db.execute<DueRow>(sql`
-		select party, min(service_from) as since, sum(due)::int as due
+		select party, min(service_from) as since, sum(due)::int as due,
+			md5(string_agg(id::text, ',' order by id)) as bills
 		from (
-			select b.party, b.service_from,
+			select b.id, b.party, b.service_from,
 				coalesce((select sum(c.amount_paise) from charge c where c.bill_id = b.id), 0)
 				- coalesce((select sum(a.amount_paise) from allocation a where a.bill_id = b.id), 0) as due
 			from bill b
@@ -63,7 +64,7 @@ export async function listNotifications(db: Db, actor: Actor, today: StudioDate)
 		...marks.map((r) => ({
 			kind: 'mark_review' as const,
 			key: `mark:${r.id}`,
-			href: '/',
+			href: '/?view=studio',
 			name: r.fullName,
 			date: r.date,
 			intended: r.intended
@@ -71,13 +72,14 @@ export async function listNotifications(db: Db, actor: Actor, today: StudioDate)
 		...visits.map((r) => ({
 			kind: 'expired_visit' as const,
 			key: `expired:${r.id}`,
-			href: '/',
+			href: '/?view=studio',
 			name: r.fullName,
 			date: r.date
 		})),
 		...dues.map((d) => ({
 			kind: 'due' as const,
-			key: `due:${d.party}:${d.due}`,
+			// Which bills are open, not just how much: next month's same fee is new news.
+			key: `due:${d.party}:${d.bills}:${d.due}`,
 			href: `/finance/payer/${encodeURIComponent(d.party)}`,
 			name: labels.get(d.party)?.name ?? d.party,
 			duePaise: d.due,
@@ -85,7 +87,8 @@ export async function listNotifications(db: Db, actor: Actor, today: StudioDate)
 		})),
 		...renewals.map((r) => ({
 			kind: 'renewal' as const,
-			key: `renewal:${r.membershipId}:${r.renewsOn}`,
+			// Partners on one plan share it, so each person gets their own key.
+			key: `renewal:${r.membershipId}:${r.id}:${r.renewsOn}`,
 			href: `/members/${r.id}`,
 			name: r.fullName,
 			renewsOn: r.renewsOn

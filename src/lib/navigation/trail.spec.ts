@@ -76,3 +76,33 @@ describe('Back button trail', () => {
 		expect(backSteps(t)).toBe(1);
 	});
 });
+
+describe('history numbers reused after going back', () => {
+	// SvelteKit numbers a new page as the current number + 1, so after Back a new page can
+	// reuse the number of a page that was dropped from the forward history.
+	const push = (trail: Trail, id: number, url: string, leftBySubmit = false) =>
+		arrive(trail, id, url, { leftBySubmit, traverse: false });
+	const traverse = (trail: Trail, id: number, url: string) =>
+		arrive(trail, id, url, { leftBySubmit: false, traverse: true });
+
+	it('treats a new page with a reused number as new, not as the saved form it replaced', () => {
+		let t = push(emptyTrail(), 100, '/members');
+		t = push(t, 101, '/members/1/edit');
+		t = push(t, 102, '/members/1', true); // saved the form
+		t = traverse(t, 101, '/members/1/edit');
+		t = traverse(t, 100, '/members');
+		t = push(t, 101, '/members/2'); // a different member, reusing 101
+		t = push(t, 102, '/finance/bills/9');
+		// Back from the bill goes to member 2, which was never a saved form.
+		expect(backSteps(t)).toBe(1);
+	});
+
+	it('keeps going back and forward through known pages', () => {
+		let t = push(emptyTrail(), 100, '/members');
+		t = push(t, 101, '/members/1');
+		t = traverse(t, 100, '/members');
+		t = traverse(t, 101, '/members/1');
+		expect(t.entries.map((e) => e.url)).toEqual(['/members', '/members/1']);
+		expect(backSteps(t)).toBe(1);
+	});
+});

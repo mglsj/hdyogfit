@@ -11,7 +11,7 @@ import {
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { setPreferences } from './access';
-import { addExpenseCategory, saveReminder } from './finance';
+import { addExpenseCategory, lockMonth, saveReminder } from './finance';
 import { activityPeople, listActivity } from './activity';
 import { ForbiddenError } from './errors';
 
@@ -91,14 +91,15 @@ it('groups attendance by person and class before filtering and paging', async ()
 		intended,
 		result: 'applied' as const
 	});
-	await db
-		.insert(attendanceOp)
-		.values([
-			mark(a.id, teacher, 'present'),
-			mark(a.id, teacher, 'absent'),
-			mark(b.id, teacher, 'present'),
-			mark(a.id, owner, 'present')
-		]);
+	await db.insert(attendanceOp).values([
+		mark(a.id, teacher, 'present'),
+		mark(a.id, teacher, 'absent'),
+		mark(b.id, teacher, 'present'),
+		mark(a.id, owner, 'present'),
+		// Held for a decision or turned down: not recorded attendance.
+		{ ...mark(a.id, teacher, 'present'), result: 'review' as const },
+		{ ...mark(a.id, teacher, 'absent'), result: 'rejected' as const }
+	]);
 	await setPreferences(db, owner.userId, { locale: 'hi' });
 	expect((await listActivity(db, owner, { area: 'attendance' })).rows).toHaveLength(3);
 	const { rows } = await listActivity(db, owner, { who: teacher.userId });
@@ -126,6 +127,12 @@ it('logs preferences, categories and reminders', async () => {
 	]);
 	expect(rows[0]).toMatchObject({ target: 'Water bill', amountPaise: 2500 });
 	expect(rows[1].target).toBe('Water');
+});
+
+it('links a month lock to that month in Finance', async () => {
+	await lockMonth(database, owner, '2026-04');
+	const { rows } = await listActivity(db, owner, { who: owner.userId });
+	expect(rows[0]).toMatchObject({ action: 'month.lock', href: '/finance?month=2026-04' });
 });
 
 it.each(['instructor', 'client'] as const)('denies %s both queries', async (role) => {

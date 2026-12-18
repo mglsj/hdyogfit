@@ -1,5 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as schedule from './schedule';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { attendance, charge, membership, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
@@ -96,24 +95,49 @@ async function dayCharges(memberId: string, date: string) {
 }
 
 describe('roster', () => {
-	it('checks the calendar once for a batch while returning each successive version', async () => {
+	it('rejects the second mark when a holiday is declared after the first commit', async () => {
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
-		const calendar = vi.spyOn(schedule, 'classesOn');
-		try {
-			const results = await applyMarks(database, owner, MONDAY, [
+		let first = true;
+		const upload: typeof database = {
+			...database,
+			async transaction(fn) {
+				const result = await database.transaction(fn);
+				if (first) {
+					first = false;
+					await addCalendarException(database, owner, {
+						date: MONDAY,
+						batchId: null,
+						kind: 'holiday',
+						reason: 'Festival'
+					});
+				}
+				return result;
+			}
+		};
+		expect(
+			await applyMarks(upload, owner, MONDAY, [
 				mark(session.id, parentId),
-				mark(session.id, childId),
-				mark(session.id, parentId, 'absent', 1)
-			]);
-			expect(results).toMatchObject([
-				{ result: 'applied', status: 'present', version: 1 },
-				{ result: 'applied', status: 'present', version: 1 },
-				{ result: 'applied', status: 'absent', version: 2 }
-			]);
-			expect(calendar).toHaveBeenCalledTimes(1);
-		} finally {
-			calendar.mockRestore();
-		}
+				mark(session.id, childId)
+			])
+		).toMatchObject([
+			{ result: 'applied' },
+			{ result: 'rejected', detail: 'class_cancelled', status: null }
+		]);
+		expect(await database.db.select().from(charge).where(eq(charge.date, MONDAY))).toHaveLength(1);
+	});
+
+	it('returns each successive version in one upload', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const results = await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId),
+			mark(session.id, childId),
+			mark(session.id, parentId, 'absent', 1)
+		]);
+		expect(results).toMatchObject([
+			{ result: 'applied', status: 'present', version: 1 },
+			{ result: 'applied', status: 'present', version: 1 },
+			{ result: 'applied', status: 'absent', version: 2 }
+		]);
 	});
 
 	it('lists a batch’s members for a day and records one mark', async () => {
@@ -124,6 +148,22 @@ describe('roster', () => {
 		expect(result).toMatchObject({ result: 'applied', version: 1 });
 		const after = await openRoster(database, owner, morningId, MONDAY);
 		expect(after.entries[0]).toMatchObject({ status: 'present', here: true, version: 1 });
+	});
+
+	it('returns the corrected session when retrying a morning mark', async () => {
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		const op = mark(morning.session.id, parentId);
+		await applyMarks(database, owner, MONDAY, [op]);
+		await correctAttendance(
+			database,
+			owner,
+			{ memberId: parentId, date: MONDAY, batchId: eveningId, status: 'present', baseVersion: 1 },
+			TUESDAY
+		);
+		expect(await applyMarks(database, owner, MONDAY, [op])).toMatchObject([
+			{ result: 'applied', sessionId: evening.session.id, status: 'present', version: 2 }
+		]);
 	});
 
 	it('answers a retried mark with the first result instead of repeating it', async () => {
