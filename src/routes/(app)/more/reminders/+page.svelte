@@ -4,15 +4,12 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
-	import Section from '#lib/components/app/Section.svelte';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getExpenseSetup, getStudio, keepReminder, saveStudio } from '../money.remote';
+	import { getExpenseSetup, keepReminder } from '../../finance/money.remote';
 
-	const studio = $derived(await getStudio());
 	const setup = $derived(await getExpenseSetup());
-	const s = $derived(saveStudio.fields);
 	const r = $derived(keepReminder.fields);
 	const name = (c: { nameEn: string; nameHi: string }) =>
 		getLocale() === 'hi' ? c.nameHi : c.nameEn;
@@ -22,45 +19,9 @@
 	};
 </script>
 
-<PageHeader title={m.studio_title()} back="/finance" />
+<PageHeader title={m.reminders_title()} back="/more" />
 
-<Section title={m.studio_title()}>
-	<p class="text-muted-foreground">{m.studio_hint()}</p>
-	<form aria-label={m.studio_title()} {...saveStudio} class="flex flex-col gap-4" novalidate>
-		<Field.Group>
-			{#each [['name', m.studio_name()], ['address', m.studio_address()], ['phone', m.studio_phone()], ['upiId', m.studio_upi()], ['upiName', m.studio_upi_name()]] as const as [key, label] (key)}
-				<Field.Field data-invalid={s[key].issues() ? true : undefined}>
-					<Field.Label for="studio-{key}">{label}</Field.Label>
-					<Input
-						autocomplete={key === 'phone'
-							? 'tel'
-							: key === 'name'
-								? 'organization'
-								: key === 'address'
-									? 'street-address'
-									: 'off'}
-						inputmode={key === 'phone' ? 'tel' : key === 'upiId' ? 'email' : 'text'}
-						{...key === 'phone' || key === 'upiId'
-							? { spellcheck: false, autocapitalize: 'none' as const, autocorrect: 'off' as const }
-							: {}}
-						enterkeyhint={key === 'upiName' ? 'done' : 'next'}
-						id="studio-{key}"
-						aria-describedby={s[key].issues() ? `studio-${key}-error` : undefined}
-						class="min-h-12 text-base"
-						{...s[key].as(key === 'phone' ? 'tel' : 'text', studio[key])}
-					/>
-					<Field.Error id="studio-{key}-error" errors={s[key].issues()} />
-				</Field.Field>
-			{/each}
-		</Field.Group>
-		<SaveBar
-			pending={saveStudio.pending > 0}
-			issues={s.allIssues()?.filter((i) => !i.path?.length)}
-		/>
-	</form>
-</Section>
-
-<Section title={m.reminders_title()}>
+<div class="flex flex-col gap-4">
 	<p class="text-muted-foreground">{m.reminders_hint()}</p>
 	{#each setup.reminders as reminder (reminder.id)}
 		<div
@@ -151,4 +112,4 @@
 			issues={r.allIssues()?.filter((i) => !i.path?.length)}
 		/>
 	</form>
-</Section>
+</div>

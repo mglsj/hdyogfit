@@ -46,6 +46,6 @@ export const changePrice = form(
 				),
 			issue
 		);
-		redirect(303, '/finance/packages');
+		redirect(303, '/more/packages');
 	}
 );

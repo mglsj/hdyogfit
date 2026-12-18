@@ -5,19 +5,26 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { initials } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { categoryLabel } from '#lib/components/app/labels.ts';
+	import { categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
 
 	let {
 		member,
 		detail,
 		trailing
 	}: {
-		member: { id: string; fullName: string; category: 'junior' | 'senior'; status?: string };
+		member: {
+			id: string;
+			fullName: string;
+			category: 'junior' | 'senior';
+			gender?: keyof typeof genderLabel | null;
+			status?: string;
+		};
 		detail?: string | null;
 		trailing?: Snippet;
 	} = $props();
 
 	const category = $derived(categoryLabel[member.category]());
+	const gender = $derived(member.gender ? genderLabel[member.gender]() : null);
 	const inactive = $derived(member.status === 'inactive');
 </script>
 
@@ -34,7 +41,9 @@
 			<Item.Content class="min-w-0">
 				<Item.Title class="text-base">{member.fullName}</Item.Title>
 				<Item.Description class="wrap-anywhere">
-					{[category, inactive ? m.status_inactive() : null, detail].filter(Boolean).join(' · ')}
+					{[category, gender, inactive ? m.status_inactive() : null, detail]
+						.filter(Boolean)
+						.join(' · ')}
 				</Item.Description>
 			</Item.Content>
 			{@render trailing?.()}

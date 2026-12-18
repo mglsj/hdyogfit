@@ -7,18 +7,18 @@
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getPackages } from '../finance.remote';
+	import { getPackages } from '../../finance/finance.remote';
 
 	const data = $derived(await getPackages());
 </script>
 
-<PageHeader title={m.money_prices()} back="/finance" />
+<PageHeader title={m.money_prices()} back="/more" />
 
 <Section title={m.packages_title()}>
 	{#each data.packages as pkg (pkg.id)}
 		<Item.Root variant="outline" class="bg-card">
 			{#snippet child({ props })}
-				<a href="/finance/packages/{pkg.id}" {...props}>
+				<a href="/more/packages/{pkg.id}" {...props}>
 					<Item.Content>
 						<Item.Title class="text-lg">
 							{getLocale() === 'hi' ? pkg.nameHi : pkg.nameEn}

@@ -34,21 +34,21 @@ test('an owner schedules a new price without changing today’s price', async ({
 	page
 }, testInfo) => {
 	const monthly = testInfo.project.name === 'phone' ? '1100' : '1150';
-	await page.goto('/finance');
+	await page.goto('/more');
 	await page.getByRole('link', { name: 'Prices' }).click();
 	await page.getByRole('link', { name: /^Senior/ }).click();
 	await page.getByLabel('Per month (₹)').fill(monthly);
 	await page.getByLabel('New price starts on').fill(futureDate(60));
 	await page.getByRole('button', { name: 'Save' }).click();
 
-	await expect(page).toHaveURL(/\/finance\/packages$/);
+	await expect(page).toHaveURL(/\/more\/packages$/);
 	const senior = page.getByRole('link', { name: /^Senior/ });
 	await expect(senior).toContainText('₹1,000');
 	await expect(senior).toContainText(`₹${monthly.slice(0, 1)},${monthly.slice(1)} per month`);
 });
 
 test('a price that already applied cannot be rewritten', async ({ page }) => {
-	await page.goto('/finance/packages/junior');
+	await page.goto('/more/packages/junior');
 	await page.getByLabel('New price starts on').fill('2026-04-01');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('This price has already been used.')).toBeVisible();

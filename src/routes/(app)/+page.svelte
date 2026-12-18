@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getHome } from './home.remote';
@@ -16,12 +17,10 @@
 	let view = $state(data.defaultDashboard === 'finance' ? 'finance' : 'studio');
 </script>
 
-<header class="mb-6">
-	<p class="text-muted-foreground">
-		{formatDate(home.today, { weekday: 'long', year: undefined })}
-	</p>
-	<h1 class="text-2xl font-semibold">{m.home_greeting({ name: data.displayName })}</h1>
-</header>
+<PageHeader
+	title={m.home_greeting({ name: data.displayName })}
+	eyebrow={formatDate(home.today, { weekday: 'long', year: undefined })}
+/>
 
 {#if home.kind === 'client'}
 	<FamilyHome />

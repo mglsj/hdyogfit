@@ -1,13 +1,25 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { cn } from '#lib/utils.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isActive, navFor } from '#lib/components/app/nav.ts';
+	import { setHeaderExtra } from '#lib/components/app/header-slot.ts';
+	import { trackNavigation } from '#lib/navigation/history.svelte.ts';
+	import NotificationBell from './notifications/NotificationBell.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 	const items = $derived(navFor(data.role));
+
+	trackNavigation(() => items.map((item) => item.href));
+	// Owners get the notification bell at the top of every page.
+	setHeaderExtra(() => (data.role === 'owner' ? bell : undefined));
 </script>
+
+{#snippet bell()}
+	<NotificationBell />
+{/snippet}
 
 <a
 	href="#main"
@@ -15,76 +27,101 @@
 >
 	{m.skip_to_main()}
 </a>
-<div class="min-h-dvh md:flex">
-	<!-- Tablet and larger: sidebar -->
-	<aside
-		class="sticky top-0 hidden h-dvh w-64 max-w-[32vw] shrink-0 flex-col gap-2 overflow-y-auto border-r bg-sidebar p-4 md:flex"
+
+<Sidebar.Provider open={data.sidebarOpen}>
+	<!-- Tablet and larger: sidebar. Phones use the bottom bar below instead. -->
+	<Sidebar.Root collapsible="icon" class="hidden md:flex">
+		<Sidebar.Header>
+			<Sidebar.Menu>
+				<Sidebar.MenuItem>
+					<Sidebar.MenuButton size="lg" tooltipContent={m.app_name()}>
+						{#snippet child({ props })}
+							<a href="/" {...props}>
+								<img
+									src="/icon-192.png"
+									alt=""
+									width="32"
+									height="32"
+									class="size-8 shrink-0 rounded-lg"
+								/>
+								<span class="text-base leading-tight font-semibold">{m.app_name()}</span>
+							</a>
+						{/snippet}
+					</Sidebar.MenuButton>
+				</Sidebar.MenuItem>
+			</Sidebar.Menu>
+		</Sidebar.Header>
+		<Sidebar.Content>
+			<Sidebar.Group>
+				<Sidebar.GroupContent>
+					<nav aria-label={m.app_name()}>
+						<Sidebar.Menu class="gap-1">
+							{#each items as item (item.href)}
+								{@const active = isActive(item, page.url.pathname)}
+								<Sidebar.MenuItem>
+									<Sidebar.MenuButton
+										size="lg"
+										isActive={active}
+										tooltipContent={item.label()}
+										class="text-base data-active:bg-primary data-active:text-primary-foreground [&_svg]:size-5"
+									>
+										{#snippet child({ props })}
+											<a href={item.href} aria-current={active ? 'page' : undefined} {...props}>
+												<item.icon aria-hidden="true" />
+												<span>{item.label()}</span>
+											</a>
+										{/snippet}
+									</Sidebar.MenuButton>
+								</Sidebar.MenuItem>
+							{/each}
+						</Sidebar.Menu>
+					</nav>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		</Sidebar.Content>
+		<Sidebar.Footer>
+			<Sidebar.Trigger class="size-10" aria-label={m.sidebar_toggle()} />
+		</Sidebar.Footer>
+		<Sidebar.Rail />
+	</Sidebar.Root>
+
+	<Sidebar.Inset
+		id="main"
+		tabindex={-1}
+		class="@container mx-auto w-full max-w-3xl min-w-0 px-[min(4vw,1rem)] pt-1 pb-[calc(var(--nav-space)+2rem)] md:px-6 md:pt-4 lg:px-8 xl:max-w-4xl"
 	>
-		<a href="/" class="mb-4 flex flex-wrap items-center gap-3 px-2">
-			<img
-				src="/icon-192.png"
-				alt=""
-				width="48"
-				height="48"
-				class="size-12 max-w-full rounded-xl"
-			/>
-			<span class="text-lg leading-tight font-semibold">{m.app_name()}</span>
-		</a>
-		<nav aria-label={m.app_name()} class="flex flex-col gap-1">
-			{#each items as item (item.href)}
-				{@const active = isActive(item, page.url.pathname)}
+		{@render children()}
+	</Sidebar.Inset>
+</Sidebar.Provider>
+
+<!-- Phones: bottom bar, like WhatsApp -->
+<nav
+	aria-label={m.app_name()}
+	class="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+>
+	<ul class="flex">
+		{#each items as item (item.href)}
+			{@const active = isActive(item, page.url.pathname)}
+			<li class="min-w-0 flex-1">
 				<a
 					href={item.href}
 					aria-current={active ? 'page' : undefined}
 					class={cn(
-						'flex min-h-12 items-center gap-3 rounded-xl px-3 text-base font-medium transition-colors',
-						active ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
+						'flex min-h-16 flex-col items-center justify-center gap-1 py-1 text-xs font-medium',
+						active ? 'text-primary' : 'text-muted-foreground'
 					)}
 				>
-					<item.icon aria-hidden="true" class="size-5" />
-					{item.label()}
-				</a>
-			{/each}
-		</nav>
-	</aside>
-
-	<main
-		id="main"
-		tabindex="-1"
-		class="@container mx-auto w-full max-w-3xl min-w-0 flex-1 px-[min(4vw,1rem)] pt-4 pb-[calc(var(--nav-space)+2rem)] md:px-6 md:pt-8 lg:px-8 xl:max-w-4xl"
-	>
-		{@render children()}
-	</main>
-
-	<!-- Phones: bottom bar, like WhatsApp -->
-	<nav
-		aria-label={m.app_name()}
-		class="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-	>
-		<ul class="flex">
-			{#each items as item (item.href)}
-				{@const active = isActive(item, page.url.pathname)}
-				<li class="min-w-0 flex-1">
-					<a
-						href={item.href}
-						aria-current={active ? 'page' : undefined}
+					<span
 						class={cn(
-							'flex min-h-16 flex-col items-center justify-center gap-1 py-1 text-xs font-medium',
-							active ? 'text-primary' : 'text-muted-foreground'
+							'flex h-8 w-full max-w-14 items-center justify-center rounded-full',
+							active && 'bg-accent'
 						)}
 					>
-						<span
-							class={cn(
-								'flex h-8 w-full max-w-14 items-center justify-center rounded-full',
-								active && 'bg-accent'
-							)}
-						>
-							<item.icon aria-hidden="true" class="size-6 max-w-full" />
-						</span>
-						<span class="max-w-full truncate px-0.5">{item.label()}</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
-	</nav>
-</div>
+						<item.icon aria-hidden="true" class="size-6 max-w-full" />
+					</span>
+					<span class="max-w-full truncate px-0.5">{item.label()}</span>
+				</a>
+			</li>
+		{/each}
+	</ul>
+</nav>

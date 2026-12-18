@@ -50,6 +50,13 @@
       "when": 1797392696059,
       "tag": "0006_gate7_import",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797600359022,
+      "tag": "0007_notifications",
+      "breakpoints": true
     }
   ]
 }

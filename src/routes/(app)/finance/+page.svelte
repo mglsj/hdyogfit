@@ -5,8 +5,6 @@
 	import Lock from '@lucide/svelte/icons/lock';
 	import Receipt from '@lucide/svelte/icons/receipt';
 	import Landmark from '@lucide/svelte/icons/landmark';
-	import Settings from '@lucide/svelte/icons/settings';
-	import Tag from '@lucide/svelte/icons/tag';
 	import Sheet from '@lucide/svelte/icons/sheet';
 	import { page } from '$app/state';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -232,12 +230,6 @@
 		</Button>
 		<Button variant="outline" size="xl" href="/finance/money" class="justify-start">
 			<Landmark aria-hidden="true" data-icon="inline-start" />{m.money_owner_money()}
-		</Button>
-		<Button variant="outline" size="xl" href="/finance/packages" class="justify-start">
-			<Tag aria-hidden="true" data-icon="inline-start" />{m.money_prices()}
-		</Button>
-		<Button variant="outline" size="xl" href="/finance/settings" class="justify-start">
-			<Settings aria-hidden="true" data-icon="inline-start" />{m.money_settings()}
 		</Button>
 	</div>
 </Section>

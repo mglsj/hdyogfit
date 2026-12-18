@@ -17,6 +17,7 @@ export type QueuedMark = {
 	queuedAt: number;
 	/** Shown if the mark has a problem, and for visitors not yet on the roster. */
 	fullName?: string;
+	category?: 'junior' | 'senior';
 	/** Set once it has been sent: it may already be saved, even without an answer yet. */
 	sentAt?: number;
 	/** Waits for this earlier mark's answer, then uses the version that answer gives. */
@@ -36,7 +37,7 @@ export type MarkOutcome = {
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
 const prefix = (userId: string) => `hyf:${userId}:`;
-const queueKey = (userId: string) => `${prefix(userId)}queue`;
+export const queueKey = (userId: string) => `${prefix(userId)}queue`;
 export const rosterKey = (userId: string, batchId: string, date: string) =>
 	`${prefix(userId)}roster:${batchId}:${date}`;
 export const lastSyncKey = (userId: string) => `${prefix(userId)}last-sync`;
@@ -54,7 +55,7 @@ export function loadQueue(store: KeyValueStore, userId: string): QueuedMark[] {
 	return read<QueuedMark[]>(store, queueKey(userId), []);
 }
 
-function saveQueue(store: KeyValueStore, userId: string, queue: QueuedMark[]) {
+export function saveQueue(store: KeyValueStore, userId: string, queue: QueuedMark[]) {
 	if (queue.length) store.setItem(queueKey(userId), JSON.stringify(queue));
 	else store.removeItem(queueKey(userId));
 }
@@ -71,10 +72,19 @@ export function enqueue(
 	mark: Omit<QueuedMark, 'opId' | 'queuedAt'>,
 	newId: () => string = () => crypto.randomUUID()
 ): QueuedMark {
-	const queue = loadQueue(store, userId);
-	const earlier = [...queue]
-		.reverse()
-		.find((q) => q.sessionId === mark.sessionId && q.memberId === mark.memberId);
+	const result = enqueueMark(loadQueue(store, userId), mark, newId);
+	saveQueue(store, userId, result.queue);
+	return result.queued;
+}
+
+export function enqueueMark(
+	queue: QueuedMark[],
+	mark: Omit<QueuedMark, 'opId' | 'queuedAt'>,
+	newId: () => string = () => crypto.randomUUID()
+) {
+	const earlier = queue.findLast(
+		(q) => q.sessionId === mark.sessionId && q.memberId === mark.memberId
+	);
 	if (earlier?.sentAt) {
 		const queued: QueuedMark = {
 			...mark,
@@ -82,14 +92,12 @@ export function enqueue(
 			queuedAt: Date.now(),
 			after: earlier.opId
 		};
-		saveQueue(store, userId, [...queue, queued]);
-		return queued;
+		return { queue: [...queue, queued], queued };
 	}
 	const rest = queue.filter((q) => q !== earlier);
 	// Undoing a mark that never left the phone: nothing to send at all.
 	if (earlier && mark.intended !== earlier.intended) {
-		saveQueue(store, userId, rest);
-		return { ...earlier, ...mark, queuedAt: Date.now() };
+		return { queue: rest, queued: { ...earlier, ...mark, queuedAt: Date.now() } };
 	}
 	const queued: QueuedMark = {
 		...mark,
@@ -98,8 +106,7 @@ export function enqueue(
 		after: earlier?.after,
 		baseVersion: earlier?.after ? earlier.baseVersion : mark.baseVersion
 	};
-	saveQueue(store, userId, [...rest, queued]);
-	return queued;
+	return { queue: [...rest, queued], queued };
 }
 
 /** Marks that can be sent now (not waiting on an earlier one's answer). */
@@ -108,10 +115,15 @@ export function readyToSend(queue: QueuedMark[]) {
 }
 
 /** Notes that these marks are on their way to the server. */
-export function markSent(store: KeyValueStore, userId: string, opIds: string[]) {
+export function markSent(
+	store: KeyValueStore,
+	userId: string,
+	opIds: string[],
+	current = loadQueue(store, userId)
+) {
 	const sent = new Set(opIds);
 	const now = Date.now();
-	const queue = loadQueue(store, userId).map((q) => (sent.has(q.opId) ? { ...q, sentAt: now } : q));
+	const queue = current.map((q) => (sent.has(q.opId) ? { ...q, sentAt: now } : q));
 	saveQueue(store, userId, queue);
 	return queue;
 }
@@ -123,10 +135,12 @@ export function markSent(store: KeyValueStore, userId: string, opIds: string[]) 
 export function settle(
 	store: KeyValueStore,
 	userId: string,
-	outcomes: MarkOutcome[]
+	outcomes: MarkOutcome[],
+	current = loadQueue(store, userId)
 ): QueuedMark[] {
 	const answers = new Map(outcomes.filter((o) => o.result !== 'failed').map((o) => [o.opId, o]));
-	const remaining = loadQueue(store, userId)
+	if (!answers.size) return current;
+	const remaining = current
 		.filter((q) => !answers.has(q.opId))
 		.map((q) => {
 			const answer = q.after ? answers.get(q.after) : undefined;

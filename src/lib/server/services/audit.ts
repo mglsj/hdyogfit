@@ -4,7 +4,7 @@ import type { Actor } from '#lib/domain/permissions.ts';
 
 export async function audit(
 	db: Db,
-	actor: Actor | null,
+	actor: Pick<Actor, 'userId'> | null,
 	event: {
 		action: string;
 		entity: string;

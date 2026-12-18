@@ -8,7 +8,11 @@ const SECTIONS: [prefix: string, action: Action][] = [
 	['/more/calendar', 'schedule.manage'],
 	['/more/notices', 'schedule.manage'],
 	['/more/backup', 'backup.download'],
-	['/more/access', 'access.manage']
+	['/more/access', 'access.manage'],
+	['/more/packages', 'packages.manage'],
+	['/more/studio', 'finance.view'],
+	['/more/reminders', 'finance.view'],
+	['/more/activity', 'activity.view']
 ];
 
 export const load: LayoutServerLoad = (event) => {

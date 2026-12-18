@@ -317,7 +317,7 @@ export const keepReminder = form(reminderSchema, async (input, issue) => {
 			}),
 		formIssues(issue, reminderSchema, { amountPaise: 'amount' })
 	);
-	redirect(303, '/finance/settings');
+	redirect(303, '/more/reminders');
 });
 
 // ─── Owner money ─────────────────────────────────────────────────────────────
@@ -384,5 +384,5 @@ export const saveStudio = form(studioSchema, async (input, issue) => {
 	const actor = requireActor();
 	if (!input.name.trim()) invalid(issue.name(ruleMessage('name_required')));
 	await guard(() => saveStudioDetails(database, actor, input), formIssues(issue, studioSchema));
-	redirect(303, '/finance/settings');
+	redirect(303, '/more/studio');
 });

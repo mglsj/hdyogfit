@@ -19,12 +19,29 @@ import { studioToday } from '#lib/domain/calendar.ts';
 import { CATEGORIES } from '#lib/domain/members.ts';
 
 export const getMembers = query(
-	v.object({ search: v.optional(v.string()) }),
-	async ({ search }) => {
+	v.object({
+		search: v.optional(v.string()),
+		status: v.optional(v.picklist(['active', 'inactive'])),
+		batchId: v.optional(v.pipe(v.string(), v.uuid())),
+		category: v.optional(v.picklist(CATEGORIES)),
+		gender: v.optional(v.picklist(['female', 'male', 'other'])),
+		due: v.optional(v.boolean())
+	}),
+	async (filter) => {
 		const actor = requireActor();
-		return listMembers(db, actor, { search });
+		if (!can(actor, 'member.register')) error(403);
+		// The list shows active people unless someone picks Inactive.
+		return listMembers(db, actor, { ...filter, status: filter.status ?? 'active' });
 	}
 );
+
+export const getMemberBatches = query(async () => {
+	if (!can(requireActor(), 'member.register')) error(403);
+	return db.query.batch.findMany({
+		columns: { id: true, name: true },
+		orderBy: (batch, { asc }) => [asc(batch.sort), asc(batch.createdAt)]
+	});
+});
 
 export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) => {
 	const actor = requireActor();

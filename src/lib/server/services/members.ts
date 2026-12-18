@@ -1,6 +1,15 @@
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
-import { batch, family, member, memberGuardian, memberPrivateNote } from '../db/schema';
+import {
+	allocation,
+	bill,
+	charge,
+	batch,
+	family,
+	member,
+	memberGuardian,
+	memberPrivateNote
+} from '../db/schema';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import {
 	memberIssues,
@@ -230,9 +239,28 @@ export async function setMemberStatus(
 export async function listMembers(
 	db: Db,
 	actor: Actor,
-	filter: { search?: string; batchId?: string; category?: Category; familyId?: string }
+	filter: {
+		search?: string;
+		batchId?: string;
+		category?: Category;
+		familyId?: string;
+		status?: 'active' | 'inactive' | 'all';
+		gender?: NonNullable<RegisterMemberInput['gender']>;
+		due?: boolean;
+	}
 ) {
 	const conditions: (SQL | undefined)[] = [visibleMembers(actor)];
+	if (filter.status && filter.status !== 'all') conditions.push(eq(member.status, filter.status));
+	if (filter.gender) conditions.push(eq(member.gender, filter.gender));
+	if (filter.due) {
+		// Match openBills per bill. Aggregate separately so multiple payments never multiply charges.
+		conditions.push(sql`exists (
+			select 1 from ${bill}
+			where ${bill.party} = coalesce('family:' || ${member.familyId}, 'member:' || ${member.id})
+			and coalesce((select sum(${charge.amountPaise}) from ${charge} where ${charge.billId} = ${bill.id}), 0)
+			> coalesce((select sum(${allocation.amountPaise}) from ${allocation} where ${allocation.billId} = ${bill.id}), 0)
+		)`);
+	}
 	const search = filter.search?.trim();
 	if (search) {
 		const digits = search.replace(/\D/g, '');
@@ -253,6 +281,7 @@ export async function listMembers(
 			fullName: member.fullName,
 			phone: member.phone,
 			category: member.category,
+			gender: member.gender,
 			status: member.status,
 			dateOfBirth: member.dateOfBirth,
 			joinedOn: member.joiningDate,

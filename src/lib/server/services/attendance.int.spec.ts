@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as schedule from './schedule';
 import { and, eq } from 'drizzle-orm';
 import { attendance, charge, membership, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
@@ -95,6 +96,26 @@ async function dayCharges(memberId: string, date: string) {
 }
 
 describe('roster', () => {
+	it('checks the calendar once for a batch while returning each successive version', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const calendar = vi.spyOn(schedule, 'classesOn');
+		try {
+			const results = await applyMarks(database, owner, MONDAY, [
+				mark(session.id, parentId),
+				mark(session.id, childId),
+				mark(session.id, parentId, 'absent', 1)
+			]);
+			expect(results).toMatchObject([
+				{ result: 'applied', status: 'present', version: 1 },
+				{ result: 'applied', status: 'present', version: 1 },
+				{ result: 'applied', status: 'absent', version: 2 }
+			]);
+			expect(calendar).toHaveBeenCalledTimes(1);
+		} finally {
+			calendar.mockRestore();
+		}
+	});
+
 	it('lists a batch’s members for a day and records one mark', async () => {
 		const roster = await openRoster(database, owner, morningId, MONDAY);
 		expect(roster.entries.map((e) => e.fullName)).toEqual(['Meera Mehta']);

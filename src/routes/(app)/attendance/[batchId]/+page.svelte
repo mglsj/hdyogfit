@@ -15,6 +15,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
+	import { applyOutcomes } from '#lib/attendance/roster.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
 	import { formatDate, formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,7 +33,7 @@
 	// The roster is fetched in the browser only, so the page itself holds no member data
 	// and can be kept for opening offline.
 	const sync = $derived(browser ? attendanceSync(data.userId) : null);
-	let roster = $state<Roster | null>(null);
+	let roster = $state.raw<Roster | null>(null);
 	let fromCopy = $state(false);
 	let problem = $state<string | null>(null);
 	let loading = $state(true);
@@ -60,16 +61,24 @@
 		const ticket = ++loadCount;
 		const current = () => ticket === loadCount;
 		const asked = day;
+		// Replay acknowledgements that arrive after this request started.
+		const updates: ((value: Roster) => Roster)[] = [];
+		const unsubscribe = sync?.onSynced((marks, outcomes) => {
+			updates.push((value) => ({
+				...value,
+				entries: applyOutcomes(value.session.id, value.entries, marks, outcomes).entries
+			}));
+		});
 		try {
 			const query = getRoster({ batchId: params.batchId, date: asked });
 			if (again) await query.refresh();
-			const fresh = await query;
+			const fresh = updates.reduce((value, update) => update(value), await query);
 			if (!current()) return;
 			roster = fresh;
 			fromCopy = false;
 			problem = null;
 			writeCache(localStorage, rosterKey(data.userId, params.batchId, fresh.session.date), fresh);
-			keepPageForOffline();
+			if (!again) keepPageForOffline();
 		} catch (e) {
 			if (!current()) return;
 			const status = (e as { status?: number }).status;
@@ -88,6 +97,7 @@
 				}
 			}
 		} finally {
+			unsubscribe?.();
 			if (current()) loading = false;
 		}
 	}
@@ -104,12 +114,33 @@
 			.catch(() => {});
 	}
 
-	onMount(() => sync?.onSynced(() => void load(true)));
+	onMount(() => {
+		const unsubscribe = sync?.onSynced((marks, outcomes) => {
+			if (!roster || !marks.some((q) => q.sessionId === roster?.session.id)) return;
+			const { entries, refresh } = applyOutcomes(
+				roster.session.id,
+				roster.entries,
+				marks,
+				outcomes
+			);
+			roster = { ...roster, entries };
+			if (refresh) void load(true);
+		});
+		const timer = setInterval(() => {
+			if (!document.hidden && sync?.online && !sync.sending && !loading) void load(true);
+		}, 5 * 60_000);
+		return () => {
+			unsubscribe?.();
+			clearInterval(timer);
+			loadCount++;
+		};
+	});
 
 	// Loads on opening, and again when an owner picks another day.
 	$effect(() => {
 		void day;
-		// Only the day decides when to load; the request's own state must not restart it.
+		void params.batchId;
+		// Only the class and day decide when to load; the request's own state must not restart it.
 		untrack(() => {
 			loading = true;
 			roster = null;
@@ -117,30 +148,24 @@
 		});
 	});
 
-	const pending = $derived(
-		roster ? (sync?.queue.filter((q) => q.sessionId === roster?.session.id) ?? []) : []
-	);
-
-	/** This phone's newest unsent tick for someone, if any. */
-	function lastQueued(memberId: string) {
-		return [...pending].reverse().find((q) => q.memberId === memberId);
-	}
+	const pending = $derived.by(() => {
+		const sessionId = roster?.session.id;
+		return new Map(
+			sync?.queue.filter((q) => q.sessionId === sessionId).map((q) => [q.memberId, q])
+		);
+	});
 
 	/** What the screen shows: this phone's unsent tick wins over the last known state. */
 	function shown(entry: Entry): 'present' | 'absent' | null {
-		const queued = lastQueued(entry.memberId);
+		const queued = pending.get(entry.memberId);
 		if (queued) return queued.intended;
 		return entry.here ? entry.status : null;
 	}
 
 	/** Visitors ticked on this phone who aren't on the roster yet. */
+	const memberIds = $derived(new Set(roster?.entries.map((e) => e.memberId)));
 	const queuedVisitors = $derived(
-		pending.filter(
-			(q) =>
-				q === lastQueued(q.memberId) &&
-				q.intended === 'present' &&
-				!roster?.entries.some((e) => e.memberId === q.memberId)
-		)
+		[...pending.values()].filter((q) => q.intended === 'present' && !memberIds.has(q.memberId))
 	);
 
 	const open = $derived(roster?.session.status === 'open');
@@ -199,6 +224,7 @@
 			intended: 'present',
 			baseVersion: visitor.version,
 			correction: data.role === 'owner' && roster.session.status === 'closed',
+			category: visitor.category,
 			fullName: visitor.fullName
 		});
 		search = '';
@@ -262,8 +288,8 @@
 {#if sync}
 	<div
 		class={cn(
-			'roster-status sticky top-0 z-30 mb-4 flex flex-wrap items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
-			pending.length || !sync.online ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'
+			'roster-status sticky top-(--page-header-h) z-20 mb-4 flex flex-wrap items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
+			pending.size || !sync.online ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'
 		)}
 		role="status"
 		aria-live="polite"
@@ -464,13 +490,13 @@
 
 		{#if open}
 			<div class="mt-6">
-				{#if pending.length}
+				{#if pending.size}
 					<p class="mb-2 text-muted-foreground">{m.attendance_finish_wait()}</p>
 				{/if}
 				<Button
 					size="xl"
 					class="w-full"
-					disabled={pending.length > 0 || fromCopy}
+					disabled={pending.size > 0 || fromCopy}
 					onclick={() => (confirmFinish = true)}
 				>
 					{m.attendance_finish()}

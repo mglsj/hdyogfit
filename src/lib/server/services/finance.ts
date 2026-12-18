@@ -93,35 +93,47 @@ export async function addExpenseCategory(
 	const nameEn = input.nameEn.trim();
 	if (!nameEn) throw new RuleError('name_required', 'nameEn');
 	const nameHi = input.nameHi?.trim() || nameEn;
-	// The same name (in either language) means the same kind: bring it back if it was hidden.
-	const [existing] = await database.db
-		.select({ code: ledgerAccount.code })
-		.from(ledgerAccount)
-		.where(
-			and(
-				eq(ledgerAccount.kind, 'expense'),
-				or(
-					sql`lower(${ledgerAccount.nameEn}) = lower(${nameEn})`,
-					sql`lower(${ledgerAccount.nameHi}) = lower(${nameHi})`
+	return database.transaction(async (tx) => {
+		// The same name (in either language) means the same kind: bring it back if it was hidden.
+		const [existing] = await tx
+			.select({ code: ledgerAccount.code })
+			.from(ledgerAccount)
+			.where(
+				and(
+					eq(ledgerAccount.kind, 'expense'),
+					or(
+						sql`lower(${ledgerAccount.nameEn}) = lower(${nameEn})`,
+						sql`lower(${ledgerAccount.nameHi}) = lower(${nameHi})`
+					)
 				)
-			)
-		);
-	if (existing) {
-		await database.db
-			.update(ledgerAccount)
-			.set({ active: true })
-			.where(eq(ledgerAccount.code, existing.code));
-		return existing.code;
-	}
-	// Codes never come from the name alone, so two Hindi names can't end up as one kind.
-	const slug = nameEn
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '_')
-		.replace(/^_|_$/g, '')
-		.slice(0, 24);
-	const code = `expense:${slug ? `${slug}_` : ''}${crypto.randomUUID().slice(0, 8)}`;
-	await database.db.insert(ledgerAccount).values({ code, nameEn, nameHi, kind: 'expense' });
-	return code;
+			);
+		if (existing) {
+			await tx
+				.update(ledgerAccount)
+				.set({ active: true })
+				.where(eq(ledgerAccount.code, existing.code));
+			await audit(tx, actor, {
+				action: 'expense_category.add',
+				entity: 'ledger_account',
+				entityId: existing.code
+			});
+			return existing.code;
+		}
+		// Codes never come from the name alone, so two Hindi names can't end up as one kind.
+		const slug = nameEn
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '_')
+			.replace(/^_|_$/g, '')
+			.slice(0, 24);
+		const code = `expense:${slug ? `${slug}_` : ''}${crypto.randomUUID().slice(0, 8)}`;
+		await tx.insert(ledgerAccount).values({ code, nameEn, nameHi, kind: 'expense' });
+		await audit(tx, actor, {
+			action: 'expense_category.add',
+			entity: 'ledger_account',
+			entityId: code
+		});
+		return code;
+	});
 }
 
 export async function recordExpense(database: Database, actor: Actor, input: ExpenseInput) {
@@ -259,17 +271,23 @@ export async function saveReminder(
 		dayOfMonth: input.dayOfMonth,
 		active: input.active ?? true
 	};
-	if (input.id) {
-		const [saved] = await database.db
-			.update(expenseReminder)
-			.set(values)
-			.where(eq(expenseReminder.id, input.id))
-			.returning();
+	return database.transaction(async (tx) => {
+		const [saved] = input.id
+			? await tx
+					.update(expenseReminder)
+					.set(values)
+					.where(eq(expenseReminder.id, input.id))
+					.returning()
+			: await tx.insert(expenseReminder).values(values).returning();
 		if (!saved) throw new RuleError('not_found');
+		await audit(tx, actor, {
+			action: 'reminder.save',
+			entity: 'expense_reminder',
+			entityId: saved.id,
+			data: { title: saved.title, amount: saved.amountPaise }
+		});
 		return saved;
-	}
-	const [created] = await database.db.insert(expenseReminder).values(values).returning();
-	return created;
+	});
 }
 
 function daysInMonth(month: string) {

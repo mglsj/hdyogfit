@@ -14,6 +14,12 @@ export const categoryLabel: Labels<Category> = {
 	junior: m.category_junior
 };
 
+export const genderLabel = {
+	female: m.gender_female,
+	male: m.gender_male,
+	other: m.gender_other
+};
+
 export const eligibilityLabel: Labels<Eligibility> = {
 	all: m.eligibility_all,
 	junior: m.eligibility_junior,

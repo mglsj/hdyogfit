@@ -23,6 +23,7 @@ export type Action =
 	| 'packages.manage'
 	| 'backup.download'
 	| 'finance.view'
+	| 'activity.view'
 	/** Take a batch's attendance (pass the batch id). */
 	| 'attendance.mark'
 	/** Memberships, renewals and charges. */

@@ -186,6 +186,11 @@ export async function setPreferences(
 	prefs: { locale?: 'en' | 'hi'; defaultDashboard?: 'studio' | 'finance' }
 ) {
 	await db.update(userProfile).set(prefs).where(eq(userProfile.userId, userId));
+	await audit(
+		db,
+		{ userId },
+		{ action: 'settings.update', entity: 'user', entityId: userId, data: prefs }
+	);
 }
 
 export async function grantMemberAccess(

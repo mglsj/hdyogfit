@@ -8,10 +8,14 @@ import {
 	listFamilies,
 	listMembers,
 	registerMember,
+	setMemberStatus,
 	updateMember,
 	type RegisterMemberInput
 } from './members';
 import { createBatch } from './schedule';
+import { seedPackages } from './packages';
+import { createMembership } from './memberships';
+import { recordPayment } from './payments';
 import { ForbiddenError, RuleError } from './errors';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -53,6 +57,99 @@ const senior = (overrides: Partial<RegisterMemberInput> = {}): RegisterMemberInp
 });
 
 describe('members service', () => {
+	it('filters members by status, and lists everyone when no status is given', async () => {
+		const active = await registerMember(database, owner, senior());
+		const inactive = await registerMember(database, owner, senior({ fullName: 'Dev Shah' }));
+		await setMemberStatus(database, owner, inactive.id, 'inactive');
+		expect(await listMembers(database.db, owner, { status: 'active' })).toMatchObject([
+			{ id: active.id, gender: null }
+		]);
+		expect(await listMembers(database.db, owner, {})).toHaveLength(2);
+		expect(await listMembers(database.db, owner, { status: 'inactive' })).toMatchObject([
+			{ id: inactive.id }
+		]);
+		expect(await listMembers(database.db, owner, { status: 'active', search: 'Dev' })).toEqual([]);
+	});
+
+	it('combines batch, category and gender with name and phone search', async () => {
+		const parent = await registerMember(database, owner, senior({ gender: 'female' }));
+		const child = await registerMember(
+			database,
+			owner,
+			senior({
+				fullName: 'Kabir Verma',
+				category: 'junior',
+				gender: 'male',
+				defaultBatchId: eveningId,
+				guardians: [{ guardianMemberId: parent.id, relation: 'mother' }]
+			})
+		);
+		const other = await registerMember(
+			database,
+			owner,
+			senior({ fullName: 'Dev Shah', gender: 'other' })
+		);
+		const ids = async (filter: Parameters<typeof listMembers>[2]) =>
+			(await listMembers(database.db, owner, filter)).map((row) => row.id);
+		expect(await ids({ batchId: eveningId })).toEqual([child.id]);
+		expect(await ids({ category: 'senior' })).toEqual([parent.id, other.id]);
+		expect(await ids({ gender: 'other' })).toEqual([other.id]);
+		expect(await ids({ gender: 'female', search: 'Verma' })).toEqual([parent.id]);
+		const filter = { batchId: eveningId, category: 'junior', gender: 'male' } as const;
+		expect(await ids({ ...filter, search: '43210' })).toEqual([child.id]);
+		expect(await ids({ ...filter, search: 'Asha' })).toEqual([]);
+	});
+
+	it('matches family and individual payers until their bills are fully settled', async () => {
+		const date = '2026-06-01';
+		await seedPackages(database.db, date);
+		const parent = await registerMember(database, owner, senior());
+		const familyId = (await getMember(database.db, owner, parent.id))!.familyId!;
+		const relative = await registerMember(
+			database,
+			owner,
+			senior({
+				fullName: 'Dev Verma',
+				family: { kind: 'existing', familyId },
+				gender: 'male'
+			})
+		);
+		const solo = await registerMember(
+			database,
+			owner,
+			senior({ fullName: 'Ravi Shah', family: { kind: 'none' } })
+		);
+		await registerMember(database, owner, senior({ fullName: 'No Bill' }));
+		for (const id of [parent.id, solo.id]) {
+			await createMembership(database, owner, {
+				kind: 'monthly',
+				packageId: 'senior',
+				memberIds: [id],
+				startDate: date
+			});
+		}
+		const pay = (party: string, cashPaise: number) =>
+			recordPayment(database, owner, {
+				opId: crypto.randomUUID(),
+				party,
+				receivedOn: date,
+				cashPaise,
+				upiPaise: 0
+			});
+		const due = async () =>
+			(await listMembers(database.db, owner, { due: true })).map((row) => row.id);
+		await pay(`family:${familyId}`, 40000);
+		expect(await due()).toEqual([parent.id, relative.id, solo.id]);
+		expect(
+			await listMembers(database.db, owner, { due: true, gender: 'male', search: 'Verma' })
+		).toMatchObject([{ id: relative.id, gender: 'male' }]);
+		expect(await listMembers(database.db, instructor, { due: true })).toEqual([]);
+		await pay(`family:${familyId}`, 60000);
+		expect(await due()).toEqual([solo.id]);
+		await pay(`member:${solo.id}`, 100000);
+		expect(await due()).toEqual([]);
+	});
+
 	it('registers a member without a login and stores a normalised phone', async () => {
 		const { id } = await registerMember(database, owner, senior());
 		const found = await getMember(database.db, owner, id);

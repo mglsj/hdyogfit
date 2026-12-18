@@ -687,6 +687,22 @@ export const moneyMovement = pgTable(
 	(t) => [check('money_movement_amount', sql`${t.amountPaise} > 0`)]
 );
 
+/**
+ * Which notifications each person has already seen. Notifications themselves are worked out
+ * from current data each time; a changed one (a new amount due) has a new key and shows again.
+ */
+export const notificationSeen = pgTable(
+	'notification_seen',
+	{
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		key: text('key').notNull(),
+		seenAt: timestamp('seen_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.key] })]
+);
+
 /** Studio details printed on documents (name, address, UPI id for the QR). */
 export const studioSetting = pgTable('studio_setting', {
 	key: text('key').primaryKey(),
