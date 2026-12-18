@@ -10,7 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import Section from '#lib/components/app/Section.svelte';
-	import { categoryLabel } from '#lib/components/app/labels.ts';
+	import { avatarTone, categoryLabel } from '#lib/components/app/labels.ts';
 	import { changeText } from '#lib/components/app/schedule-text.ts';
 	import { formatDate, initials } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
@@ -76,7 +76,9 @@
 			<Card.Content class="flex flex-col gap-3">
 				<div class="flex items-center gap-3">
 					<Avatar.Root aria-hidden="true" class="size-12">
-						<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
+						<Avatar.Fallback
+							class="{avatarTone(member.category, member.gender)} text-base font-semibold"
+						>
 							{initials(member.fullName)}
 						</Avatar.Fallback>
 					</Avatar.Root>

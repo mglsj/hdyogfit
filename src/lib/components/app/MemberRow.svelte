@@ -5,7 +5,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { initials } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
+	import { avatarTone, categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
 
 	let {
 		member,
@@ -33,7 +33,9 @@
 		<a href="/members/{member.id}" {...props}>
 			<Item.Media>
 				<Avatar.Root aria-hidden="true" class="size-12 @max-xs:size-9">
-					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
+					<Avatar.Fallback
+						class="{avatarTone(member.category, member.gender)} text-base font-semibold"
+					>
 						{initials(member.fullName)}
 					</Avatar.Fallback>
 				</Avatar.Root>

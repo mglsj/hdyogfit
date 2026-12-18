@@ -20,7 +20,7 @@
 	import { ageOn, categoryReviewDue } from '#lib/domain/members.ts';
 	import { formatDate, formatPhone, initials, telLink, whatsappLink } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
+	import { avatarTone, categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
 	import { changeMemberStatus, getMemberProfile } from '../members.remote';
 	import { getMemberPlans } from '../../billing.remote';
 	import PlanSection from './PlanSection.svelte';
@@ -91,7 +91,7 @@
 <!-- Who they are at a glance, with the two ways to reach them. -->
 <div class="-mt-2 mb-4 flex items-center gap-3">
 	<Avatar.Root aria-hidden="true" class="size-12">
-		<Avatar.Fallback class="bg-accent text-lg font-semibold text-accent-foreground">
+		<Avatar.Fallback class="{avatarTone(member.category, member.gender)} text-lg font-semibold">
 			{initials(member.fullName)}
 		</Avatar.Fallback>
 	</Avatar.Root>

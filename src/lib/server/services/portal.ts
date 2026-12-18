@@ -82,6 +82,7 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 					id: member.id,
 					fullName: member.fullName,
 					category: member.category,
+					gender: member.gender,
 					status: member.status,
 					batchId: member.defaultBatchId,
 					batchName: batch.name

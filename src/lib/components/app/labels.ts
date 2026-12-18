@@ -56,3 +56,21 @@ export function optionsOf<T extends string>(labels: Labels<T>) {
 export function setField<T>(field: { set(value: T): void }) {
 	return (value: T) => field.set(value);
 }
+
+const tones = {
+	senior: {
+		female: 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-100',
+		male: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100'
+	},
+	junior: {
+		female: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100',
+		male: 'bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-100'
+	}
+} as const;
+
+/** Avatar colours, so seniors and juniors, women and men, are told apart at a glance. */
+export function avatarTone(category: Category, gender?: string | null): string {
+	return gender === 'female' || gender === 'male'
+		? tones[category][gender]
+		: 'bg-accent text-accent-foreground';
+}
