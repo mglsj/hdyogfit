@@ -1,4 +1,6 @@
 <script lang="ts">
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import CalendarX from '@lucide/svelte/icons/calendar-x';
@@ -25,12 +27,14 @@
 {#if home.notices.length}
 	<Section title={m.portal_for_you()}>
 		{#each home.notices as notice, i (i)}
-			<div class="flex items-start gap-3 rounded-xl border bg-card p-4">
+			<Alert.Root role="note" class="items-start p-4 text-base">
 				{#if notice.kind === 'announcement'}
 					<Megaphone aria-hidden="true" class="mt-0.5 size-5 shrink-0 text-primary" />
 					<div class="min-w-0">
-						<p class="font-medium">{notice.title}</p>
-						{#if notice.body}<p class="whitespace-pre-line">{notice.body}</p>{/if}
+						<Alert.Title>{notice.title}</Alert.Title>
+						{#if notice.body}<Alert.Description class="text-base whitespace-pre-line">
+								{notice.body}
+							</Alert.Description>{/if}
 					</div>
 				{:else if notice.kind === 'dues'}
 					<IndianRupee
@@ -61,44 +65,46 @@
 						{#if notice.reason}<p class="text-sm text-muted-foreground">{notice.reason}</p>{/if}
 					</div>
 				{/if}
-			</div>
+			</Alert.Root>
 		{/each}
 	</Section>
 {/if}
 
 <Section title={m.home_family()}>
 	{#each home.members as member (member.id)}
-		<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
-			<div class="flex items-center gap-3">
-				<Avatar.Root aria-hidden="true" class="size-12">
-					<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
-						{initials(member.fullName)}
-					</Avatar.Fallback>
-				</Avatar.Root>
-				<div class="min-w-0">
-					<p class="text-base font-medium">{member.fullName}</p>
-					<p class="text-sm text-muted-foreground">
-						{[categoryLabel[member.category](), member.batchName].filter(Boolean).join(' · ')}
-					</p>
+		<Card.Root size="sm" class="gap-3 text-base">
+			<Card.Content class="flex flex-col gap-3">
+				<div class="flex items-center gap-3">
+					<Avatar.Root aria-hidden="true" class="size-12">
+						<Avatar.Fallback class="bg-accent text-base font-semibold text-accent-foreground">
+							{initials(member.fullName)}
+						</Avatar.Fallback>
+					</Avatar.Root>
+					<div class="min-w-0">
+						<p class="text-base font-medium">{member.fullName}</p>
+						<p class="text-sm text-muted-foreground">
+							{[categoryLabel[member.category](), member.batchName].filter(Boolean).join(' · ')}
+						</p>
+					</div>
 				</div>
-			</div>
-			<p>
-				{#if member.plan}
-					<span class="font-medium">
-						{getLocale() === 'hi' ? member.plan.nameHi : member.plan.nameEn}
-					</span>
-					·
-					{member.plan.validUntil
-						? m.portal_valid_until({ date: plain(member.plan.validUntil) })
-						: m.portal_per_class()}
-				{:else}
-					<span class="text-muted-foreground">{m.portal_no_plan()}</span>
-				{/if}
-			</p>
-			<Button href="/my/attendance/{member.id}" variant="outline" size="lg">
-				<CalendarCheck aria-hidden="true" data-icon="inline-start" />{m.portal_classes()}
-			</Button>
-		</div>
+				<p>
+					{#if member.plan}
+						<span class="font-medium">
+							{getLocale() === 'hi' ? member.plan.nameHi : member.plan.nameEn}
+						</span>
+						·
+						{member.plan.validUntil
+							? m.portal_valid_until({ date: plain(member.plan.validUntil) })
+							: m.portal_per_class()}
+					{:else}
+						<span class="text-muted-foreground">{m.portal_no_plan()}</span>
+					{/if}
+				</p>
+				<Button href="/my/attendance/{member.id}" variant="outline" size="lg">
+					<CalendarCheck aria-hidden="true" data-icon="inline-start" />{m.portal_classes()}
+				</Button>
+			</Card.Content>
+		</Card.Root>
 	{:else}
 		<Empty.Root class="border">
 			<Empty.Description>{m.home_family_empty()}</Empty.Description>

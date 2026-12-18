@@ -1,9 +1,10 @@
 <script lang="ts">
+	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
-	import { eligibilityLabel, optionsOf } from '#lib/components/app/labels.ts';
+	import { eligibilityLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import ReasonField from '#lib/components/app/ReasonField.svelte';
@@ -40,6 +41,7 @@
 		<WeekdayPicker
 			errors={t.weekdays.issues()}
 			legend={m.batch_days()}
+			onchange={setField(t.weekdays)}
 			checkbox={(day: string) =>
 				t.weekdays.as('checkbox', day, current?.weekdays.includes(Number(day)) ?? false)}
 		/>
@@ -110,6 +112,7 @@
 			legend={m.batch_eligibility()}
 			columns={1}
 			options={optionsOf(eligibilityLabel)}
+			onselect={setField(d.eligibility)}
 			radio={(value: string) => d.eligibility.as('radio', value, batch.eligibility === value)}
 		/>
 		<Field.Field>
@@ -164,14 +167,14 @@
 </Section>
 
 <Section title={m.batch_timing_history()}>
-	<ul class="flex flex-col divide-y rounded-xl border bg-card">
+	<Item.Group class="gap-0 divide-y rounded-xl border bg-card">
 		{#each [...batch.schedules].reverse() as version (version.id)}
-			<li class="flex flex-col p-4">
+			<Item.Root role="listitem" class="flex flex-col items-start p-4 text-base">
 				<span class="text-sm text-muted-foreground">
 					{m.price_since({ date: formatDate(version.effectiveFrom) })}
 				</span>
 				<span>{timingText(version)}</span>
-			</li>
+			</Item.Root>
 		{/each}
-	</ul>
+	</Item.Group>
 </Section>

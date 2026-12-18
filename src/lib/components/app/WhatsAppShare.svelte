@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
@@ -11,11 +12,16 @@
 	let {
 		build,
 		phone,
-		label = m.wa_button()
+		label = m.wa_button(),
+		open = $bindable(false),
+		trigger = true
 	}: {
 		build: (locale: 'en' | 'hi') => string;
 		phone?: string | null;
 		label?: string;
+		open?: boolean;
+		/** Show its own button; leave off to open it from elsewhere (a menu) with `open`. */
+		trigger?: boolean;
 	} = $props();
 
 	let locale = $state(getLocale());
@@ -26,20 +32,23 @@
 		locale = value;
 		text = build(value);
 	}
+
+	// Fill in the message each time it opens, whether from its own button or from a menu.
+	$effect(() => {
+		if (open) untrack(() => preview(getLocale()));
+	});
 </script>
 
-<Drawer.Root
-	onOpenChange={(open: boolean) => {
-		if (open) preview(getLocale());
-	}}
->
-	<Drawer.Trigger>
-		{#snippet child({ props })}
-			<Button {...props} variant="outline" size="xl" class="w-full">
-				<MessageCircle aria-hidden="true" data-icon="inline-start" />{label}
-			</Button>
-		{/snippet}
-	</Drawer.Trigger>
+<Drawer.Root bind:open>
+	{#if trigger}
+		<Drawer.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="outline" size="xl" class="w-full">
+					<MessageCircle aria-hidden="true" data-icon="inline-start" />{label}
+				</Button>
+			{/snippet}
+		</Drawer.Trigger>
+	{/if}
 	<Drawer.Content class="mx-auto max-w-lg overflow-y-auto">
 		<Drawer.Header>
 			<Drawer.Title>{label}</Drawer.Title>

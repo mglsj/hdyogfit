@@ -1,4 +1,6 @@
 <script lang="ts">
+	import * as Item from '#lib/components/ui/item/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
@@ -24,22 +26,22 @@
 <div class="flex flex-col gap-4">
 	<p class="text-muted-foreground">{m.reminders_hint()}</p>
 	{#each setup.reminders as reminder (reminder.id)}
-		<div
-			class="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 {reminder.active
-				? ''
-				: 'opacity-60'}"
-		>
-			<div>
-				<p class="font-medium">{reminder.title}</p>
+		<Item.Root variant="outline" class={['bg-card text-base', !reminder.active && 'opacity-60']}>
+			<Item.Content>
+				<Item.Title class="text-base">{reminder.title}</Item.Title>
 				<p class="text-sm text-muted-foreground">
 					{categoryName(reminder.category)} · {m.money_reminder_line({ day: reminder.dayOfMonth })}
 					{#if reminder.amountPaise}· {formatRupees(reminder.amountPaise)}{/if}
 					{#if !reminder.active}· {m.reminder_paused()}{/if}
 				</p>
-			</div>
-		</div>
+			</Item.Content>
+		</Item.Root>
 	{:else}
-		<p class="text-muted-foreground">{m.reminders_none()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.reminders_none()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 
 	<form

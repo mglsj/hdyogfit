@@ -9,7 +9,7 @@
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
-	import { categoryLabel } from '#lib/components/app/labels.ts';
+	import { categoryLabel, setField } from '#lib/components/app/labels.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -57,6 +57,7 @@
 				{ value: 'per_class', label: m.plan_per_class(), description: m.plan_per_class_hint() },
 				{ value: 'monthly', label: m.plan_monthly(), description: m.plan_monthly_hint() }
 			]}
+			onselect={setField(f.kind)}
 			radio={(value: 'per_class' | 'monthly') => f.kind.as('radio', value)}
 		/>
 

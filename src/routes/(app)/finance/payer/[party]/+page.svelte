@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import HandCoins from '@lucide/svelte/icons/hand-coins';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -112,16 +116,20 @@
 					</Item.Content>
 					<span class="flex flex-col items-end gap-1">
 						<span class="font-semibold tabular-nums">{formatRupees(b.total)}</span>
-						<span class="rounded-full px-2 py-0.5 text-xs font-medium {stateTone[b.state]}">
+						<Badge class="rounded-full px-2 py-0.5 text-xs font-medium {stateTone[b.state]}">
 							{billState[b.state]()}
-						</span>
+						</Badge>
 					</span>
 					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
 	{:else}
-		<p class="text-muted-foreground">{m.payer_no_bills()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.payer_no_bills()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>
 
@@ -146,7 +154,11 @@
 			{/snippet}
 		</Item.Root>
 	{:else}
-		<p class="text-muted-foreground">{m.payer_no_payments()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.payer_no_payments()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>
 
@@ -172,25 +184,28 @@
 					bind:value={amount}
 				/>
 			</div>
-			<fieldset class="flex flex-col gap-2">
-				<legend class="mb-1 text-sm font-medium">{m.payer_refund_from()}</legend>
-				<div class="paired-grid grid gap-2">
+			<Field.Set class="flex flex-col gap-2">
+				<Field.Legend id="method-legend" class="mb-1 text-sm font-medium">
+					{m.payer_refund_from()}
+				</Field.Legend>
+				<RadioGroup.Root
+					class="paired-grid grid gap-2"
+					aria-labelledby="method-legend"
+					name="refund-method"
+					value={method}
+					onValueChange={(v) => (method = v === 'cash' ? 'cash' : 'bank')}
+				>
 					{#each ['cash', 'bank'] as const as option (option)}
-						<label
-							class="flex min-h-12 items-center gap-3 rounded-xl border-2 bg-card px-3 has-checked:border-primary has-checked:bg-accent"
-						>
-							<input
-								type="radio"
-								name="refund-method"
-								class="size-5 accent-(--primary)"
-								value={option}
-								bind:group={method}
-							/>
-							{methodLabel[option]()}
-						</label>
+						<Field.Label for="method-{option}" class="cursor-pointer bg-card text-base">
+							<Field.Field orientation="horizontal" class="min-h-12">
+								<RadioGroup.Item id="method-{option}" class="size-5" value={option} />{methodLabel[
+									option
+								]()}
+							</Field.Field>
+						</Field.Label>
 					{/each}
-				</div>
-			</fieldset>
+				</RadioGroup.Root>
+			</Field.Set>
 			<div class="flex flex-col gap-2">
 				<Label for="refund-reason">{m.reason_label()}</Label>
 				<Input

@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
-	import { kindLabel, optionsOf } from '#lib/components/app/labels.ts';
+	import { kindLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -24,6 +25,7 @@
 		legend={m.calendar_kind()}
 		columns={1}
 		options={optionsOf(kindLabel)}
+		onselect={setField(f.kind)}
 		radio={(value: string) => f.kind.as('radio', value, value === 'holiday')}
 	/>
 
@@ -89,7 +91,7 @@
 
 		<Field.Field>
 			<Field.Label for="reason">{m.calendar_reason()}</Field.Label>
-			<Input
+			<Textarea
 				autocomplete="off"
 				enterkeyhint="done"
 				id="reason"

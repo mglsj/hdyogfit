@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Item from '#lib/components/ui/item/index.js';
 	import Lock from '@lucide/svelte/icons/lock';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -99,12 +100,14 @@
 				</Drawer.Description>
 			</Drawer.Header>
 			{#if problem}
-				<p class="mb-3 text-base text-destructive" role="alert">{problem}</p>
+				<Alert.Root class="mb-3" variant="destructive">
+					<Alert.Description class="text-base">{problem}</Alert.Description>
+				</Alert.Root>
 			{/if}
-			<ul class="flex flex-col gap-4">
+			<Item.Group class="flex flex-col gap-4">
 				{#each pickedDay?.classes ?? [] as option (option.batchId)}
 					{@const here = pickedDay?.batchName === option.batchName}
-					<li class="flex flex-col gap-2">
+					<Item.Root role="listitem" class="flex flex-col items-stretch gap-2 p-0 text-base">
 						<span class="font-medium" id="class-{option.batchId}">{option.batchName}</span>
 						<div
 							class="paired-grid grid gap-2"
@@ -128,9 +131,9 @@
 								{m.attcal_missed()}
 							</Button>
 						</div>
-					</li>
+					</Item.Root>
 				{/each}
-			</ul>
+			</Item.Group>
 		</div>
 	</Drawer.Content>
 </Drawer.Root>

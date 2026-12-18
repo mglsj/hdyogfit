@@ -10,7 +10,7 @@ test('an owner registers a senior with just the basic details', async ({ page },
 	await page.goto('/members');
 	await page.getByRole('link', { name: 'Add member' }).filter({ visible: true }).first().click();
 	await page.getByLabel('Full name').fill(name);
-	await page.getByLabel('Mobile number').fill('98765 43210');
+	await page.getByLabel('Mobile number').fill('9876543210');
 	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
 	await page.getByRole('button', { name: 'Save' }).click();
 
@@ -23,7 +23,13 @@ test('an owner registers a senior with just the basic details', async ({ page },
 	await expect(page.getByText(/· Monthly$/)).toBeVisible();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expect(page.getByText('98765 43210')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+	await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute(
+		'href',
+		'tel:+919876543210'
+	);
+	// WhatsApp opens a small menu: the chat itself, or a ready message.
+	await page.getByRole('button', { name: 'WhatsApp options' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Open chat' })).toHaveAttribute(
 		'href',
 		'https://wa.me/919876543210'
 	);
@@ -73,7 +79,6 @@ test('an owner edits a member and keeps a private health note', async ({ page })
 	await page.goto('/members');
 	await page.getByRole('link', { name: /Neighbour Nair/ }).click();
 	await page.getByRole('link', { name: 'Edit' }).click();
-	await page.getByText('More details').click();
 	await page.getByLabel('Health notes (private)').fill('Mild asthma');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Mild asthma')).toBeVisible();

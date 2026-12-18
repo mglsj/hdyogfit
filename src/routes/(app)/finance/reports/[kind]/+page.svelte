@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
@@ -253,16 +255,34 @@
 	<ReportTable {table}>
 		{#snippet cell({ column, row, text }: CellArgs)}
 			{#if kind === 'payments' && column.key === 'receipt'}
-				<a href="/finance/receipts/{row.id}" class="underline underline-offset-4">{text}</a>
+				<Button
+					href="/finance/receipts/{row.id}"
+					variant="link"
+					class="min-h-12 px-0 text-base underline"
+				>
+					{text}
+				</Button>
 			{:else if kind === 'dues' && column.key === 'payer'}
-				<a href="/finance/payer/{row.party}" class="underline underline-offset-4">{text}</a>
+				<Button
+					href="/finance/payer/{row.party}"
+					variant="link"
+					class="min-h-12 px-0 text-base underline"
+				>
+					{text}
+				</Button>
 			{:else if kind === 'attendance' && column.key === 'name'}
-				<a href="/members/{row.id}" class="underline underline-offset-4">{text}</a>
+				<Button href="/members/{row.id}" variant="link" class="min-h-12 px-0 text-base underline">
+					{text}
+				</Button>
 			{:else}
 				{text}
 			{/if}
 		{/snippet}
 	</ReportTable>
 {:else}
-	<p class="rounded-xl border p-4 text-muted-foreground">{m.report_empty()}</p>
+	<Empty.Root class="border p-4">
+		<Empty.Header>
+			<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
+		</Empty.Header>
+	</Empty.Root>
 {/if}

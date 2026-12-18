@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
-	import { optionsOf, roleLabel } from '#lib/components/app/labels.ts';
+	import { optionsOf, roleLabel, setField } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -52,30 +53,40 @@
 		legend={m.access_role()}
 		columns={1}
 		options={optionsOf(roleLabel)}
+		onselect={setField(f.role)}
 		radio={(value: string) => f.role.as('radio', value, value === 'client')}
 	/>
 
 	{#if isClient}
-		<fieldset aria-describedby="members-hint" class="flex flex-col gap-2">
-			<legend class="mb-1 text-sm font-medium">{m.access_members()}</legend>
+		<Field.Set aria-describedby="members-hint" class="flex flex-col gap-2">
+			<Field.Legend class="mb-1 text-sm font-medium">{m.access_members()}</Field.Legend>
 			<p id="members-hint" class="mb-1 text-sm text-muted-foreground">{m.access_members_hint()}</p>
 			{#each members as member (member.id)}
-				<label
-					class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 has-checked:border-primary has-checked:bg-accent"
+				<Field.Label
+					for="invite-{member.id}"
+					class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 text-base has-data-checked:border-primary has-data-checked:bg-accent"
 				>
-					<input
+					<Checkbox
+						id="invite-{member.id}"
+						checked={f.memberIds.value()?.includes(member.id) ?? false}
+						name={f.memberIds.as('checkbox', member.id).name}
+						value={member.id}
+						aria-invalid={f.memberIds.issues() ? true : undefined}
+						onCheckedChange={(checked) => {
+							const ids = f.memberIds.value() ?? [];
+							f.memberIds.set(checked ? [...ids, member.id] : ids.filter((id) => id !== member.id));
+						}}
 						aria-describedby={f.memberIds.issues() ? 'members-error' : undefined}
-						{...f.memberIds.as('checkbox', member.id)}
-						class="size-5 shrink-0 accent-(--primary)"
+						class="size-5 shrink-0"
 					/>
 					<span>{member.fullName}</span>
 					{#if member.familyName}<span class="text-sm text-muted-foreground">
 							· {member.familyName}
 						</span>{/if}
-				</label>
+				</Field.Label>
 			{/each}
 			<Field.Error id="members-error" errors={f.memberIds.issues()} />
-		</fieldset>
+		</Field.Set>
 	{/if}
 
 	<SaveBar pending={invite.pending > 0} issues={f.allIssues()?.filter((i) => !i.path?.length)} />

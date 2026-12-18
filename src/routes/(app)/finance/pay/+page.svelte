@@ -1,4 +1,6 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Search from '@lucide/svelte/icons/search';
 	import { goto } from '$app/navigation';
@@ -121,7 +123,13 @@
 				{/snippet}
 			</Item.Root>
 		{:else}
-			<p class="text-muted-foreground">{text ? m.pay_no_results() : m.money_nobody_owes()}</p>
+			<Empty.Root class="border p-4">
+				<Empty.Header>
+					<Empty.Description class="text-base">
+						{text ? m.pay_no_results() : m.money_nobody_owes()}
+					</Empty.Description>
+				</Empty.Header>
+			</Empty.Root>
 		{/each}
 	</Section>
 {:else if payer}
@@ -177,9 +185,9 @@
 				</Field.Field>
 			</div>
 			{#if !valid}
-				<p id="amount-error" aria-live="polite" class="text-destructive">
+				<Field.Error id="amount-error" aria-live="polite" class="text-base">
 					{m.err_invalid_amount()}
-				</p>
+				</Field.Error>
 			{:else if total > 0 && total > dueNow}
 				<p class="text-muted-foreground">{m.pay_extra({ amount: formatRupees(total - dueNow) })}</p>
 			{:else if total > 0 && total < dueNow}
@@ -202,29 +210,37 @@
 		</Field.Group>
 
 		{#if openBills.length > 1}
-			<fieldset class="flex flex-col gap-2">
-				<legend class="mb-2 text-sm font-medium">{m.pay_bills()}</legend>
-				<div class="paired-grid grid gap-2">
-					{#each [false, true] as option (option)}
-						<label
-							class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 py-2 has-checked:border-primary has-checked:bg-accent"
-						>
-							<input
-								type="radio"
-								name="mode"
-								value={option ? 'choose' : 'auto'}
-								class="size-5 accent-(--primary)"
-								checked={choose === option}
-								onchange={() => (choose = option)}
-							/>
-							<span class="font-medium">{option ? m.pay_bills_choose() : m.pay_bills_auto()}</span>
-						</label>
+			<Field.Set class="flex flex-col gap-2">
+				<Field.Legend id="method-legend" class="mb-2 text-sm font-medium">
+					{m.pay_bills()}
+				</Field.Legend>
+				<RadioGroup.Root
+					class="paired-grid grid gap-2"
+					aria-labelledby="method-legend"
+					name="mode"
+					value={choose ? 'choose' : 'auto'}
+					onValueChange={(v) => (choose = v === 'choose')}
+				>
+					{#each [false, true] as const as option (option)}
+						<Field.Label for="method-{option}" class="cursor-pointer bg-card text-base">
+							<Field.Field orientation="horizontal" class="min-h-12">
+								<RadioGroup.Item
+									id="method-{option}"
+									class="size-5"
+									value={option ? 'choose' : 'auto'}
+								/>{option ? m.pay_bills_choose() : m.pay_bills_auto()}
+							</Field.Field>
+						</Field.Label>
 					{/each}
-				</div>
+				</RadioGroup.Root>
 				{#if choose}
 					{#each openBills as b (b.id)}
-						<label class="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-3 py-2">
+						<Field.Label
+							for="bill-{b.id}"
+							class="flex min-h-12 w-full items-center gap-3 rounded-xl border bg-card px-3 py-2 text-base"
+						>
 							<Checkbox
+								id="bill-{b.id}"
 								name="billIds"
 								value={b.id}
 								checked={chosen.includes(b.id)}
@@ -236,10 +252,10 @@
 								<span class="text-sm text-muted-foreground">{b.number}</span>
 							</span>
 							<span class="font-semibold tabular-nums">{formatRupees(b.due)}</span>
-						</label>
+						</Field.Label>
 					{/each}
 				{/if}
-			</fieldset>
+			</Field.Set>
 		{/if}
 
 		<Field.Field>

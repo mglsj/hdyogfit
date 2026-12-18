@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import { onMount, untrack } from 'svelte';
 	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
@@ -356,7 +361,9 @@
 {/if}
 
 {#if loading}
-	<p role="status" class="text-muted-foreground">{m.loading()}</p>
+	<p role="status" class="flex items-center gap-2 text-muted-foreground">
+		<Spinner aria-hidden="true" />{m.loading()}
+	</p>
 {:else if roster}
 	{#if roster.session.status === 'cancelled'}
 		<Alert.Root><Alert.Description>{m.attendance_cancelled_today()}</Alert.Description></Alert.Root>
@@ -365,26 +372,27 @@
 			{m.attendance_count({ present: presentCount, total: totalCount })}
 		</p>
 
-		<ul class="flex flex-col gap-2">
+		<Item.Group class="flex flex-col gap-2">
 			{#each roster.entries as entry (entry.memberId)}
 				{@const state = shown(entry)}
-				<li>
+				<Item.Root role="listitem" class="border-0 p-0 text-base">
 					{#if entry.elsewhere}
-						<div class="flex min-h-16 items-center gap-3 rounded-xl border bg-muted px-4 py-3">
+						<div
+							class="flex min-h-16 w-full items-center gap-3 rounded-xl border bg-muted px-4 py-3"
+						>
 							<span class="flex-1 text-lg">{entry.fullName}</span>
 							<span class="text-muted-foreground">
 								{m.attendance_came_to({ batch: entry.elsewhere })}
 							</span>
 						</div>
 					{:else}
-						<button
+						<Toggle
 							type="button"
-							aria-pressed={state === 'present'}
-							onclick={() => toggle(entry)}
+							bind:pressed={() => state === 'present', () => toggle(entry)}
 							class={cn(
-								'flex min-h-16 w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition-colors active:scale-[0.99]',
+								'flex h-auto min-h-16 w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left whitespace-normal transition-colors active:scale-[0.99]',
 								state === 'present'
-									? 'border-primary bg-primary/10'
+									? 'border-primary aria-pressed:bg-primary/10'
 									: 'border-border bg-card hover:bg-muted'
 							)}
 						>
@@ -422,14 +430,14 @@
 							<span class="sr-only">
 								{state === 'present' ? m.attendance_here() : m.attendance_not_marked()}
 							</span>
-						</button>
+						</Toggle>
 					{/if}
-				</li>
+				</Item.Root>
 			{/each}
 			{#each queuedVisitors as q (q.opId)}
-				<li>
+				<Item.Root role="listitem" class="border-0 p-0">
 					<div
-						class="flex min-h-16 items-center gap-3 rounded-xl border-2 border-primary bg-primary/10 px-4 py-3"
+						class="flex min-h-16 w-full items-center gap-3 rounded-xl border-2 border-primary bg-primary/10 px-4 py-3"
 					>
 						<span class="flex flex-1 flex-col">
 							<span class="text-lg font-medium">{q.fullName}</span>
@@ -441,16 +449,19 @@
 							<Check aria-hidden="true" class="size-7" strokeWidth={3} />
 						</span>
 					</div>
-				</li>
+				</Item.Root>
 			{/each}
-		</ul>
+		</Item.Group>
 
 		{#if open && !fromCopy}
 			<section class="mt-6 rounded-xl border p-4">
-				<label for="visitor-search" class="mb-2 flex items-center gap-2 text-base font-medium">
+				<Field.Label
+					for="visitor-search"
+					class="mb-2 flex items-center gap-2 text-base font-medium"
+				>
 					<UserPlus aria-hidden="true" class="size-5" />
 					{m.attendance_visitor_title()}
-				</label>
+				</Field.Label>
 				<Input
 					name="visitor-search"
 					type="search"
@@ -467,9 +478,9 @@
 					oninput={onSearch}
 				/>
 				{#if visitors.length}
-					<ul class="mt-2 flex flex-col gap-1">
+					<Item.Group class="mt-2 flex flex-col gap-1">
 						{#each visitors as visitor (visitor.id)}
-							<li>
+							<Item.Root role="listitem" class="border-0 p-0">
 								<Button
 									variant="outline"
 									size="xl"
@@ -479,11 +490,15 @@
 									<UserPlus aria-hidden="true" data-icon="inline-start" />
 									{visitor.fullName}
 								</Button>
-							</li>
+							</Item.Root>
 						{/each}
-					</ul>
+					</Item.Group>
 				{:else if searched}
-					<p class="mt-2 text-muted-foreground">{m.attendance_visitor_none()}</p>
+					<Empty.Root class="border p-4">
+						<Empty.Header>
+							<Empty.Description class="text-base">{m.attendance_visitor_none()}</Empty.Description>
+						</Empty.Header>
+					</Empty.Root>
 				{/if}
 			</section>
 		{/if}

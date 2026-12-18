@@ -1,7 +1,10 @@
 <script lang="ts">
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Section from '#lib/components/app/Section.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -53,96 +56,112 @@
 				</Alert.Root>
 			{/if}
 			{#each attention.renewalReviews as r (r.id)}
-				<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
-					<div>
-						<a href="/members/{r.memberId}" class="text-lg font-medium underline">{r.fullName}</a>
-						<p class="text-muted-foreground">
-							{m.home_came_after_expiry({ date: formatDate(r.date) })}
-						</p>
-					</div>
-					{#if waiving === r.id}
-						<label class="flex flex-col gap-2">
-							<span>{m.renew_waive_reason()}</span>
-							<Input
-								type="text"
-								autocomplete="off"
-								enterkeyhint="done"
-								name="waiverReason"
-								class="min-h-12 text-base"
-								bind:value={reason}
-							/>
-						</label>
-						<div class="paired-grid grid gap-2">
-							<Button variant="outline" size="lg" onclick={() => (waiving = null)}>
-								{m.cancel()}
-							</Button>
+				<Card.Root size="sm" class="text-base">
+					<Card.Content class="flex flex-col gap-3">
+						<div>
 							<Button
-								size="lg"
-								disabled={busy || !reason.trim()}
-								onclick={() =>
-									act(() => decideRenewal({ reviewId: r.id, decision: 'waive', reason }))}
+								variant="link"
+								href="/members/{r.memberId}"
+								class="min-h-12 px-0 text-lg underline"
 							>
-								{m.renew_waive()}
+								{r.fullName}
 							</Button>
+							<p class="text-muted-foreground">
+								{m.home_came_after_expiry({ date: formatDate(r.date) })}
+							</p>
 						</div>
-					{:else}
-						<div class="grid gap-2 @lg:grid-cols-2">
-							<Button
-								size="lg"
-								disabled={busy}
-								onclick={() =>
-									act(() => decideRenewal({ reviewId: r.id, decision: 'renew_from_expiry' }))}
-							>
-								{m.renew_from_expiry()}
-							</Button>
-							<Button
-								size="lg"
-								variant="outline"
-								disabled={busy}
-								onclick={() => act(() => decideRenewal({ reviewId: r.id, decision: 'restart' }))}
-							>
-								{m.renew_restart()}
-							</Button>
-							<Button
-								size="lg"
-								variant="outline"
-								disabled={busy}
-								onclick={() =>
-									act(() => decideRenewal({ reviewId: r.id, decision: 'charge_once' }))}
-							>
-								{m.renew_charge_once()}
-							</Button>
-							<Button size="lg" variant="ghost" disabled={busy} onclick={() => (waiving = r.id)}>
-								{m.renew_waive()}
-							</Button>
-						</div>
-					{/if}
-				</div>
+						{#if waiving === r.id}
+							<Field.Field>
+								<Field.Label for="waiver-{r.id}">{m.renew_waive_reason()}</Field.Label>
+								<Textarea
+									autocomplete="off"
+									enterkeyhint="done"
+									id="waiver-{r.id}"
+									name="waiverReason"
+									class="min-h-12 text-base"
+									bind:value={reason}
+								/>
+							</Field.Field>
+							<div class="paired-grid grid gap-2">
+								<Button variant="outline" size="lg" onclick={() => (waiving = null)}>
+									{m.cancel()}
+								</Button>
+								<Button
+									size="lg"
+									disabled={busy || !reason.trim()}
+									onclick={() =>
+										act(() => decideRenewal({ reviewId: r.id, decision: 'waive', reason }))}
+								>
+									{m.renew_waive()}
+								</Button>
+							</div>
+						{:else}
+							<div class="grid gap-2 @lg:grid-cols-2">
+								<Button
+									size="lg"
+									disabled={busy}
+									onclick={() =>
+										act(() => decideRenewal({ reviewId: r.id, decision: 'renew_from_expiry' }))}
+								>
+									{m.renew_from_expiry()}
+								</Button>
+								<Button
+									size="lg"
+									variant="outline"
+									disabled={busy}
+									onclick={() => act(() => decideRenewal({ reviewId: r.id, decision: 'restart' }))}
+								>
+									{m.renew_restart()}
+								</Button>
+								<Button
+									size="lg"
+									variant="outline"
+									disabled={busy}
+									onclick={() =>
+										act(() => decideRenewal({ reviewId: r.id, decision: 'charge_once' }))}
+								>
+									{m.renew_charge_once()}
+								</Button>
+								<Button size="lg" variant="ghost" disabled={busy} onclick={() => (waiving = r.id)}>
+									{m.renew_waive()}
+								</Button>
+							</div>
+						{/if}
+					</Card.Content>
+				</Card.Root>
 			{/each}
 			{#each attention.markReviews as r (r.id)}
-				<div class="flex flex-col gap-3 rounded-xl border bg-card p-4">
-					<div>
-						<a href="/members/{r.memberId}" class="text-lg font-medium underline">{r.fullName}</a>
-						<p class="text-muted-foreground">{markText(r)}</p>
-					</div>
-					<div class="paired-grid grid gap-2">
-						<Button
-							size="lg"
-							disabled={busy}
-							onclick={() => act(() => decideMark({ reviewId: r.id, decision: 'apply' }))}
-						>
-							{m.mark_apply()}
-						</Button>
-						<Button
-							size="lg"
-							variant="outline"
-							disabled={busy}
-							onclick={() => act(() => decideMark({ reviewId: r.id, decision: 'dismiss' }))}
-						>
-							{m.mark_dismiss()}
-						</Button>
-					</div>
-				</div>
+				<Card.Root size="sm" class="text-base">
+					<Card.Content class="flex flex-col gap-3">
+						<div>
+							<Button
+								variant="link"
+								href="/members/{r.memberId}"
+								class="min-h-12 px-0 text-lg underline"
+							>
+								{r.fullName}
+							</Button>
+							<p class="text-muted-foreground">{markText(r)}</p>
+						</div>
+						<div class="paired-grid grid gap-2">
+							<Button
+								size="lg"
+								disabled={busy}
+								onclick={() => act(() => decideMark({ reviewId: r.id, decision: 'apply' }))}
+							>
+								{m.mark_apply()}
+							</Button>
+							<Button
+								size="lg"
+								variant="outline"
+								disabled={busy}
+								onclick={() => act(() => decideMark({ reviewId: r.id, decision: 'dismiss' }))}
+							>
+								{m.mark_dismiss()}
+							</Button>
+						</div>
+					</Card.Content>
+				</Card.Root>
 			{/each}
 		</Section>
 	{/if}
@@ -150,19 +169,19 @@
 	{#snippet people(title: string, list: { id: string; fullName: string; note: string }[])}
 		{#if list.length}
 			<Section {title}>
-				<ul class="flex flex-col divide-y rounded-xl border bg-card">
+				<Item.Group class="gap-0 divide-y rounded-xl border bg-card">
 					{#each list as person (person.id)}
-						<li>
+						<Item.Root role="listitem" class="border-0 p-0 text-base">
 							<a
 								href="/members/{person.id}"
-								class="flex min-h-14 flex-col justify-center px-4 py-2"
+								class="flex min-h-14 w-full flex-col justify-center px-4 py-2"
 							>
 								<span class="text-base font-medium">{person.fullName}</span>
 								<span class="text-sm text-muted-foreground">{person.note}</span>
 							</a>
-						</li>
+						</Item.Root>
 					{/each}
-				</ul>
+				</Item.Group>
 			</Section>
 		{/if}
 	{/snippet}

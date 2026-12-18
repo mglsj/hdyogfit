@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import HandCoins from '@lucide/svelte/icons/hand-coins';
@@ -203,7 +204,11 @@
 			{/if}
 		</Item.Root>
 	{:else}
-		<p class="text-muted-foreground">{m.money_no_expenses()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.money_no_expenses()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>
 

@@ -51,3 +51,8 @@ export const roleShortLabel: Labels<Role> = {
 export function optionsOf<T extends string>(labels: Labels<T>) {
 	return (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value]() }));
 }
+
+/** A choice handler that writes the picked value into a remote form field. */
+export function setField<T>(field: { set(value: T): void }) {
+	return (value: T) => field.set(value);
+}

@@ -22,9 +22,11 @@ export type Notification = Base &
 		| { kind: 'renewal'; name: string; renewsOn: StudioDate }
 	);
 
+type DueRow = { party: Party; since: StudioDate; due: number };
+
 /** Payers with money still due on bills whose service has started, with the oldest start. */
 async function feesDue(db: Db, today: StudioDate) {
-	const rows = (await db.execute(sql`
+	const rows = (await db.execute<DueRow>(sql`
 		select party, min(service_from) as since, sum(due)::int as due
 		from (
 			select b.party, b.service_from,
@@ -35,9 +37,7 @@ async function feesDue(db: Db, today: StudioDate) {
 		) bills
 		where due > 0
 		group by party
-		order by sum(due) desc, party`)) as unknown as {
-		rows: { party: Party; since: StudioDate; due: number }[];
-	};
+		order by sum(due) desc, party`)) as { rows: DueRow[] };
 	return rows.rows.map((r) => ({ ...r, due: Number(r.due) }));
 }
 

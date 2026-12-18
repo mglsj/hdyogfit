@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -209,7 +210,9 @@
 			<Empty.Header><Empty.Title>{m.activity_empty()}</Empty.Title></Empty.Header>
 		</Empty.Root>
 	{/each}
-	{#if failed}<p role="alert">{m.something_wrong()}</p>{/if}
+	{#if failed}<Alert.Root class="mb-3" variant="destructive">
+			<Alert.Description class="text-base">{m.something_wrong()}</Alert.Description>
+		</Alert.Root>{/if}
 	{#if log.next}<Button variant="outline" disabled={loading} onclick={older}>
 			{m.activity_older()}
 		</Button>{/if}

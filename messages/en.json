@@ -786,5 +786,14 @@
 	"activity_system": "System",
 	"activity_today": "Today",
 	"activity_yesterday": "Yesterday",
-	"activity_counts": "{present} present · {absent} absent"
+	"activity_counts": "{present} present · {absent} absent",
+	"member_details": "Details",
+	"member_age": "{age} years",
+	"member_open_chat": "Open chat",
+	"member_whatsapp_menu": "WhatsApp options",
+	"member_coming": "Coming to classes",
+	"member_coming_hint": "Turn off when they stop coming",
+	"member_not_coming": "Not coming at the moment",
+	"member_inactive_confirm": "Mark {name} as not coming?",
+	"member_inactive_confirm_hint": "They will be hidden from the members list. You can turn this back on any time."
 }

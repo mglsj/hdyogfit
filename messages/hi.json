@@ -786,5 +786,14 @@
 	"activity_system": "सिस्टम",
 	"activity_today": "आज",
 	"activity_yesterday": "कल",
-	"activity_counts": "{present} उपस्थित · {absent} अनुपस्थित"
+	"activity_counts": "{present} उपस्थित · {absent} अनुपस्थित",
+	"member_details": "विवरण",
+	"member_age": "{age} साल",
+	"member_open_chat": "चैट खोलें",
+	"member_whatsapp_menu": "व्हाट्सऐप विकल्प",
+	"member_coming": "क्लास में आ रहे हैं",
+	"member_coming_hint": "आना बंद करें तो इसे बंद करें",
+	"member_not_coming": "अभी नहीं आ रहे",
+	"member_inactive_confirm": "{name} को \"नहीं आ रहे\" में डालें?",
+	"member_inactive_confirm_hint": "वे सदस्य सूची में नहीं दिखेंगे। आप इसे कभी भी वापस चालू कर सकते हैं।"
 }

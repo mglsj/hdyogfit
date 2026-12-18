@@ -1,9 +1,10 @@
 <script lang="ts">
+	import * as Field from '#lib/components/ui/field/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
+
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -49,11 +50,10 @@
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description class="text-base">{description}</AlertDialog.Description>
 		</AlertDialog.Header>
-		<div class="flex flex-col gap-2">
-			<Label for="reason-dialog">{m.reason_label()}</Label>
-			<Input
+		<Field.Field>
+			<Field.Label for="reason-dialog">{m.reason_label()}</Field.Label>
+			<Textarea
 				name="reason-dialog"
-				type="text"
 				autocomplete="off"
 				enterkeyhint="done"
 				id="reason-dialog"
@@ -61,7 +61,7 @@
 				class="min-h-12 text-base"
 				bind:value={reason}
 			/>
-		</div>
+		</Field.Field>
 		{#if problem}
 			<Alert.Root id="reason-problem" variant="destructive">
 				<Alert.Description>{problem}</Alert.Description>

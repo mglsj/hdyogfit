@@ -1,4 +1,6 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
@@ -155,20 +157,22 @@
 				{@const month = column.key.slice(0, 7)}
 				{@const c = cellOf(row.id, month)}
 				{#if c?.bills.length === 1}
-					<a
+					<Button
+						variant="link"
 						href="/finance/bills/{c.bills[0].id}"
-						class="underline underline-offset-4 {tone[c.state ?? '']}"
+						class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
 					>
 						{text}
-					</a>
+					</Button>
 				{:else if c && c.bills.length > 1}
-					<button
+					<Button
+						variant="link"
 						type="button"
-						class="underline underline-offset-4 {tone[c.state ?? '']}"
+						class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
 						onclick={() => (picked = { name: String(row.name), month, bills: c.bills })}
 					>
 						{text} ({c.bills.length})
-					</button>
+					</Button>
 				{:else}
 					<span class={tone[c?.state ?? '']}>{text}</span>
 				{/if}
@@ -184,7 +188,11 @@
 	<h2 class="mt-6 mb-2 text-lg font-semibold">{m.row_totals()}</h2>
 	<ReportTable table={totals} />
 {:else}
-	<p class="rounded-xl border p-4 text-muted-foreground">{m.report_empty()}</p>
+	<Empty.Root class="border p-4">
+		<Empty.Header>
+			<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
+		</Empty.Header>
+	</Empty.Root>
 {/if}
 
 <Drawer.Root open={picked !== null} onOpenChange={(open) => !open && (picked = null)}>
@@ -197,13 +205,14 @@
 			</Drawer.Header>
 			<div class="flex flex-col gap-2 p-4">
 				{#each picked.bills as b (b.id)}
-					<a
+					<Button
+						variant="outline"
 						href="/finance/bills/{b.id}"
-						class="flex min-h-12 items-center justify-between rounded-xl border px-4 underline-offset-4 hover:underline"
+						class="min-h-12 justify-between text-base"
 					>
 						<span>{b.number}</span>
 						<span class="tabular-nums">{formatRupees(b.total)}</span>
-					</a>
+					</Button>
 				{/each}
 			</div>
 		{/if}

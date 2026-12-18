@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Bell from '@lucide/svelte/icons/bell';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getNotifications } from './notifications.remote';
@@ -24,12 +25,13 @@
 	>
 		<Bell aria-hidden="true" class="size-6" />
 		{#if unread}
-			<span
+			<Badge
 				aria-hidden="true"
-				class="absolute top-1 right-1 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs leading-5 font-semibold text-white tabular-nums"
+				variant="destructive"
+				class="absolute top-1 right-1 h-5 min-w-5 rounded-full bg-destructive px-1 font-semibold text-white tabular-nums"
 			>
 				{unread > 99 ? '99+' : unread}
-			</span>
+			</Badge>
 		{/if}
 	</Button>
 {/if}

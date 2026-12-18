@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { setField } from '#lib/components/app/labels.ts';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
@@ -24,6 +25,7 @@
 			{ value: 'hi', label: 'हिंदी' },
 			{ value: 'en', label: 'English' }
 		]}
+		onselect={setField(f.locale)}
 		radio={(value: string) => f.locale.as('radio', value, settings.locale === value)}
 	/>
 
@@ -35,6 +37,7 @@
 				{ value: 'studio', label: m.dashboard_studio() },
 				{ value: 'finance', label: m.dashboard_finance() }
 			]}
+			onselect={setField(f.defaultDashboard)}
 			radio={(value: string) =>
 				f.defaultDashboard.as('radio', value, settings.defaultDashboard === value)}
 		/>

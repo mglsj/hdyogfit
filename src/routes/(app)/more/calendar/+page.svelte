@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -79,14 +80,18 @@
 			/>
 		</div>
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.calendar_none()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.calendar_none()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>
 
 <Section title={m.calendar_week()}>
-	<ul class="flex flex-col divide-y rounded-xl border bg-card">
+	<Item.Group class="gap-0 divide-y rounded-xl border bg-card">
 		{#each data.week as day (day.date)}
-			<li class="flex flex-col gap-1 p-4">
+			<Item.Root role="listitem" class="flex flex-col items-start gap-1 p-4 text-base">
 				<span class="font-medium">{formatDate(day.date, { year: undefined })}</span>
 				{#each day.classes as session (session.batchId)}
 					<span
@@ -109,7 +114,7 @@
 				{:else}
 					<span class="text-muted-foreground">{m.home_no_classes()}</span>
 				{/each}
-			</li>
+			</Item.Root>
 		{/each}
-	</ul>
+	</Item.Group>
 </Section>

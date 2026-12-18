@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { setField } from '#lib/components/app/labels.ts';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
@@ -32,6 +33,7 @@
 			{ value: 'cash_withdrawal', label: m.move_cash_withdrawal() },
 			{ value: 'opening', label: m.move_opening(), description: m.move_opening_hint() }
 		]}
+		onselect={setField(f.kind)}
 		radio={(value: 'investment' | 'withdrawal' | 'deposit' | 'cash_withdrawal' | 'opening') =>
 			f.kind.as('radio', value)}
 	/>
@@ -41,6 +43,7 @@
 			errors={f.ownerUserId.issues()}
 			legend={m.move_owner()}
 			options={setup.owners.map((o) => ({ value: o.userId, label: o.name }))}
+			onselect={setField(f.ownerUserId)}
 			radio={(value: string) => f.ownerUserId.as('radio', value)}
 		/>
 	{/if}
@@ -53,6 +56,7 @@
 				{ value: 'cash', label: methodLabel.cash() },
 				{ value: 'bank', label: methodLabel.bank() }
 			]}
+			onselect={setField(f.method)}
 			radio={(value: 'cash' | 'bank') => f.method.as('radio', value)}
 		/>
 	{/if}

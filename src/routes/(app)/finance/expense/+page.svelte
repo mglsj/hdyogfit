@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { setField } from '#lib/components/app/labels.ts';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { page } from '$app/state';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -56,6 +57,7 @@
 			errors={f.category.issues()}
 			legend={m.expense_kind()}
 			options={setup.categories.map((c) => ({ value: c.code, label: name(c) }))}
+			onselect={setField(f.category)}
 			radio={(value: string) => f.category.as('radio', value)}
 		/>
 		{#if adding}
@@ -109,6 +111,7 @@
 				{ value: 'cash', label: methodLabel.cash() },
 				{ value: 'bank', label: methodLabel.bank() }
 			]}
+			onselect={setField(f.method)}
 			radio={(value: 'cash' | 'bank') => f.method.as('radio', value)}
 		/>
 

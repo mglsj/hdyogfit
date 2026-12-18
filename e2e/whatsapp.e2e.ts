@@ -6,7 +6,8 @@ test('owner previews a Hindi welcome before opening WhatsApp', async ({ page }) 
 	const id = await addMember(name, 'Morning');
 	await signIn(page, 'owner');
 	await page.goto('/members/' + id);
-	await page.getByRole('button', { name: 'Welcome', exact: true }).click();
+	await page.getByRole('button', { name: 'WhatsApp options' }).click();
+	await page.getByRole('menuitem', { name: 'Welcome', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	const message = dialog.getByRole('textbox');
 	await expect(message).toHaveValue(/Welcome/i);

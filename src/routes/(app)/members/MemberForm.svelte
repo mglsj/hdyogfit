@@ -1,11 +1,11 @@
 <script lang="ts">
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
-	import { categoryLabel, optionsOf } from '#lib/components/app/labels.ts';
+	import PhoneDigits from '#lib/components/app/PhoneDigits.svelte';
+	import { categoryLabel, genderLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import ReasonField from '#lib/components/app/ReasonField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -35,10 +35,21 @@
 	const formIssues = $derived(form.fields.allIssues()?.filter((i) => !i.path?.length));
 </script>
 
-<form {...form} class="flex flex-col gap-6" novalidate>
+<form {...form} class="@container flex flex-col gap-6" novalidate>
 	{@render extra?.()}
 
 	<Field.Group>
+		<Field.Field>
+			<ChoiceCards
+				errors={f.category.issues()}
+				hint={m.form_category_hint()}
+				legend={m.form_category()}
+				options={optionsOf(categoryLabel)}
+				onselect={setField(f.category)}
+				radio={(value: string) => f.category.as('radio', value)}
+			/>
+		</Field.Field>
+
 		<Field.Field data-invalid={f.fullName.issues() ? true : undefined}>
 			<Field.Label for="fullName">{m.form_name()}</Field.Label>
 			<Input
@@ -52,61 +63,73 @@
 			<Field.Error id="fullName-error" errors={f.fullName.issues()} />
 		</Field.Field>
 
+		<ChoiceCards
+			errors={f.gender.issues()}
+			legend={m.form_gender()}
+			columns={3}
+			options={optionsOf(genderLabel)}
+			onselect={setField(f.gender)}
+			radio={(value: string) => f.gender.as('radio', value)}
+		/>
+
 		<Field.Field data-invalid={f.phone.issues() ? true : undefined}>
 			<Field.Label for="phone">{m.form_phone()}</Field.Label>
-			<Input
-				spellcheck={false}
-				autocapitalize="none"
-				autocorrect="off"
-				enterkeyhint="next"
+			<PhoneDigits
 				id="phone"
-				aria-describedby={f.phone.issues() ? 'phone-hint phone-error' : 'phone-hint'}
-				inputmode="tel"
-				autocomplete="tel"
-				{...f.phone.as('tel')}
+				name={f.phone.as('tel').name}
+				value={f.phone.value()}
+				invalid={!!f.phone.issues()}
+				describedby={f.phone.issues() ? 'phone-hint phone-error' : 'phone-hint'}
+				onchange={setField(f.phone)}
 			/>
 			<Field.Description id="phone-hint">{m.form_phone_hint()}</Field.Description>
 			<Field.Error id="phone-error" errors={f.phone.issues()} />
 		</Field.Field>
 
 		<Field.Field>
-			<ChoiceCards
-				errors={f.category.issues()}
-				hint={m.form_category_hint()}
-				legend={m.form_category()}
-				options={optionsOf(categoryLabel)}
-				radio={(value: string) => f.category.as('radio', value)}
-			/>
-		</Field.Field>
-
-		<Field.Field data-invalid={f.defaultBatchId.issues() ? true : undefined}>
-			<Field.Label for="defaultBatchId">{m.form_batch()}</Field.Label>
-			<NativeSelect
-				autocomplete="off"
-				id="defaultBatchId"
-				aria-describedby={f.defaultBatchId.issues() ? 'defaultBatchId-error' : undefined}
-				class="w-full"
-				{...f.defaultBatchId.as('select')}
-			>
-				<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-				{#each options.batches as batch (batch.id)}
-					<NativeSelectOption value={batch.id}>{batch.name}</NativeSelectOption>
-				{/each}
-			</NativeSelect>
-			<Field.Error id="defaultBatchId-error" errors={f.defaultBatchId.issues()} />
-		</Field.Field>
-
-		<Field.Field data-invalid={f.joiningDate.issues() ? true : undefined}>
-			<Field.Label for="joiningDate">{m.form_joining()}</Field.Label>
+			<Field.Label for="dateOfBirth">
+				{m.form_dob()}
+				<span class="font-normal text-muted-foreground">({m.optional()})</span>
+			</Field.Label>
 			<Input
-				autocomplete="off"
-				enterkeyhint="done"
-				id="joiningDate"
-				aria-describedby={f.joiningDate.issues() ? 'joiningDate-error' : undefined}
-				{...f.joiningDate.as('date')}
+				autocomplete="bday"
+				id="dateOfBirth"
+				aria-describedby={f.dateOfBirth.issues() ? 'dateOfBirth-error' : undefined}
+				{...f.dateOfBirth.as('date')}
 			/>
-			<Field.Error id="joiningDate-error" errors={f.joiningDate.issues()} />
+			<Field.Error id="dateOfBirth-error" errors={f.dateOfBirth.issues()} />
 		</Field.Field>
+
+		<div class="grid gap-6 @md:grid-cols-2">
+			<Field.Field data-invalid={f.defaultBatchId.issues() ? true : undefined}>
+				<Field.Label for="defaultBatchId">{m.form_batch()}</Field.Label>
+				<NativeSelect
+					autocomplete="off"
+					id="defaultBatchId"
+					aria-describedby={f.defaultBatchId.issues() ? 'defaultBatchId-error' : undefined}
+					class="w-full"
+					{...f.defaultBatchId.as('select')}
+				>
+					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
+					{#each options.batches as batch (batch.id)}
+						<NativeSelectOption value={batch.id}>{batch.name}</NativeSelectOption>
+					{/each}
+				</NativeSelect>
+				<Field.Error id="defaultBatchId-error" errors={f.defaultBatchId.issues()} />
+			</Field.Field>
+
+			<Field.Field data-invalid={f.joiningDate.issues() ? true : undefined}>
+				<Field.Label for="joiningDate">{m.form_joining()}</Field.Label>
+				<Input
+					autocomplete="off"
+					enterkeyhint="done"
+					id="joiningDate"
+					aria-describedby={f.joiningDate.issues() ? 'joiningDate-error' : undefined}
+					{...f.joiningDate.as('date')}
+				/>
+				<Field.Error id="joiningDate-error" errors={f.joiningDate.issues()} />
+			</Field.Field>
+		</div>
 	</Field.Group>
 
 	{#if isJunior}
@@ -121,6 +144,7 @@
 						{ value: 'member', label: m.guardian_kind_member() },
 						{ value: 'contact', label: m.guardian_kind_contact() }
 					]}
+					onselect={setField(f.guardianKind)}
 					radio={(value: string) => f.guardianKind.as('radio', value)}
 				/>
 				{#if guardianKind === 'member'}
@@ -155,16 +179,13 @@
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for="guardianPhone">{m.guardian_phone()}</Field.Label>
-						<Input
-							autocomplete="section-guardian tel"
-							spellcheck={false}
-							autocapitalize="none"
-							autocorrect="off"
-							enterkeyhint="next"
+						<PhoneDigits
 							id="guardianPhone"
-							aria-describedby={f.guardianPhone.issues() ? 'guardianPhone-error' : undefined}
-							inputmode="tel"
-							{...f.guardianPhone.as('tel')}
+							name={f.guardianPhone.as('tel').name}
+							value={f.guardianPhone.value()}
+							invalid={!!f.guardianPhone.issues()}
+							describedby={f.guardianPhone.issues() ? 'guardianPhone-error' : undefined}
+							onchange={setField(f.guardianPhone)}
 						/>
 						<Field.Error id="guardianPhone-error" errors={f.guardianPhone.issues()} />
 					</Field.Field>
@@ -185,6 +206,75 @@
 	{/if}
 
 	<Field.Group>
+		<Field.Field>
+			<Field.Label for="email">
+				{m.form_email()}
+				<span class="font-normal text-muted-foreground">({m.optional()})</span>
+			</Field.Label>
+			<Input
+				inputmode="email"
+				spellcheck={false}
+				autocapitalize="none"
+				autocorrect="off"
+				enterkeyhint="next"
+				id="email"
+				aria-describedby={f.email.issues() ? 'email-error' : undefined}
+				autocomplete="email"
+				{...f.email.as('email')}
+			/>
+			<Field.Error id="email-error" errors={f.email.issues()} />
+		</Field.Field>
+
+		<Field.Field>
+			<Field.Label for="address">
+				{m.form_address()}
+				<span class="font-normal text-muted-foreground">({m.optional()})</span>
+			</Field.Label>
+			<Textarea
+				autocomplete="street-address"
+				id="address"
+				aria-describedby={f.address.issues() ? 'address-error' : undefined}
+				rows={2}
+				{...f.address.as('text')}
+			/>
+			<Field.Error id="address-error" errors={f.address.issues()} />
+		</Field.Field>
+
+		<div class="grid gap-6 @md:grid-cols-2">
+			<Field.Field>
+				<Field.Label for="emergencyName">
+					{m.form_emergency_name()}
+					<span class="font-normal text-muted-foreground">({m.optional()})</span>
+				</Field.Label>
+				<Input
+					autocomplete="section-emergency name"
+					enterkeyhint="next"
+					id="emergencyName"
+					aria-describedby={f.emergencyName.issues() ? 'emergencyName-error' : undefined}
+					{...f.emergencyName.as('text')}
+				/>
+				<Field.Error id="emergencyName-error" errors={f.emergencyName.issues()} />
+			</Field.Field>
+
+			<Field.Field data-invalid={f.emergencyPhone.issues() ? true : undefined}>
+				<Field.Label for="emergencyPhone">
+					{m.form_emergency_phone()}
+					<span class="font-normal text-muted-foreground">({m.optional()})</span>
+				</Field.Label>
+				<PhoneDigits
+					id="emergencyPhone"
+					name={f.emergencyPhone.as('tel').name}
+					value={f.emergencyPhone.value()}
+					invalid={!!f.emergencyPhone.issues()}
+					describedby={f.emergencyPhone.issues() ? 'emergencyPhone-error' : undefined}
+					onchange={setField(f.emergencyPhone)}
+				/>
+				<Field.Error id="emergencyPhone-error" errors={f.emergencyPhone.issues()} />
+			</Field.Field>
+		</div>
+	</Field.Group>
+
+	<Field.Group>
 		<ChoiceCards
 			errors={f.familyKind.issues()}
 			legend={m.form_family()}
@@ -196,6 +286,7 @@
 					? [{ value: 'existing' as const, label: m.family_existing() }]
 					: [])
 			]}
+			onselect={setField(f.familyKind)}
 			radio={(value: string) => f.familyKind.as('radio', value)}
 		/>
 		{#if familyKind === 'new'}
@@ -231,115 +322,22 @@
 		{/if}
 	</Field.Group>
 
-	<details class="group rounded-xl border">
-		<summary
-			class="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-2 px-4 font-medium"
-		>
-			{m.form_more()}
-			<span class="text-sm font-normal text-muted-foreground">({m.optional()})</span>
-			<ChevronDown
-				aria-hidden="true"
-				class="ml-auto size-5 transition-transform group-open:rotate-180"
+	{#if options.canWriteNotes}
+		<Field.Field>
+			<Field.Label for="privateNote">{m.form_private_note()}</Field.Label>
+			<Textarea
+				autocomplete="off"
+				id="privateNote"
+				aria-describedby={f.privateNote.issues()
+					? 'privateNote-hint privateNote-error'
+					: 'privateNote-hint'}
+				rows={3}
+				{...f.privateNote.as('text')}
 			/>
-		</summary>
-		<Field.Group class="p-4 pt-2">
-			<Field.Field>
-				<Field.Label for="dateOfBirth">{m.form_dob()}</Field.Label>
-				<Input
-					autocomplete="bday"
-					enterkeyhint="next"
-					id="dateOfBirth"
-					aria-describedby={f.dateOfBirth.issues() ? 'dateOfBirth-error' : undefined}
-					{...f.dateOfBirth.as('date')}
-				/>
-				<Field.Error id="dateOfBirth-error" errors={f.dateOfBirth.issues()} />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="email">{m.form_email()}</Field.Label>
-				<Input
-					inputmode="email"
-					spellcheck={false}
-					autocapitalize="none"
-					autocorrect="off"
-					enterkeyhint="next"
-					id="email"
-					aria-describedby={f.email.issues() ? 'email-error' : undefined}
-					autocomplete="email"
-					{...f.email.as('email')}
-				/>
-				<Field.Error id="email-error" errors={f.email.issues()} />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="gender">{m.form_gender()}</Field.Label>
-				<NativeSelect
-					autocomplete="sex"
-					id="gender"
-					aria-describedby={f.gender.issues() ? 'gender-error' : undefined}
-					class="w-full"
-					{...f.gender.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					<NativeSelectOption value="female">{m.gender_female()}</NativeSelectOption>
-					<NativeSelectOption value="male">{m.gender_male()}</NativeSelectOption>
-					<NativeSelectOption value="other">{m.gender_other()}</NativeSelectOption>
-				</NativeSelect>
-				<Field.Error id="gender-error" errors={f.gender.issues()} />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="address">{m.form_address()}</Field.Label>
-				<Textarea
-					autocomplete="street-address"
-					id="address"
-					aria-describedby={f.address.issues() ? 'address-error' : undefined}
-					rows={2}
-					{...f.address.as('text')}
-				/>
-				<Field.Error id="address-error" errors={f.address.issues()} />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="emergencyName">{m.form_emergency_name()}</Field.Label>
-				<Input
-					autocomplete="section-emergency name"
-					enterkeyhint="next"
-					id="emergencyName"
-					aria-describedby={f.emergencyName.issues() ? 'emergencyName-error' : undefined}
-					{...f.emergencyName.as('text')}
-				/>
-				<Field.Error id="emergencyName-error" errors={f.emergencyName.issues()} />
-			</Field.Field>
-			<Field.Field data-invalid={f.emergencyPhone.issues() ? true : undefined}>
-				<Field.Label for="emergencyPhone">{m.form_emergency_phone()}</Field.Label>
-				<Input
-					autocomplete="section-emergency tel"
-					spellcheck={false}
-					autocapitalize="none"
-					autocorrect="off"
-					enterkeyhint="done"
-					id="emergencyPhone"
-					aria-describedby={f.emergencyPhone.issues() ? 'emergencyPhone-error' : undefined}
-					inputmode="tel"
-					{...f.emergencyPhone.as('tel')}
-				/>
-				<Field.Error id="emergencyPhone-error" errors={f.emergencyPhone.issues()} />
-			</Field.Field>
-			{#if options.canWriteNotes}
-				<Field.Field>
-					<Field.Label for="privateNote">{m.form_private_note()}</Field.Label>
-					<Textarea
-						autocomplete="off"
-						id="privateNote"
-						aria-describedby={f.privateNote.issues()
-							? 'privateNote-hint privateNote-error'
-							: 'privateNote-hint'}
-						rows={3}
-						{...f.privateNote.as('text')}
-					/>
-					<Field.Description id="privateNote-hint">{m.form_private_note_hint()}</Field.Description>
-					<Field.Error id="privateNote-error" errors={f.privateNote.issues()} />
-				</Field.Field>
-			{/if}
-		</Field.Group>
-	</details>
+			<Field.Description id="privateNote-hint">{m.form_private_note_hint()}</Field.Description>
+			<Field.Error id="privateNote-error" errors={f.privateNote.issues()} />
+		</Field.Field>
+	{/if}
 
 	{#if showReason}
 		<ReasonField errors={f.reason.issues()} input={f.reason.as('text')} />

@@ -12,6 +12,10 @@
 	let { children, data }: LayoutProps = $props();
 	const items = $derived(navFor(data.role));
 
+	// Collapsed to icons: a full-size square button with the icon centred.
+	const collapsedButton =
+		'group-data-[collapsible=icon]:size-12! group-data-[collapsible=icon]:justify-center';
+
 	trackNavigation(() => items.map((item) => item.href));
 	// Owners get the notification bell at the top of every page.
 	setHeaderExtra(() => (data.role === 'owner' ? bell : undefined));
@@ -28,13 +32,14 @@
 	{m.skip_to_main()}
 </a>
 
-<Sidebar.Provider open={data.sidebarOpen}>
+<!-- A wider icon rail than shadcn's 3rem, so collapsed buttons keep 48px touch targets. -->
+<Sidebar.Provider open={data.sidebarOpen} style="--sidebar-width-icon: 4rem">
 	<!-- Tablet and larger: sidebar. Phones use the bottom bar below instead. -->
 	<Sidebar.Root collapsible="icon" class="hidden md:flex">
 		<Sidebar.Header>
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
-					<Sidebar.MenuButton size="lg" tooltipContent={m.app_name()}>
+					<Sidebar.MenuButton size="lg" tooltipContent={m.app_name()} class={collapsedButton}>
 						{#snippet child({ props })}
 							<a href="/" {...props}>
 								<img
@@ -44,7 +49,11 @@
 									height="32"
 									class="size-8 shrink-0 rounded-lg"
 								/>
-								<span class="text-base leading-tight font-semibold">{m.app_name()}</span>
+								<span
+									class="text-base leading-tight font-semibold group-data-[collapsible=icon]:hidden"
+								>
+									{m.app_name()}
+								</span>
 							</a>
 						{/snippet}
 					</Sidebar.MenuButton>
@@ -63,12 +72,15 @@
 										size="lg"
 										isActive={active}
 										tooltipContent={item.label()}
-										class="text-base data-active:bg-primary data-active:text-primary-foreground [&_svg]:size-5"
+										class={[
+											collapsedButton,
+											'text-base data-active:bg-primary data-active:text-primary-foreground [&_svg]:size-5'
+										]}
 									>
 										{#snippet child({ props })}
 											<a href={item.href} aria-current={active ? 'page' : undefined} {...props}>
 												<item.icon aria-hidden="true" />
-												<span>{item.label()}</span>
+												<span class="group-data-[collapsible=icon]:hidden">{item.label()}</span>
 											</a>
 										{/snippet}
 									</Sidebar.MenuButton>
@@ -79,7 +91,7 @@
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		</Sidebar.Content>
-		<Sidebar.Footer>
+		<Sidebar.Footer class="group-data-[collapsible=icon]:items-center">
 			<Sidebar.Trigger class="size-10" aria-label={m.sidebar_toggle()} />
 		</Sidebar.Footer>
 		<Sidebar.Rail />

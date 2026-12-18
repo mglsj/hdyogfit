@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -73,7 +74,11 @@
 			</Item.Actions>
 		</Item.Root>
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.notices_empty()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.notices_empty()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </div>
 

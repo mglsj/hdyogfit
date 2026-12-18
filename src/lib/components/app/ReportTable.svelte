@@ -1,8 +1,10 @@
 <script lang="ts">
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import type { Snippet } from 'svelte';
-	import type { CellValue, Column, Table } from '#lib/exports/table.ts';
+	import type { CellValue, Column, Table as Report } from '#lib/exports/table.ts';
 	import { formatDate } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -15,7 +17,7 @@
 		table,
 		cell
 	}: {
-		table: Table;
+		table: Report;
 		/** Draws a cell differently (a link, a coloured status); return nothing to use the default. */
 		cell?: Snippet<[{ column: Column; row: Record<string, CellValue>; text: string }]>;
 	} = $props();
@@ -63,11 +65,11 @@
 	tabindex="0"
 	class="report-table w-full min-w-0 overflow-x-auto rounded-xl border bg-card"
 >
-	<table class="w-full border-separate border-spacing-0 text-sm">
-		<thead>
-			<tr>
+	<Table.Root class="w-full border-separate border-spacing-0 text-sm">
+		<Table.Header>
+			<Table.Row>
 				{#each table.columns as column, i (column.key)}
-					<th
+					<Table.Head
 						scope="col"
 						class={[
 							'border-b bg-muted px-3 py-2 font-medium whitespace-nowrap',
@@ -76,9 +78,10 @@
 						]}
 						aria-sort={sortKey === column.key ? (descending ? 'descending' : 'ascending') : 'none'}
 					>
-						<button
+						<Button
+							variant="link"
 							type="button"
-							class="inline-flex min-h-12 items-center gap-1 underline-offset-4 hover:underline"
+							class="inline-flex min-h-12 items-center gap-1 px-0 text-base underline-offset-4 hover:underline"
 							aria-label={m.report_sort({ column: column.label })}
 							onclick={() => sortBy(column.key)}
 						>
@@ -89,17 +92,17 @@
 										class="size-3.5"
 									/>{/if}
 							{/if}
-						</button>
-					</th>
+						</Button>
+					</Table.Head>
 				{/each}
-			</tr>
-		</thead>
-		<tbody>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
 			{#each rows as row, r (r)}
-				<tr class="even:bg-muted/40">
+				<Table.Row class="even:bg-muted/40">
 					{#each table.columns as column, i (column.key)}
 						{@const text = show(column, row[column.key])}
-						<td
+						<Table.Cell
 							class={[
 								'border-b px-3 py-2 whitespace-nowrap',
 								right(column) && 'text-right tabular-nums',
@@ -107,16 +110,16 @@
 							]}
 						>
 							{#if cell}{@render cell({ column, row, text })}{:else}{text}{/if}
-						</td>
+						</Table.Cell>
 					{/each}
-				</tr>
+				</Table.Row>
 			{/each}
-		</tbody>
+		</Table.Body>
 		{#if table.totals}
-			<tfoot>
-				<tr class="font-semibold">
+			<Table.Footer>
+				<Table.Row class="font-semibold">
 					{#each table.columns as column, i (column.key)}
-						<td
+						<Table.Cell
 							class={[
 								'bg-muted px-3 py-2 whitespace-nowrap',
 								right(column) && 'text-right tabular-nums',
@@ -124,10 +127,10 @@
 							]}
 						>
 							{show(column, table.totals[column.key])}
-						</td>
+						</Table.Cell>
 					{/each}
-				</tr>
-			</tfoot>
+				</Table.Row>
+			</Table.Footer>
 		{/if}
-	</table>
+	</Table.Root>
 </div>

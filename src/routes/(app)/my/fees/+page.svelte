@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import FileText from '@lucide/svelte/icons/file-text';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -81,16 +83,20 @@
 					</Item.Content>
 					<span class="flex flex-col items-end gap-1">
 						<span class="font-semibold tabular-nums">{formatRupees(b.total)}</span>
-						<span class="rounded-full px-2 py-0.5 text-xs font-medium {stateTone[b.state]}">
+						<Badge class="rounded-full px-2 py-0.5 text-xs font-medium {stateTone[b.state]}">
 							{billState[b.state]()}
-						</span>
+						</Badge>
 					</span>
 					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 				</a>
 			{/snippet}
 		</Item.Root>
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.portal_no_bills()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.portal_no_bills()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>
 
@@ -114,6 +120,10 @@
 			{/snippet}
 		</Item.Root>
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.portal_no_receipts()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.portal_no_receipts()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>

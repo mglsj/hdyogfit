@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import './layout.css';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -15,9 +16,9 @@
 <svelte:window bind:online />
 
 {#if !online}
-	<div role="status" class="bg-destructive px-4 py-2 text-center text-sm font-medium text-white">
-		{m.offline_banner()}
-	</div>
+	<Alert.Root role="status" variant="destructive" class="rounded-none text-center">
+		<Alert.Description class="text-base">{m.offline_banner()}</Alert.Description>
+	</Alert.Root>
 {/if}
 
 {@render children()}

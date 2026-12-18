@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import AttendanceCalendar from '#lib/components/app/AttendanceCalendar.svelte';
@@ -38,14 +41,17 @@
 <h2 class="mt-6 mb-2 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
 	{m.portal_classes()}
 </h2>
-<ul class="flex flex-col divide-y rounded-xl border bg-card">
+<Item.Group class="gap-0 divide-y rounded-xl border bg-card">
 	{#each marked as day (day.date)}
-		<li class="flex flex-wrap items-center justify-between gap-3 p-4">
+		<Item.Root
+			role="listitem"
+			class="flex flex-wrap items-center justify-between gap-3 p-4 text-base"
+		>
 			<span>
 				<span class="block font-medium">{formatDate(day.date, { year: undefined })}</span>
 				<span class="text-sm text-muted-foreground">{day.batchName}</span>
 			</span>
-			<span
+			<Badge
 				class={[
 					'rounded-full px-3 py-1 text-sm font-medium',
 					day.status === 'present'
@@ -54,9 +60,11 @@
 				]}
 			>
 				{day.status === 'present' ? m.portal_present() : m.portal_absent()}
-			</span>
-		</li>
+			</Badge>
+		</Item.Root>
 	{:else}
-		<li class="p-4 text-muted-foreground">{m.portal_no_classes()}</li>
+		<Empty.Root role="listitem">
+			<Empty.Description>{m.portal_no_classes()}</Empty.Description>
+		</Empty.Root>
 	{/each}
-</ul>
+</Item.Group>

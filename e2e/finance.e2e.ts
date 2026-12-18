@@ -26,8 +26,14 @@ test('an owner records a cash and UPI payment and downloads its receipt PDF', as
 	const bytes = await readFile((await file.path())!);
 	expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
 
-	// The payer's page shows the payment and the advance it left.
+	// Back skips the saved form and returns to picking who pays, ready for the next one.
 	await page.getByRole('link', { name: 'Back' }).click();
+	await expect(page.getByRole('heading', { name: 'Who is paying?' })).toBeVisible();
+
+	// The member's fees page shows the payment and the advance it left.
+	await page.goto('/members?search=' + encodeURIComponent(name));
+	await page.getByRole('link', { name: new RegExp(name) }).click();
+	await page.getByRole('link', { name: 'Fees and payments' }).click();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expect(page.getByText('₹1,000').first()).toBeVisible();
 });

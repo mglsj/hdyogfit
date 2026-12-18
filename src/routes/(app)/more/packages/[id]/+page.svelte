@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -74,16 +75,16 @@
 </Section>
 
 <Section title={m.price_history()}>
-	<ul class="flex flex-col divide-y rounded-xl border bg-card">
+	<Item.Group class="gap-0 divide-y rounded-xl border bg-card">
 		{#each [...pkg.history].reverse() as price (price.id)}
-			<li class="flex items-center justify-between gap-2 p-4">
+			<Item.Root role="listitem" class="flex items-center justify-between gap-2 p-4 text-base">
 				<span class="text-muted-foreground">
 					{m.price_since({ date: formatDate(price.effectiveFrom) })}
 				</span>
 				<span class="text-right">
 					{formatRupees(price.perClassPaise)} · {formatRupees(price.monthlyPaise)}
 				</span>
-			</li>
+			</Item.Root>
 		{/each}
-	</ul>
+	</Item.Group>
 </Section>

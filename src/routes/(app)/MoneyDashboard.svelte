@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import HandCoins from '@lucide/svelte/icons/hand-coins';
 	import Sheet from '@lucide/svelte/icons/sheet';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -102,12 +103,13 @@
 				</li>
 			{/each}
 		</ul>
-		<a
+		<Button
 			href="/finance/reports/ledger"
-			class="mt-3 inline-block text-sm underline underline-offset-4"
+			variant="link"
+			class="mt-3 min-h-12 px-0 text-base underline"
 		>
 			{m.report_ledger()}
-		</a>
+		</Button>
 	</div>
 </Section>
 
@@ -115,6 +117,10 @@
 	{#each money.renewals as r (r.membershipId + r.id)}
 		<MemberRow member={r} detail={m.home_renews_on({ date: formatDate(r.renewsOn) })} />
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.dash_no_renewals()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.dash_no_renewals()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </Section>

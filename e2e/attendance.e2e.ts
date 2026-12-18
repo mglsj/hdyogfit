@@ -123,7 +123,7 @@ test('an owner fixes a day on a member’s attendance calendar', async ({ page }
 	const id = await addMember(name, 'Morning');
 	await signIn(page, 'owner');
 	await page.goto(`/members/${id}`);
-	await page.getByRole('link', { name: 'See attendance' }).click();
+	await page.getByRole('main').getByRole('link', { name: 'Attendance', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Attendance calendar' })).toBeVisible();
 
 	// Today has a Morning class nobody marked yet.

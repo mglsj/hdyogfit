@@ -1,5 +1,6 @@
 <script lang="ts">
-	import IndianRupee from '@lucide/svelte/icons/indian-rupee';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Section from '#lib/components/app/Section.svelte';
@@ -35,9 +36,11 @@
 					{#if covered}
 						<p>{m.plan_paid_until({ date: formatDate(covered.to) })}</p>
 					{:else if plan.periods.length}
-						<p class="text-destructive">
-							{m.plan_ran_out({ date: formatDate(plan.periods.at(-1)!.to) })}
-						</p>
+						<Alert.Root role="note" variant="destructive">
+							<Alert.Description class="text-base">
+								{m.plan_ran_out({ date: formatDate(plan.periods.at(-1)!.to) })}
+							</Alert.Description>
+						</Alert.Root>
 					{/if}
 				{/if}
 				{#if plan.endedOn}
@@ -48,18 +51,14 @@
 					</Button>
 				{/if}
 			{:else}
-				<p class="text-muted-foreground">{m.plan_none()}</p>
+				<Empty.Root class="border p-4">
+					<Empty.Header>
+						<Empty.Description class="text-base">{m.plan_none()}</Empty.Description>
+					</Empty.Header>
+				</Empty.Root>
 				<Button href="/members/{memberId}/plan" size="xl" class="mt-2">{m.plan_set_up()}</Button>
 			{/if}
 		</div>
-		<Button
-			href="/finance/payer/{encodeURIComponent(plans.party)}"
-			variant="outline"
-			size="xl"
-			class="justify-start"
-		>
-			<IndianRupee aria-hidden="true" data-icon="inline-start" />{m.member_fees()}
-		</Button>
 	</Section>
 
 	<AlertDialog.Root bind:open={confirmEnd}>

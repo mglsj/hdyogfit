@@ -1,17 +1,19 @@
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** Optional "why the change?" box; the answer goes into the audit log. */
-	let { input, errors }: { input: ComponentProps<typeof Input>; errors?: { message: string }[] } =
-		$props();
+	let {
+		input,
+		errors
+	}: { input: ComponentProps<typeof Textarea>; errors?: { message: string }[] } = $props();
 </script>
 
 <Field.Field>
 	<Field.Label for="reason">{m.form_reason()}</Field.Label>
-	<Input
+	<Textarea
 		autocomplete="off"
 		enterkeyhint="done"
 		id="reason"

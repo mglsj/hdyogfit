@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { onMount } from 'svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ClassCard from '#lib/components/app/ClassCard.svelte';
@@ -37,6 +38,10 @@
 			</a>
 		{/if}
 	{:else}
-		<p class="rounded-xl border p-4 text-muted-foreground">{m.home_no_classes()}</p>
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.home_no_classes()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/each}
 </div>

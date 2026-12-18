@@ -3,7 +3,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
-	import { eligibilityLabel, optionsOf } from '#lib/components/app/labels.ts';
+	import { eligibilityLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import WeekdayPicker from '#lib/components/app/WeekdayPicker.svelte';
@@ -33,6 +33,7 @@
 		<WeekdayPicker
 			errors={f.weekdays.issues()}
 			legend={m.batch_days()}
+			onchange={setField(f.weekdays)}
 			checkbox={(d: string) => f.weekdays.as('checkbox', d, MON_SAT.includes(d))}
 		/>
 		<div class="paired-grid grid gap-4">
@@ -75,6 +76,7 @@
 			legend={m.batch_eligibility()}
 			columns={1}
 			options={optionsOf(eligibilityLabel)}
+			onselect={setField(f.eligibility)}
 			radio={(value: string) => f.eligibility.as('radio', value, value === 'all')}
 		/>
 		<Field.Field>

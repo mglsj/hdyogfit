@@ -39,8 +39,14 @@
 		}
 	}
 
+	function detail(n: Notice) {
+		return n.kind === 'due' ? m.notifications_due_since({ date: formatDate(n.since) }) : undefined;
+	}
+
 	// Opening the page counts as seeing everything on it: the bell's count clears, while
 	// what was new stays marked "New" until the next visit.
+	// Not reactive on purpose: it only remembers keys already sent, nothing renders from it.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const fresh = new Set<string>();
 	$effect(() => {
 		const unseen = items.filter((n) => !n.seen && !fresh.has(n.key)).map((n) => n.key);
@@ -64,10 +70,8 @@
 									<Item.Title class="text-base wrap-anywhere whitespace-normal">
 										{text(n)}
 									</Item.Title>
-									{#if n.kind === 'due'}
-										<Item.Description>
-											{m.notifications_due_since({ date: formatDate(n.since) })}
-										</Item.Description>
+									{#if detail(n)}
+										<Item.Description>{detail(n)}</Item.Description>
 									{/if}
 								</Item.Content>
 								{#if !n.seen || fresh.has(n.key)}<Badge>{m.notifications_new()}</Badge>{/if}
