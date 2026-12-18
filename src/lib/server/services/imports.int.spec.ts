@@ -242,12 +242,12 @@ describe('answering in stages and applying twice at once', () => {
 	it('puts a new sibling in the family of a brother already in the app', async () => {
 		const tara = await registerMember(database, owner, {
 			fullName: 'Tara Singh',
-			phone: '+919811111111',
+			phone: '9811111111',
 			joiningDate: '2026-04-10',
 			category: 'junior',
 			defaultBatchId: evening,
 			family: { kind: 'new', name: 'Singh' },
-			guardians: [{ name: 'Arjun Singh', phone: '+919811111111', relation: 'father' }]
+			guardians: [{ name: 'Arjun Singh', phone: '9811111111', relation: 'father' }]
 		});
 		const run = await stage();
 		await setImportBatches(database, owner, run.id, settings());

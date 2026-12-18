@@ -112,8 +112,8 @@ export const member = pgTable(
 		id: id(),
 		familyId: uuid('family_id').references(() => family.id, { onDelete: 'set null' }),
 		fullName: text('full_name').notNull(),
-		/** +91XXXXXXXXXX. Family members may share one number. */
-		phone: text('phone').notNull(),
+		/** Ten digits, or none. Family members may share one number. */
+		phone: text('phone'),
 		email: text('email'),
 		joiningDate: studioDate('joining_date').notNull(),
 		category: text('category', { enum: ['junior', 'senior'] }).notNull(),

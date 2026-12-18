@@ -28,7 +28,7 @@ it('pages newest first through ties and retains unknown events', async () => {
 		.insert(member)
 		.values({
 			fullName: 'Rani',
-			phone: '+919111111111',
+			phone: '9111111111',
 			joiningDate: '2026-01-01',
 			category: 'senior'
 		})

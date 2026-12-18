@@ -28,15 +28,15 @@ describe('readLedger', () => {
 		expect(tara).toMatchObject({
 			key: 'member:junior:TARA SINGH',
 			category: 'junior',
-			phone: '+919811111111',
+			phone: '9811111111',
 			joiningDate: '2026-04-10',
 			dateOfBirth: '2015-08-05',
 			email: 'singh@example.test',
-			familyKey: 'family:+919811111111',
+			familyKey: 'family:9811111111',
 			familyName: 'Singh',
 			guardians: [
-				{ name: 'Arjun Singh', phone: '+919811111111', relation: 'father' },
-				{ name: 'Meena Singh', phone: '+919822222222', relation: 'mother' }
+				{ name: 'Arjun Singh', phone: '9811111111', relation: 'father' },
+				{ name: 'Meena Singh', phone: '9822222222', relation: 'mother' }
 			]
 		});
 		const veer = data.members.find((m) => m.fullName === 'Veer Singh')!;
@@ -47,8 +47,8 @@ describe('readLedger', () => {
 	it('reads adults with their emergency number', () => {
 		expect(data.members.find((m) => m.fullName === 'Kavya Rao')).toMatchObject({
 			category: 'senior',
-			phone: '+919833333333',
-			emergencyPhone: '+919844444444',
+			phone: '9833333333',
+			emergencyPhone: '9844444444',
 			familyKey: null,
 			guardians: []
 		});

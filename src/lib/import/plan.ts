@@ -17,7 +17,12 @@ import {
 	type Ref
 } from './ledger';
 
-export type ExistingMember = { id: string; fullName: string; phone: string; category: Category };
+export type ExistingMember = {
+	id: string;
+	fullName: string;
+	phone: string | null;
+	category: Category;
+};
 export type Price = { packageId: string; effectiveFrom: StudioDate; monthlyPaise: number };
 export type Batch = { id: string; name: string };
 export type ImportSettings = { juniorBatchId: string | null; seniorBatchId: string | null };

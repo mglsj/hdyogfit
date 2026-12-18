@@ -157,7 +157,7 @@ describe('members service', () => {
 		const found = await getMember(database.db, owner, id);
 		expect(found).toMatchObject({
 			fullName: 'Asha Verma',
-			phone: '+919876543210',
+			phone: '9876543210',
 			category: 'senior',
 			family: { name: 'Verma' },
 			defaultBatch: { name: 'Morning' }
@@ -311,7 +311,7 @@ describe('members service: scope and guardian rules', () => {
 			expect.objectContaining({ fullName: 'Asha Verma', phone: null })
 		);
 		const ownerView = await getMember(database.db, owner, kid.id);
-		expect(ownerView?.guardians[0].guardianMember?.phone).toBe('+919111111111');
+		expect(ownerView?.guardians[0].guardianMember?.phone).toBe('9111111111');
 	});
 
 	it('refuses to edit a member that does not exist', async () => {

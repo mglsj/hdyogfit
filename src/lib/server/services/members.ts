@@ -26,7 +26,7 @@ export type FamilyChoice =
 
 export type RegisterMemberInput = {
 	fullName: string;
-	phone: string;
+	phone?: string | null;
 	joiningDate: StudioDate;
 	category: Category;
 	defaultBatchId: string;
@@ -126,7 +126,7 @@ function memberValues(input: RegisterMemberInput, familyId: string | null) {
 	return {
 		familyId,
 		fullName: input.fullName.trim(),
-		phone: normalizePhone(input.phone)!,
+		phone: input.phone?.trim() ? normalizePhone(input.phone) : null,
 		email: blankToNull(input.email)?.toLowerCase() ?? null,
 		joiningDate: input.joiningDate,
 		category: input.category,

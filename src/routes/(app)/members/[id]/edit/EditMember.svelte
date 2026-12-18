@@ -22,7 +22,7 @@
 	form.fields.set({
 		id: member.id,
 		fullName: member.fullName,
-		phone: member.phone.replace(/^\+91/, ''),
+		phone: member.phone ?? '',
 		joiningDate: member.joiningDate,
 		category: member.category,
 		defaultBatchId: member.defaultBatchId ?? '',

@@ -80,7 +80,10 @@
 		{/if}
 
 		<Field.Field data-invalid={f.phone.issues() ? true : undefined}>
-			<Field.Label for="phone">{m.form_phone()}</Field.Label>
+			<Field.Label for="phone">
+				{m.form_phone()}
+				<span class="font-normal text-muted-foreground">({m.optional()})</span>
+			</Field.Label>
 			<PhoneDigits
 				id="phone"
 				name={f.phone.as('tel').name}

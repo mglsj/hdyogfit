@@ -1,5 +1,6 @@
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { StudioDate } from '#lib/domain/calendar.ts';
+import { waNumber } from '#lib/whatsapp.ts';
 
 const intlLocale = (locale = getLocale()) => (locale === 'hi' ? 'hi-IN' : 'en-IN');
 
@@ -52,13 +53,16 @@ export function initials(name: string) {
 		.join('');
 }
 
-/** +919876543210 → 98765 43210 */
+/** 9876543210 → 98765 43210 (numbers saved with +91 in front work too). */
 export function formatPhone(phone: string) {
 	const digits = phone.replace(/^\+91/, '');
 	return digits.length === 10 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : phone;
 }
 
-export const whatsappLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`;
+/** Numbers are stored as ten digits; calls and chats need India's code in front. */
+const international = (phone: string) => waNumber(phone) ?? phone.replace(/\D/g, '');
+export const telLink = (phone: string) => `tel:+${international(phone)}`;
+export const whatsappLink = (phone: string) => `https://wa.me/${international(phone)}`;
 
 /** Adds whole days to a studio date. */
 export function addDays(date: StudioDate, days: number): StudioDate {

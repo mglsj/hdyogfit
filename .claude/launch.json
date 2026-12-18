@@ -4,8 +4,33 @@
 		{
 			"name": "dev",
 			"runtimeExecutable": "bun",
-			"runtimeArgs": ["run", "dev", "--port", "4173", "--strictPort"],
-			"env": { "ORIGIN": "http://localhost:4173" },
+			"runtimeArgs": [
+				"run",
+				"dev",
+				"--port",
+				"4173",
+				"--strictPort"
+			],
+			"env": {
+				"ORIGIN": "http://localhost:4173"
+			},
+			"port": 4173,
+			"autoPort": false
+		},
+		{
+			"name": "streaming",
+			"runtimeExecutable": "bun",
+			"runtimeArgs": [
+				"--cwd=C:/Users/lakshya/Documents/Programming/web/hdyogfit-streaming",
+				"run",
+				"dev",
+				"--port",
+				"4173",
+				"--strictPort"
+			],
+			"env": {
+				"ORIGIN": "http://localhost:4173"
+			},
 			"port": 4173,
 			"autoPort": false
 		}

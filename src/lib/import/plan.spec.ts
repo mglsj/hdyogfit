@@ -156,7 +156,7 @@ describe('planImport', () => {
 	it('asks before adding someone who may already be in the app', () => {
 		const inApp = {
 			members: [
-				{ id: 'm1', fullName: 'Kavya Rao', phone: '+919800000000', category: 'senior' as const }
+				{ id: 'm1', fullName: 'Kavya Rao', phone: '9800000000', category: 'senior' as const }
 			]
 		};
 		const p = plan([], inApp);
@@ -181,7 +181,7 @@ describe('planImport', () => {
 	it('does not take a sibling on the same number for a duplicate', () => {
 		const inApp = {
 			members: [
-				{ id: 'm1', fullName: 'Tara Singh', phone: '+919811111111', category: 'junior' as const }
+				{ id: 'm1', fullName: 'Tara Singh', phone: '9811111111', category: 'junior' as const }
 			]
 		};
 		const p = plan([], inApp);
@@ -192,7 +192,7 @@ describe('planImport', () => {
 	it('takes the same person with the same name and number without asking', () => {
 		const inApp = {
 			members: [
-				{ id: 'm1', fullName: 'KAVYA RAO', phone: '+919833333333', category: 'senior' as const }
+				{ id: 'm1', fullName: 'KAVYA RAO', phone: '9833333333', category: 'senior' as const }
 			]
 		};
 		const p = plan([], inApp);
@@ -204,12 +204,12 @@ describe('planImport', () => {
 		const inApp = {
 			linked: new Map([[KAVYA, 'm1']]),
 			members: [
-				{ id: 'm1', fullName: 'Kavya Rao', phone: '+919800000000', category: 'senior' as const }
+				{ id: 'm1', fullName: 'Kavya Rao', phone: '9800000000', category: 'senior' as const }
 			]
 		};
 		const p = plan([], inApp);
 		expect(p.issues.find((i) => i.code === 'linked_conflict')).toMatchObject({
-			key: `relink:${KAVYA}:+919833333333`,
+			key: `relink:${KAVYA}:9833333333`,
 			candidates: [{ target: 'id:m1', name: 'Kavya Rao' }],
 			choices: ['member', 'skip']
 		});
@@ -217,7 +217,7 @@ describe('planImport', () => {
 		// Their rows wait too, without a second question about the name.
 		expect(p.issues.some((i) => i.key === 'name:KAVYA RAO')).toBe(false);
 
-		const same = plan([{ key: `relink:${KAVYA}:+919833333333`, choice: 'member' }], inApp);
+		const same = plan([{ key: `relink:${KAVYA}:9833333333`, choice: 'member' }], inApp);
 		expect(same.members.find((m) => m.key === KAVYA)).toMatchObject({ existingId: 'm1' });
 	});
 

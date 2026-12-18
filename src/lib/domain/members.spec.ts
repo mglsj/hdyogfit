@@ -27,6 +27,11 @@ describe('memberIssues', () => {
 		expect(issues.map((i) => i.field).sort()).toEqual(['defaultBatchId', 'fullName', 'phone']);
 	});
 
+	it('lets a member be saved without a mobile number', () => {
+		expect(memberIssues({ ...senior, phone: '' })).toEqual([]);
+		expect(memberIssues({ ...senior, phone: null })).toEqual([]);
+	});
+
 	it('requires a guardian for a junior', () => {
 		const junior: MemberDraft = { ...senior, category: 'junior' };
 		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_required' }]);
@@ -54,10 +59,10 @@ describe('memberIssues', () => {
 });
 
 describe('normalizePhone', () => {
-	it('stores Indian mobile numbers as +91 followed by ten digits', () => {
-		expect(normalizePhone('98765 43210')).toBe('+919876543210');
-		expect(normalizePhone('+91-98765-43210')).toBe('+919876543210');
-		expect(normalizePhone('09876543210')).toBe('+919876543210');
+	it('stores Indian mobile numbers as just the ten digits', () => {
+		expect(normalizePhone('98765 43210')).toBe('9876543210');
+		expect(normalizePhone('+91-98765-43210')).toBe('9876543210');
+		expect(normalizePhone('09876543210')).toBe('9876543210');
 	});
 
 	it('rejects numbers that are not ten-digit mobiles', () => {

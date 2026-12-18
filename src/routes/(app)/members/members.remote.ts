@@ -83,7 +83,7 @@ const optionalText = v.optional(v.string(), '');
 
 const memberForm = v.object({
 	fullName: v.string(),
-	phone: v.string(),
+	phone: optionalText,
 	joiningDate: v.string(),
 	category: v.picklist(CATEGORIES),
 	defaultBatchId: v.string(),

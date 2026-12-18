@@ -18,7 +18,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { ageOn, categoryReviewDue } from '#lib/domain/members.ts';
-	import { formatDate, formatPhone, initials, whatsappLink } from '#lib/format.ts';
+	import { formatDate, formatPhone, initials, telLink, whatsappLink } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
 	import { changeMemberStatus, getMemberProfile } from '../members.remote';
@@ -62,7 +62,7 @@
 	});
 
 	const details = $derived([
-		{ label: m.form_phone(), value: formatPhone(member.phone) },
+		{ label: m.form_phone(), value: member.phone ? formatPhone(member.phone) : null },
 		{ label: m.form_gender(), value: member.gender ? genderLabel[member.gender]() : null },
 		{ label: m.form_batch(), value: member.defaultBatch?.name },
 		{ label: m.form_joining(), value: formatDate(member.joiningDate) },
@@ -107,9 +107,16 @@
 			<Badge variant="destructive" class="text-sm">{m.member_not_coming()}</Badge>
 		{/if}
 	</div>
-	<Button href="tel:{member.phone}" variant="outline" size="icon-lg" aria-label={m.member_call()}>
-		<Phone aria-hidden="true" />
-	</Button>
+	{#if member.phone}
+		<Button
+			href={telLink(member.phone)}
+			variant="outline"
+			size="icon-lg"
+			aria-label={m.member_call()}
+		>
+			<Phone aria-hidden="true" />
+		</Button>
+	{/if}
 	{#if profile.studioName}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
@@ -120,14 +127,16 @@
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end" class="min-w-56">
-				<DropdownMenu.Item class="min-h-12 text-base">
-					{#snippet child({ props })}
-						<a {...props} href={whatsappLink(member.phone)} target="_blank" rel="noopener">
-							{m.member_open_chat()}
-						</a>
-					{/snippet}
-				</DropdownMenu.Item>
-				<DropdownMenu.Separator />
+				{#if member.phone}
+					<DropdownMenu.Item class="min-h-12 text-base">
+						{#snippet child({ props })}
+							<a {...props} href={whatsappLink(member.phone!)} target="_blank" rel="noopener">
+								{m.member_open_chat()}
+							</a>
+						{/snippet}
+					</DropdownMenu.Item>
+					<DropdownMenu.Separator />
+				{/if}
 				<DropdownMenu.Item class="min-h-12 text-base" onSelect={() => (welcomeOpen = true)}>
 					{m.wa_welcome_label()}
 				</DropdownMenu.Item>
@@ -138,7 +147,7 @@
 				{/if}
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
-	{:else}
+	{:else if member.phone}
 		<Button
 			href={whatsappLink(member.phone)}
 			target="_blank"
@@ -245,7 +254,7 @@
 					{member.emergencyName ?? ''}
 					{#if member.emergencyPhone}
 						<Button
-							href="tel:{member.emergencyPhone}"
+							href={telLink(member.emergencyPhone)}
 							variant="link"
 							class="min-h-12 px-0 text-base underline"
 						>
@@ -281,7 +290,7 @@
 				{#if phone}
 					<Item.Actions>
 						<Button
-							href="tel:{phone}"
+							href={telLink(phone)}
 							variant="outline"
 							size="icon-lg"
 							aria-label={m.member_call()}

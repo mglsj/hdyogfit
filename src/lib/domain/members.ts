@@ -12,7 +12,8 @@ export type GuardianDraft = {
 
 export type MemberDraft = {
 	fullName: string;
-	phone: string;
+	/** Optional: some people never gave one. */
+	phone?: string | null;
 	joiningDate: StudioDate;
 	category: Category;
 	defaultBatchId: string;
@@ -24,12 +25,12 @@ export type MemberIssue = {
 	code: 'required' | 'invalid_phone' | 'guardian_required' | 'guardian_incomplete';
 };
 
-/** Indian mobile numbers become +91XXXXXXXXXX; anything else is null. */
+/** Indian mobile numbers are kept as just their ten digits; anything else is null. */
 export function normalizePhone(input: string): string | null {
 	let digits = input.replace(/\D/g, '');
 	if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
 	if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-	return /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : null;
+	return /^[6-9]\d{9}$/.test(digits) ? digits : null;
 }
 
 function isCompleteGuardian(g: GuardianDraft): boolean {
@@ -41,8 +42,9 @@ function isCompleteGuardian(g: GuardianDraft): boolean {
 export function memberIssues(draft: MemberDraft): MemberIssue[] {
 	const issues: MemberIssue[] = [];
 	if (!draft.fullName.trim()) issues.push({ field: 'fullName', code: 'required' });
-	if (!draft.phone.trim()) issues.push({ field: 'phone', code: 'required' });
-	else if (!normalizePhone(draft.phone)) issues.push({ field: 'phone', code: 'invalid_phone' });
+	if (draft.phone?.trim() && !normalizePhone(draft.phone)) {
+		issues.push({ field: 'phone', code: 'invalid_phone' });
+	}
 	if (!draft.joiningDate) issues.push({ field: 'joiningDate', code: 'required' });
 	if (!draft.defaultBatchId) issues.push({ field: 'defaultBatchId', code: 'required' });
 
