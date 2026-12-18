@@ -1,100 +1,108 @@
 {
-	"skills": {
-		"better-auth-best-practices": {
-			"commit": "20c9e88a5c007461a703f1c213572b073196113e",
-			"computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403",
-			"installMode": "copy",
-			"skillPath": "better-auth/best-practices/SKILL.md",
-			"source": "better-auth/skills",
-			"sourceType": "github"
-		},
-		"better-auth-security-best-practices": {
-			"commit": "20c9e88a5c007461a703f1c213572b073196113e",
-			"computedHash": "36e9710eaa13c61c00bec00a4902fdc6ed829e6de13127238ae57494e93c1d9d",
-			"installMode": "copy",
-			"skillPath": "security/SKILL.md",
-			"source": "better-auth/skills",
-			"sourceType": "github"
-		},
-		"create-auth": {
-			"commit": "20c9e88a5c007461a703f1c213572b073196113e",
-			"computedHash": "6f68253a5ab812aa8c9b70c57609aca763093a594e3b07163142e0fa7d64904a",
-			"installMode": "copy",
-			"skillPath": "better-auth/create-auth/SKILL.md",
-			"source": "better-auth/skills",
-			"sourceType": "github"
-		},
-		"design-taste-frontend": {
-			"commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
-			"computedHash": "b10eab0a9684cd09cf34c31ef04a3bf530a5f4404422f9c520d42372d670c7fc",
-			"installMode": "copy",
-			"skillPath": "skills/taste-skill/SKILL.md",
-			"source": "Leonxlnx/taste-skill",
-			"sourceType": "github"
-		},
-		"modern-web-guidance": {
-			"commit": "583b65a74d801452949eee62242c1e432b804b1e",
-			"computedHash": "43dcfbde51ea1f9a77ba9bc5ff3ab80bd7326fcc3a2551e0a06b8e99643f0fbd",
-			"installMode": "copy",
-			"skillPath": "skills/modern-web-guidance/SKILL.md",
-			"source": "GoogleChrome/modern-web-guidance",
-			"sourceType": "github"
-		},
-		"neon-drizzle": {
-			"commit": "1ceaf89a4e0acfbaf152ac2e85d45afd55f49c0f",
-			"computedHash": "de8b157bf296904d6ad5ce956a208b8d22ad37f03f178ee1e37973a545b9d5a8",
-			"installMode": "copy",
-			"skillPath": "neon-plugin/skills/neon-drizzle/SKILL.md",
-			"source": "neondatabase/ai-rules",
-			"sourceType": "github"
-		},
-		"neon-postgres": {
-			"commit": "974866428f5ac6b479f35e6e8f876a067ae991b9",
-			"computedHash": "ea84da6b1d3e2bf5c469fbbff8f3ceea0db9c0f64a4c4db25d206c99b5399c1c",
-			"skillPath": "skills/neon-postgres/SKILL.md",
-			"source": "neondatabase/agent-skills",
-			"sourceType": "github"
-		},
-		"postgres-best-practices": {
-			"commit": "ee947cd12621396d9d77f3d85746ab3196113164",
-			"computedHash": "e65bc46dca876208b2f1d4366e739101a06acd9f0272a742a7f0046c182accfc",
-			"installMode": "copy",
-			"skillPath": "skills/postgres-best-practices/SKILL.md",
-			"source": "neondatabase/postgres-skills",
-			"sourceType": "github"
-		},
-		"shadcn-svelte": {
-			"commit": "7da90a37d6d55912dac175b6eac988e6830f0136",
-			"computedHash": "22a09d8fa8f7278d23467b167aed562b24810e1fee34da9cb2955375f8613cbf",
-			"installMode": "copy",
-			"skillPath": "skills/shadcn-svelte/SKILL.md",
-			"source": "huntabyte/shadcn-svelte",
-			"sourceType": "github"
-		},
-		"svelte-code-writer": {
-			"commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
-			"computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
-			"installMode": "copy",
-			"skillPath": "tools/skills/svelte-code-writer/SKILL.md",
-			"source": "sveltejs/ai-tools",
-			"sourceType": "github"
-		},
-		"svelte-core-bestpractices": {
-			"commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
-			"computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
-			"installMode": "copy",
-			"skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
-			"source": "sveltejs/ai-tools",
-			"sourceType": "github"
-		},
-		"svelte-mcp-feedback": {
-			"commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
-			"computedHash": "f2b1f2873f394611c8c39567e982523c6dbf9a018125f92a3fb501eeca027248",
-			"installMode": "copy",
-			"skillPath": "tools/skills/svelte-mcp-feedback/SKILL.md",
-			"source": "sveltejs/ai-tools",
-			"sourceType": "github"
-		}
-	},
-	"version": 2
+  "skills": {
+    "better-auth-best-practices": {
+      "commit": "20c9e88a5c007461a703f1c213572b073196113e",
+      "computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403",
+      "installMode": "copy",
+      "skillPath": "better-auth/best-practices/SKILL.md",
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "better-auth-security-best-practices": {
+      "commit": "20c9e88a5c007461a703f1c213572b073196113e",
+      "computedHash": "36e9710eaa13c61c00bec00a4902fdc6ed829e6de13127238ae57494e93c1d9d",
+      "installMode": "copy",
+      "skillPath": "security/SKILL.md",
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "create-auth": {
+      "commit": "20c9e88a5c007461a703f1c213572b073196113e",
+      "computedHash": "6f68253a5ab812aa8c9b70c57609aca763093a594e3b07163142e0fa7d64904a",
+      "installMode": "copy",
+      "skillPath": "better-auth/create-auth/SKILL.md",
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "design-taste-frontend": {
+      "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+      "computedHash": "b10eab0a9684cd09cf34c31ef04a3bf530a5f4404422f9c520d42372d670c7fc",
+      "installMode": "copy",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
+    },
+    "modern-web-guidance": {
+      "commit": "583b65a74d801452949eee62242c1e432b804b1e",
+      "computedHash": "43dcfbde51ea1f9a77ba9bc5ff3ab80bd7326fcc3a2551e0a06b8e99643f0fbd",
+      "installMode": "copy",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
+    "neon-drizzle": {
+      "commit": "1ceaf89a4e0acfbaf152ac2e85d45afd55f49c0f",
+      "computedHash": "de8b157bf296904d6ad5ce956a208b8d22ad37f03f178ee1e37973a545b9d5a8",
+      "installMode": "copy",
+      "skillPath": "neon-plugin/skills/neon-drizzle/SKILL.md",
+      "source": "neondatabase/ai-rules",
+      "sourceType": "github"
+    },
+    "neon-postgres": {
+      "commit": "974866428f5ac6b479f35e6e8f876a067ae991b9",
+      "computedHash": "ea84da6b1d3e2bf5c469fbbff8f3ceea0db9c0f64a4c4db25d206c99b5399c1c",
+      "skillPath": "skills/neon-postgres/SKILL.md",
+      "source": "neondatabase/agent-skills",
+      "sourceType": "github"
+    },
+    "postgres-best-practices": {
+      "commit": "ee947cd12621396d9d77f3d85746ab3196113164",
+      "computedHash": "e65bc46dca876208b2f1d4366e739101a06acd9f0272a742a7f0046c182accfc",
+      "installMode": "copy",
+      "skillPath": "skills/postgres-best-practices/SKILL.md",
+      "source": "neondatabase/postgres-skills",
+      "sourceType": "github"
+    },
+    "shadcn-svelte": {
+      "commit": "7da90a37d6d55912dac175b6eac988e6830f0136",
+      "computedHash": "22a09d8fa8f7278d23467b167aed562b24810e1fee34da9cb2955375f8613cbf",
+      "installMode": "copy",
+      "skillPath": "skills/shadcn-svelte/SKILL.md",
+      "source": "huntabyte/shadcn-svelte",
+      "sourceType": "github"
+    },
+    "svelte-code-writer": {
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
+      "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-code-writer/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "svelte-core-bestpractices": {
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
+      "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "svelte-mcp-feedback": {
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
+      "computedHash": "f2b1f2873f394611c8c39567e982523c6dbf9a018125f92a3fb501eeca027248",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-mcp-feedback/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "installMode": "copy",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
 }
