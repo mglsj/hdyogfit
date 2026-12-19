@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { browser } from '$app/env';
 	import Download from '@lucide/svelte/icons/download';
 	import Share2 from '@lucide/svelte/icons/share-2';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -15,15 +15,8 @@
 	/** Shows a bill or receipt as it will print, and makes its PDF on the phone. */
 	let { doc, fileName }: { doc: DocumentModel; fileName: string } = $props();
 
-	let ready = $state(false);
 	let busy = $state(false);
-
-	onMount(() => {
-		void document.fonts.ready.then(() => {
-			ready = true;
-		});
-	});
-
+	const ready = browser && (await document.fonts.ready);
 	const pages = $derived.by(() => {
 		if (!ready) return [];
 		return drawDocumentPages(doc, () => {

@@ -106,10 +106,11 @@ export const searchPayers = query(v.string(), async (text) => {
 export const getPayer = query(party, async (p) => {
 	const actor = requireActor();
 	// Staff-only: the payer's phone, for WhatsApp reminders.
-	return guardCall(async () => ({
-		...(await payerSummary(db, actor, p)),
-		phone: await partyPhone(db, p)
-	}));
+	return guardCall(async () => {
+		authorize(actor, 'billing.manage');
+		const [summary, phone] = await Promise.all([payerSummary(db, actor, p), partyPhone(db, p)]);
+		return { ...summary, phone };
+	});
 });
 
 export const getMemberParty = query(uuid, async (memberId) => {
@@ -192,7 +193,8 @@ export const cancelReceipt = command(
 		const actor = requireActor();
 		await guardCall(() => voidPayment(database, actor, paymentId, reason));
 		const receipt = await guardCall(() => receiptDocument(db, actor, paymentId));
-		await getReceipt(paymentId).refresh();
+		const phone = await partyPhone(db, receipt.party);
+		getReceipt(paymentId).set({ ...receipt, phone });
 		await getPayer(receipt.party).refresh();
 	}
 );
@@ -228,19 +230,22 @@ export const giveRefund = command(
 export const getExpenseSetup = query(async () => {
 	const actor = requireActor();
 	await guardCall(() => authorize(actor, 'billing.manage'));
-	const reminders = await db
-		.select({
-			id: expenseReminder.id,
-			title: expenseReminder.title,
-			amountPaise: expenseReminder.amountPaise,
-			dayOfMonth: expenseReminder.dayOfMonth,
-			active: expenseReminder.active,
-			category: ledgerAccount.code
-		})
-		.from(expenseReminder)
-		.innerJoin(ledgerAccount, eq(ledgerAccount.id, expenseReminder.accountId))
-		.orderBy(asc(expenseReminder.dayOfMonth));
-	return { today: studioToday(), categories: await expenseCategories(db), reminders };
+	const [categories, reminders] = await Promise.all([
+		expenseCategories(db),
+		db
+			.select({
+				id: expenseReminder.id,
+				title: expenseReminder.title,
+				amountPaise: expenseReminder.amountPaise,
+				dayOfMonth: expenseReminder.dayOfMonth,
+				active: expenseReminder.active,
+				category: ledgerAccount.code
+			})
+			.from(expenseReminder)
+			.innerJoin(ledgerAccount, eq(ledgerAccount.id, expenseReminder.accountId))
+			.orderBy(asc(expenseReminder.dayOfMonth))
+	]);
+	return { today: studioToday(), categories, reminders };
 });
 
 const expenseSchema = v.object({

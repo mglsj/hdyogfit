@@ -1,15 +1,14 @@
 <script lang="ts">
-	import DocumentView from '#lib/components/app/DocumentView.svelte';
-	import PageHeader from '#lib/components/app/PageHeader.svelte';
-	import { billModel } from '#lib/components/app/documents.ts';
-	import { billLabel, pdfName } from '#lib/components/app/money.ts';
-	import { getMyBill } from '../../portal.remote';
-	import type { PageProps } from './$types';
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 
+	import { m } from '#lib/paraglide/messages.js';
+	import MyBillsDetail from './MyBillsDetail.svelte';
+
+	import { page } from '$app/state';
+	import type { PageProps } from './$types';
 	let { params }: PageProps = $props();
-	const bill = $derived(await getMyBill(params.id));
 </script>
 
-<PageHeader title={billLabel(bill)} back="/my/fees" />
-
-<DocumentView doc={billModel(bill)} fileName={pdfName(bill.number)} />
+<PageBoundary shape="cards" title={m.doc_bill()} back="/my/fees" key={page.url.pathname}>
+	<MyBillsDetail {params} />
+</PageBoundary>

@@ -36,27 +36,37 @@ export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
 	const ids = active.map((m) => m.id);
 	if (ids.length === 0) return { renewals: [], inactive: [], absentStreak: [] };
 
-	// Who is on which running membership.
-	const plans = await db
-		.select({
-			memberId: membershipMember.memberId,
-			membershipId: membership.id,
-			kind: membership.kind
-		})
-		.from(membershipMember)
-		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
-		.where(and(inArray(membershipMember.memberId, ids), runningOn(today)));
+	// All four follow-up lists depend only on the active members and date.
+	const [plans, renewals, lastVisits, recent] = await Promise.all([
+		db
+			.select({
+				memberId: membershipMember.memberId,
+				membershipId: membership.id,
+				kind: membership.kind
+			})
+			.from(membershipMember)
+			.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+			.where(and(inArray(membershipMember.memberId, ids), runningOn(today))),
+		upcomingRenewals(db, today, RENEWAL_NOTICE_DAYS),
+		db
+			.select({ memberId: attendance.memberId, last: sql<string>`max(${attendance.date})` })
+			.from(attendance)
+			.where(and(inArray(attendance.memberId, ids), eq(attendance.status, 'present')))
+			.groupBy(attendance.memberId),
+		db
+			.select({ memberId: attendance.memberId, status: attendance.status, date: attendance.date })
+			.from(attendance)
+			.where(
+				and(
+					inArray(attendance.memberId, ids),
+					gte(attendance.date, addDays(today, -ABSENT_STREAK * 3))
+				)
+			)
+			.orderBy(desc(attendance.date))
+	]);
 	const planOf = new Map(plans.map((p) => [p.memberId, p]));
 
-	// Monthly renewals due within a week (or a month that has just run out).
-	const renewals = await upcomingRenewals(db, today, RENEWAL_NOTICE_DAYS);
-
 	// Per-class members (or not yet on any plan) who haven't come for 30 days.
-	const lastVisits = await db
-		.select({ memberId: attendance.memberId, last: sql<string>`max(${attendance.date})` })
-		.from(attendance)
-		.where(and(inArray(attendance.memberId, ids), eq(attendance.status, 'present')))
-		.groupBy(attendance.memberId);
 	const lastOf = new Map(lastVisits.map((v) => [v.memberId, v.last]));
 	const since = addDays(today, -INACTIVE_DAYS);
 	const inactive = active
@@ -65,16 +75,6 @@ export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
 		.filter((m) => (m.lastVisit ?? m.joiningDate) <= since);
 
 	// Seven absences in a row in their own classes.
-	const recent = await db
-		.select({ memberId: attendance.memberId, status: attendance.status, date: attendance.date })
-		.from(attendance)
-		.where(
-			and(
-				inArray(attendance.memberId, ids),
-				gte(attendance.date, addDays(today, -ABSENT_STREAK * 3))
-			)
-		)
-		.orderBy(desc(attendance.date));
 	const absentStreak = active.filter((m) => {
 		const marks = recent.filter((r) => r.memberId === m.id).slice(0, ABSENT_STREAK);
 		return marks.length === ABSENT_STREAK && marks.every((r) => r.status === 'absent');

@@ -49,12 +49,14 @@ export const getMemberBatches = query(async () => {
 
 export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) => {
 	const actor = requireActor();
-	const found = await getMember(db, actor, id);
+	const [found, studio] = await Promise.all([
+		getMember(db, actor, id),
+		actor.role === 'client' ? null : studioDetails(db)
+	]);
 	if (!found) error(404);
 	return {
 		member: found,
-		studioName:
-			actor.role === 'client' ? null : (await studioDetails(db)).name || 'Heeradhan YogFit',
+		studioName: studio ? studio.name || 'Heeradhan YogFit' : null,
 		canEdit: can(actor, 'member.edit'),
 		canSeeNotes: can(actor, 'member.privateNotes'),
 		today: studioToday()

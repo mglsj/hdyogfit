@@ -9,23 +9,26 @@ export type PartyLabel = { name: string; members: { id: string; fullName: string
 export async function partyLabels(db: Db, parties: Party[]): Promise<Map<Party, PartyLabel>> {
 	const familyIds = parties.filter((p) => p.startsWith('family:')).map((p) => p.slice(7));
 	const memberIds = parties.filter((p) => p.startsWith('member:')).map((p) => p.slice(7));
-	const families = familyIds.length
-		? await db
-				.select({ id: family.id, name: family.name })
-				.from(family)
-				.where(inArray(family.id, familyIds))
-		: [];
 	const wanted = [
 		...(familyIds.length ? [inArray(member.familyId, familyIds)] : []),
 		...(memberIds.length ? [inArray(member.id, memberIds)] : [])
 	];
-	const people = wanted.length
-		? await db
-				.select({ id: member.id, fullName: member.fullName, familyId: member.familyId })
-				.from(member)
-				.where(or(...wanted))
-				.orderBy(asc(member.fullName))
-		: [];
+	const [families, people] = await Promise.all([
+		familyIds.length
+			? db
+					.select({ id: family.id, name: family.name })
+					.from(family)
+					.where(inArray(family.id, familyIds))
+			: [],
+		wanted.length
+			? db
+					.select({ id: member.id, fullName: member.fullName, familyId: member.familyId })
+					.from(member)
+					.where(or(...wanted))
+					.orderBy(asc(member.fullName))
+			: []
+	]);
+
 	const labels = new Map<Party, PartyLabel>();
 	for (const party of parties) {
 		const id = party.slice(7);

@@ -9,10 +9,10 @@
 	import { formatDate } from '#lib/format.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getMemberPlans, stopPlan } from '../../billing.remote';
+	import { type getMemberPlans, stopPlan } from '../../billing.remote';
 
-	let { memberId }: { memberId: string } = $props();
-	const plans = $derived(await getMemberPlans(memberId));
+	let { memberId, plans }: { memberId: string; plans: Awaited<ReturnType<typeof getMemberPlans>> } =
+		$props();
 	const plan = $derived(plans?.current ?? null);
 	const partners = $derived(
 		plan?.members.filter((x) => x.memberId !== memberId).map((x) => x.member.fullName) ?? []

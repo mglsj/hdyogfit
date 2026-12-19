@@ -46,6 +46,9 @@ describe('money moving', () => {
 		expect(june.revenue).toBe(0);
 		expect(june.cash).toBe(200000);
 		expect(june.bank).toBe(300000);
+		// Include earlier opening balances, exclude the deposit on the upper bound.
+		const before = await moneySummary(database.db, owner, '2026-06-01', '2026-06-02');
+		expect(before).toMatchObject({ cash: 500000, bank: 0, dues: 0, credit: 0 });
 	});
 
 	it('keeps each owner’s investment and withdrawals separate from expenses', async () => {

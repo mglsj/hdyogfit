@@ -65,26 +65,26 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 	const actor = requireActor();
 	if (!can(actor, 'billing.manage')) return null;
 	const today = studioToday();
-	const [plans, packages, partners] = await Promise.all([
+	const [plans, packages, partners, [self]] = await Promise.all([
 		membershipsOf(db, memberId),
 		listPackages(db, today),
 		db
 			.select({ id: member.id, fullName: member.fullName, category: member.category })
 			.from(member)
 			.where(ne(member.id, memberId))
-			.orderBy(asc(member.fullName))
+			.orderBy(asc(member.fullName)),
+		db
+			.select({ category: member.category, status: member.status })
+			.from(member)
+			.where(eq(member.id, memberId))
 	]);
-	const [self] = await db
-		.select({ category: member.category, status: member.status })
-		.from(member)
-		.where(eq(member.id, memberId));
 	const current = plans.find((p) => !p.endedOn || p.endedOn > today) ?? null;
 	return {
 		today,
 		self,
 		// Statements live with whoever pays the current plan (a partner's family may pay).
 		party: current?.party ?? (await partyOfMember(db, memberId)),
-		current: plans.find((p) => !p.endedOn || p.endedOn > today) ?? null,
+		current,
 		past: plans.filter((p) => p.endedOn && p.endedOn <= today),
 		packages,
 		partners

@@ -263,32 +263,35 @@ export async function setUserActive(
 /** Everyone with access, what they can see, and invitations not yet claimed. */
 export async function listAccess(db: Db, actor: Actor) {
 	authorize(actor, 'access.manage');
-	const people = await db
-		.select({
-			userId: userProfile.userId,
-			displayName: userProfile.displayName,
-			role: userProfile.role,
-			active: userProfile.active,
-			email: user.email
-		})
-		.from(userProfile)
-		.innerJoin(user, eq(user.id, userProfile.userId))
-		.orderBy(asc(userProfile.role), asc(sql`lower(${userProfile.displayName})`));
-	const grants = await db
-		.select({ userId: memberGrant.userId, memberId: member.id, fullName: member.fullName })
-		.from(memberGrant)
-		.innerJoin(member, eq(member.id, memberGrant.memberId));
-	const pending = await db
-		.select({
-			id: invitation.id,
-			email: invitation.email,
-			displayName: invitation.displayName,
-			role: invitation.role,
-			createdAt: invitation.createdAt
-		})
-		.from(invitation)
-		.where(and(isNull(invitation.acceptedAt), isNull(invitation.revokedAt)))
-		.orderBy(asc(invitation.createdAt));
+	const [people, grants, pending] = await Promise.all([
+		db
+			.select({
+				userId: userProfile.userId,
+				displayName: userProfile.displayName,
+				role: userProfile.role,
+				active: userProfile.active,
+				email: user.email
+			})
+			.from(userProfile)
+			.innerJoin(user, eq(user.id, userProfile.userId))
+			.orderBy(asc(userProfile.role), asc(sql`lower(${userProfile.displayName})`)),
+		db
+			.select({ userId: memberGrant.userId, memberId: member.id, fullName: member.fullName })
+			.from(memberGrant)
+			.innerJoin(member, eq(member.id, memberGrant.memberId)),
+		db
+			.select({
+				id: invitation.id,
+				email: invitation.email,
+				displayName: invitation.displayName,
+				role: invitation.role,
+				createdAt: invitation.createdAt
+			})
+			.from(invitation)
+			.where(and(isNull(invitation.acceptedAt), isNull(invitation.revokedAt)))
+			.orderBy(asc(invitation.createdAt))
+	]);
+
 	return {
 		people: people.map((p) => ({ ...p, members: grants.filter((g) => g.userId === p.userId) })),
 		pending

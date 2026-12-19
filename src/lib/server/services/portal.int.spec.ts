@@ -129,6 +129,18 @@ const pay = (party: string, cash: number) =>
 	});
 
 describe('family portal', () => {
+	it('keeps advances and receipts separate when a parent has two payers', async () => {
+		const personal = `member:${arjunId}`;
+		const first = await pay(personal, 1200);
+		const second = await pay(mehta, 3400);
+		const fees = await portalFees(database.db, parent);
+		expect(fees.accounts).toMatchObject([
+			{ party: personal, credit: 1200, due: 0 },
+			{ party: mehta, credit: 3400, due: 0 }
+		]);
+		expect(fees.receipts.map((r) => r.id).sort()).toEqual([first.id, second.id].sort());
+	});
+
 	it('shows only the granted child, with their plan', async () => {
 		await bills();
 		const home = await portalHome(database.db, parent, TODAY);

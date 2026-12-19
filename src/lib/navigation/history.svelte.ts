@@ -1,3 +1,4 @@
+import { restoreScroll } from './scroll';
 import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 import { arrive, backSteps, emptyTrail, type Trail } from './trail';
 
@@ -48,15 +49,20 @@ export function trackNavigation(roots: () => string[]) {
 	const stored = readJson<Trail | null>(TRAIL_KEY, null);
 	let trail: Trail = stored && Array.isArray(stored.entries) ? stored : emptyTrail();
 	let submittedOn: string | null = null;
+	let stopRestore: (() => void) | undefined;
 	const scrolls: Record<string, number> = readJson(SCROLL_KEY, {});
 
 	$effect(() => {
 		const onSubmit = () => (submittedOn = here());
 		document.addEventListener('submit', onSubmit, true);
-		return () => document.removeEventListener('submit', onSubmit, true);
+		return () => {
+			stopRestore?.();
+			document.removeEventListener('submit', onSubmit, true);
+		};
 	});
 
 	beforeNavigate(({ from }) => {
+		stopRestore?.();
 		if (!from) return;
 		scrolls[from.url.pathname + from.url.search] = scrollY;
 		writeJson(SCROLL_KEY, scrolls);
@@ -77,7 +83,8 @@ export function trackNavigation(roots: () => string[]) {
 		// after the page opens, so the browser's own restore can land too early.
 		if (type === 'popstate' || (type === 'link' && roots().includes(to.url.pathname))) {
 			const y = scrolls[to.url.pathname + to.url.search];
-			if (y) restoreScroll(y);
+			const main = document.getElementById('main');
+			if (y && main) stopRestore = restoreScroll(main, y);
 		}
 	});
 
@@ -88,15 +95,4 @@ export function trackNavigation(roots: () => string[]) {
 			else void goto(fallback);
 		}
 	};
-}
-
-/** Lists load after the page opens: keep trying briefly until the page is tall enough. */
-function restoreScroll(y: number) {
-	const until = performance.now() + 1500;
-	const attempt = () => {
-		if (document.documentElement.scrollHeight - innerHeight >= y) scrollTo(0, y);
-		else if (performance.now() < until) requestAnimationFrame(attempt);
-		else scrollTo(0, document.documentElement.scrollHeight);
-	};
-	requestAnimationFrame(attempt);
 }

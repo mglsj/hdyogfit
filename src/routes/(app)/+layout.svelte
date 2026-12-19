@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { cn } from '#lib/utils.js';
@@ -19,6 +20,43 @@
 	trackNavigation(() => items.map((item) => item.href));
 	// Owners get the notification bell at the top of every page.
 	setHeaderExtra(() => (data.role === 'owner' ? bell : undefined));
+
+	// Installed apps can stay open for days. Avoid a network check on every tap.
+	let lastCheck = Date.now();
+	afterNavigate(({ from, to }) => {
+		if (
+			!from ||
+			from.url.pathname === to?.url.pathname ||
+			!navigator.onLine ||
+			!navigator.serviceWorker ||
+			Date.now() - lastCheck < 60 * 60 * 1000
+		)
+			return;
+		lastCheck = Date.now();
+		void navigator.serviceWorker
+			.getRegistration()
+			.then((registration) => registration?.update())
+			.catch(() => {});
+	});
+
+	onNavigate(({ from, to, complete }) => {
+		if (
+			!document.startViewTransition ||
+			!to ||
+			from?.url.pathname === to.url.pathname ||
+			matchMedia('(prefers-reduced-motion: reduce)').matches
+		)
+			return;
+
+		// Release Kit once the old snapshot is captured. The new snapshot can
+		// include pending boundaries without waiting for their requests.
+		return new Promise<void>((resolve) => {
+			document.startViewTransition(() => {
+				resolve();
+				return complete;
+			});
+		});
+	});
 </script>
 
 {#snippet bell()}
@@ -63,7 +101,7 @@
 		<Sidebar.Content>
 			<Sidebar.Group>
 				<Sidebar.GroupContent>
-					<nav aria-label={m.app_name()}>
+					<nav aria-label={m.app_name()} data-sveltekit-preload-code="viewport">
 						<Sidebar.Menu class="gap-1">
 							{#each items as item (item.href)}
 								{@const active = isActive(item, page.url.pathname)}
@@ -108,8 +146,9 @@
 
 <!-- Phones: bottom bar, like WhatsApp -->
 <nav
+	data-sveltekit-preload-code="viewport"
 	aria-label={m.app_name()}
-	class="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+	class="bottom-nav fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
 >
 	<ul class="flex">
 		{#each items as item (item.href)}

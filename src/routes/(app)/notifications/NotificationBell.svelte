@@ -10,28 +10,28 @@
 
 	// Keep the count fresh while the app stays open.
 	$effect(() => {
-		const timer = setInterval(() => void count.refresh(), 5 * 60_000);
+		const timer = setInterval(() => {
+			if (!document.hidden && navigator.onLine) void count.refresh().catch(() => {});
+		}, 5 * 60_000);
 		return () => clearInterval(timer);
 	});
 </script>
 
-{#if count.current != null}
-	<Button
-		href="/notifications"
-		variant="ghost"
-		size="icon-lg"
-		class="relative"
-		aria-label={unread ? m.notifications_open({ count: unread }) : m.notifications_title()}
-	>
-		<Bell aria-hidden="true" class="size-6" />
-		{#if unread}
-			<Badge
-				aria-hidden="true"
-				variant="destructive"
-				class="absolute top-1 right-1 h-5 min-w-5 rounded-full bg-destructive px-1 font-semibold text-white tabular-nums"
-			>
-				{unread > 99 ? '99+' : unread}
-			</Badge>
-		{/if}
-	</Button>
-{/if}
+<Button
+	href="/notifications"
+	variant="ghost"
+	size="icon-lg"
+	class="relative"
+	aria-label={unread ? m.notifications_open({ count: unread }) : m.notifications_title()}
+>
+	<Bell aria-hidden="true" class="size-6" />
+	{#if unread}
+		<Badge
+			aria-hidden="true"
+			variant="destructive"
+			class="absolute top-1 right-1 h-5 min-w-5 rounded-full bg-destructive px-1 font-semibold text-white tabular-nums"
+		>
+			{unread > 99 ? '99+' : unread}
+		</Badge>
+	{/if}
+</Button>

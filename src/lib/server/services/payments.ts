@@ -7,7 +7,14 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { billTotals, lockParty, openBills } from './bills';
 import { authorize, RuleError } from './errors';
-import { assertOpen, creditOf, nextDocumentNumber, postJournal, type Party } from './ledger';
+import {
+	assertOpen,
+	creditOf,
+	creditsOf,
+	nextDocumentNumber,
+	postJournal,
+	type Party
+} from './ledger';
 
 export type PaymentInput = {
 	/** Made by the owner's device: a retried save returns the first receipt. */
@@ -295,52 +302,73 @@ export async function payerSummary(db: Db, actor: Actor, party: Party) {
 
 /** A payer's bills, payments, due and credit, for callers that have already checked access. */
 export async function summaryOf(db: Db, party: Party) {
-	const bills = await db
-		.select()
-		.from(bill)
-		.where(eq(bill.party, party))
-		.orderBy(asc(bill.serviceFrom), asc(bill.number));
-	const totals = await billTotals(
-		db,
-		bills.map((b) => b.id)
-	);
-	const rows = bills.map((b) => {
-		const t = totals.get(b.id)!;
+	const [summary] = await summariesOf(db, [party]);
+	return summary;
+}
+
+/** Scope the queries to authorized payers before combining their histories. */
+export async function summariesOf(db: Db, parties: Party[]) {
+	if (!parties.length) return [];
+	const [bills, payments, labels, credits] = await Promise.all([
+		db
+			.select()
+			.from(bill)
+			.where(inArray(bill.party, parties))
+			.orderBy(asc(bill.serviceFrom), asc(bill.number)),
+		db
+			.select()
+			.from(payment)
+			.where(inArray(payment.party, parties))
+			.orderBy(desc(payment.receivedOn), desc(payment.receiptNumber)),
+		partyLabels(db, parties),
+		creditsOf(db, parties)
+	]);
+	const [totals, legs] = await Promise.all([
+		billTotals(
+			db,
+			bills.map((b) => b.id)
+		),
+		payments.length
+			? db
+					.select()
+					.from(paymentLeg)
+					.where(
+						inArray(
+							paymentLeg.paymentId,
+							payments.map((p) => p.id)
+						)
+					)
+			: []
+	]);
+	return parties.map((party) => {
+		const rows = bills
+			.filter((b) => b.party === party)
+			.map((b) => {
+				const t = totals.get(b.id)!;
+				return {
+					id: b.id,
+					number: b.number,
+					kind: b.kind,
+					serviceFrom: b.serviceFrom,
+					serviceTo: b.serviceTo,
+					members: (b.snapshot as Snapshot).members ?? [],
+					...t,
+					state:
+						t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const)
+				};
+			});
+
 		return {
-			id: b.id,
-			number: b.number,
-			kind: b.kind,
-			serviceFrom: b.serviceFrom,
-			serviceTo: b.serviceTo,
-			members: (b.snapshot as Snapshot).members ?? [],
-			...t,
-			state: t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const)
+			party,
+			...labels.get(party)!,
+			bills: rows,
+			payments: payments
+				.filter((p) => p.party === party)
+				.map((p) => ({ ...p, legs: legs.filter((l) => l.paymentId === p.id) })),
+			due: rows.reduce((s, b) => s + Math.max(b.due, 0), 0),
+			credit: credits.get(party) ?? 0
 		};
 	});
-	const payments = await db
-		.select()
-		.from(payment)
-		.where(eq(payment.party, party))
-		.orderBy(desc(payment.receivedOn), desc(payment.receiptNumber));
-	const legs = payments.length
-		? await db
-				.select()
-				.from(paymentLeg)
-				.where(
-					inArray(
-						paymentLeg.paymentId,
-						payments.map((p) => p.id)
-					)
-				)
-		: [];
-	return {
-		party,
-		...(await partyLabel(db, party)),
-		bills: rows,
-		payments: payments.map((p) => ({ ...p, legs: legs.filter((l) => l.paymentId === p.id) })),
-		due: rows.reduce((s, b) => s + Math.max(b.due, 0), 0),
-		credit: await creditOf(db, party)
-	};
 }
 
 /** Payers to pick from when recording a payment, with what each owes. */

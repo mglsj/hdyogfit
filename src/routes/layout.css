@@ -1,7 +1,15 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
-@import '@fontsource-variable/inter';
+/* The service worker caches every bundled font. Inter covers Latin here,
+   while the platform font supplies Devanagari and the rupee sign. */
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -289,13 +297,49 @@
 		position: static;
 	}
 }
+/* Only cross-fade the page. Keep navigation and the sticky header stationary. */
+@media (prefers-reduced-motion: no-preference) {
+	:root {
+		view-transition-name: none;
+	}
+	#main {
+		view-transition-name: studio-page;
+	}
+	.page-header {
+		view-transition-name: studio-header;
+	}
+	.bottom-nav {
+		view-transition-name: studio-bar;
+	}
+	::view-transition-group(studio-page) {
+		animation: none;
+	}
+	::view-transition-old(studio-page),
+	::view-transition-new(studio-page) {
+		animation-duration: 160ms;
+		animation-timing-function: ease-out;
+		object-fit: none;
+		object-position: top left;
+	}
+	::view-transition-group(studio-header),
+	::view-transition-group(studio-bar),
+	::view-transition-new(studio-header),
+	::view-transition-new(studio-bar) {
+		animation: none;
+	}
+	::view-transition-old(studio-header),
+	::view-transition-old(studio-bar) {
+		display: none;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(*),
 	:where(*)::before,
 	:where(*)::after {
-		animation-duration: 0.01ms;
+		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1;
-		transition-duration: 0s;
+		transition-duration: 0s !important;
 		scroll-behavior: auto;
 	}
 }

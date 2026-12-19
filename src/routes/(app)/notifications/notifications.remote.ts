@@ -30,6 +30,8 @@ export const markSeen = command(
 		const actor = requireActor();
 		if (!can(actor, 'billing.manage')) return;
 		await markNotificationsSeen(db, actor, keys);
-		await Promise.all([getNotifications().refresh(), getUnreadCount().refresh()]);
+		const notifications = await listNotifications(db, actor, studioToday());
+		getNotifications().set(notifications);
+		getUnreadCount().set(notifications.unread);
 	}
 );

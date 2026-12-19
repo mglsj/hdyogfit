@@ -223,6 +223,20 @@ export async function balanceOf(
 	return row.total;
 }
 
+/** Read advances for all of a family's payers together, grouped by ledger party. */
+export async function creditsOf(db: Db, parties: Party[]) {
+	const rows = await db
+		.select({
+			party: journalLine.party,
+			total: sql<number>`sum(${journalLine.creditPaise} - ${journalLine.debitPaise})::int`
+		})
+		.from(journalLine)
+		.innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+		.where(and(eq(ledgerAccount.code, 'customer_advances'), inArray(journalLine.party, parties)))
+		.groupBy(journalLine.party);
+	return new Map(rows.map((row) => [row.party, row.total]));
+}
+
 /** A party's unused credit (advances not yet used), now or as it stood at the end of a day. */
 export async function creditOf(db: Db, party: Party, upTo?: StudioDate) {
 	return 0 - (await balanceOf(db, 'customer_advances', { party, upTo })) || 0;

@@ -4,11 +4,12 @@ import { error, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
 import { database, db } from '#lib/server/db/index.ts';
 import { guard, requireActor } from '#lib/server/guard.ts';
-import { listAccess } from '#lib/server/services/access.ts';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { userProfile } from '#lib/server/db/schema.ts';
 import { authorize } from '#lib/server/services/errors.ts';
 import {
 	addCalendarException,
-	classesOnDates,
+	plannedClasses,
 	createBatch,
 	getBatch,
 	listBatches,
@@ -44,24 +45,25 @@ function requireScheduleManager() {
 }
 
 /** People who can be assigned to teach a batch. */
-async function teachers() {
-	const actor = await requireScheduleManager();
-	const { people } = await listAccess(db, actor);
-	return people
-		.filter((p) => p.active && (p.role === 'instructor' || p.role === 'owner'))
-		.map((p) => ({ userId: p.userId, displayName: p.displayName }));
+function teachers() {
+	return db
+		.select({ userId: userProfile.userId, displayName: userProfile.displayName })
+		.from(userProfile)
+		.where(and(eq(userProfile.active, true), inArray(userProfile.role, ['owner', 'instructor'])))
+		.orderBy(asc(userProfile.role), asc(sql`lower(${userProfile.displayName})`));
 }
 
 export const getBatches = query(async () => {
 	await requireScheduleManager();
-	return { today: studioToday(), batches: await listBatches(db), teachers: await teachers() };
+	const [batches, staff] = await Promise.all([listBatches(db), teachers()]);
+	return { today: studioToday(), batches, teachers: staff };
 });
 
 export const getBatchDetail = query(uuid, async (id) => {
 	await requireScheduleManager();
-	const found = await getBatch(db, id);
+	const [found, staff] = await Promise.all([getBatch(db, id), teachers()]);
 	if (!found) error(404);
-	return { today: studioToday(), batch: found, teachers: await teachers() };
+	return { today: studioToday(), batch: found, teachers: staff };
 });
 
 export const addBatch = form(
@@ -127,16 +129,15 @@ export const changeTiming = form(
 );
 
 export const getCalendar = query(async () => {
-	const actor = await requireScheduleManager();
-	void actor;
+	await requireScheduleManager();
 	const today = studioToday();
 	const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
-	const [exceptions, classes, batches, studio] = await Promise.all([
+	const [exceptions, batches, studio] = await Promise.all([
 		listCalendarExceptions(db, today, addDays(today, 365)),
-		classesOnDates(db, week),
 		listBatches(db),
 		studioDetails(db)
 	]);
+	const classes = plannedClasses(week, batches, exceptions);
 	return {
 		studioName: studio.name || 'Heeradhan YogFit',
 		today,

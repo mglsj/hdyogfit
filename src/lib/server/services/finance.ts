@@ -13,10 +13,9 @@ import {
 import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
 import { monthOf } from '#lib/domain/ledger.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
-import { addDays } from '#lib/format.ts';
 import { audit } from './audit';
 import { authorize, RuleError } from './errors';
-import { assertOpen, balanceOf, ensureOwnerAccounts, postJournal, reverseJournal } from './ledger';
+import { assertOpen, ensureOwnerAccounts, postJournal, reverseJournal } from './ledger';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -436,29 +435,51 @@ export async function recordMoneyMovement(database: Database, actor: Actor, inpu
 export async function moneySummary(db: Db, actor: Actor, from: StudioDate, to: StudioDate) {
 	authorize(actor, 'billing.manage');
 	const inRange = and(gte(journal.postingDate, from), lt(journal.postingDate, to));
-	const rows = await db
-		.select({
-			code: ledgerAccount.code,
-			nameEn: ledgerAccount.nameEn,
-			nameHi: ledgerAccount.nameHi,
-			kind: ledgerAccount.kind,
-			ownerUserId: ledgerAccount.ownerUserId,
-			sourceType: journal.sourceType,
-			debit: sql<number>`sum(${journalLine.debitPaise})::int`,
-			credit: sql<number>`sum(${journalLine.creditPaise})::int`
-		})
-		.from(journalLine)
-		.innerJoin(journal, eq(journal.id, journalLine.journalId))
-		.innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
-		.where(inRange)
-		.groupBy(
-			ledgerAccount.code,
-			ledgerAccount.nameEn,
-			ledgerAccount.nameHi,
-			ledgerAccount.kind,
-			ledgerAccount.ownerUserId,
-			journal.sourceType
-		);
+	const [rows, balances] = await Promise.all([
+		db
+			.select({
+				code: ledgerAccount.code,
+				nameEn: ledgerAccount.nameEn,
+				nameHi: ledgerAccount.nameHi,
+				kind: ledgerAccount.kind,
+				ownerUserId: ledgerAccount.ownerUserId,
+				ownerName: userProfile.displayName,
+				sourceType: journal.sourceType,
+				debit: sql<number>`sum(${journalLine.debitPaise})::int`,
+				credit: sql<number>`sum(${journalLine.creditPaise})::int`
+			})
+			.from(journalLine)
+			.innerJoin(journal, eq(journal.id, journalLine.journalId))
+			.innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+			.leftJoin(userProfile, eq(userProfile.userId, ledgerAccount.ownerUserId))
+			.where(inRange)
+			.groupBy(
+				ledgerAccount.code,
+				ledgerAccount.nameEn,
+				ledgerAccount.nameHi,
+				ledgerAccount.kind,
+				ledgerAccount.ownerUserId,
+				userProfile.displayName,
+				journal.sourceType
+			),
+		// Closing balances include earlier months. Read all four accounts in one scan.
+		db
+			.select({
+				code: ledgerAccount.code,
+				total: sql<number>`sum(${journalLine.debitPaise} - ${journalLine.creditPaise})::int`
+			})
+			.from(journalLine)
+			.innerJoin(journal, eq(journal.id, journalLine.journalId))
+			.innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+			.where(
+				and(
+					lt(journal.postingDate, to),
+					inArray(ledgerAccount.code, ['cash', 'bank', 'receivables', 'customer_advances'])
+				)
+			)
+			.groupBy(ledgerAccount.code)
+	]);
+	const balance = (code: string) => balances.find((row) => row.code === code)?.total ?? 0;
 
 	const net = (filter: (r: (typeof rows)[number]) => boolean) =>
 		rows.filter(filter).reduce((s, r) => s + r.debit - r.credit, 0);
@@ -488,20 +509,14 @@ export async function moneySummary(db: Db, actor: Actor, from: StudioDate, to: S
 
 	const ownerRows = rows.filter((r) => r.ownerUserId);
 	const ownerIds = [...new Set(ownerRows.map((r) => r.ownerUserId!))];
-	const names = ownerIds.length
-		? await db
-				.select({ userId: userProfile.userId, name: userProfile.displayName })
-				.from(userProfile)
-				.where(inArray(userProfile.userId, ownerIds))
-		: [];
+
 	const owners = ownerIds.map((userId) => ({
 		userId,
-		name: names.find((n) => n.userId === userId)?.name ?? '',
+		name: ownerRows.find((r) => r.ownerUserId === userId)?.ownerName ?? '',
 		invested: -net((r) => r.code === `capital:${userId}`) || 0,
 		withdrawn: net((r) => r.code === `drawings:${userId}`)
 	}));
 
-	const end = addDays(to, -1);
 	return {
 		from,
 		to,
@@ -513,10 +528,10 @@ export async function moneySummary(db: Db, actor: Actor, from: StudioDate, to: S
 		byCategory,
 		profit: revenue - expenses,
 		owners,
-		cash: await balanceOf(db, 'cash', { upTo: end }),
-		bank: await balanceOf(db, 'bank', { upTo: end }),
-		dues: await balanceOf(db, 'receivables', { upTo: end }),
-		credit: 0 - (await balanceOf(db, 'customer_advances', { upTo: end })) || 0
+		cash: balance('cash'),
+		bank: balance('bank'),
+		dues: balance('receivables'),
+		credit: 0 - balance('customer_advances') || 0
 	};
 }
 

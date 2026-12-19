@@ -1,19 +1,13 @@
 <script lang="ts">
-	import MemberRow from '#lib/components/app/MemberRow.svelte';
-	import PageHeader from '#lib/components/app/PageHeader.svelte';
-	import Section from '#lib/components/app/Section.svelte';
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getFamilyProfile } from '../../members/members.remote';
-	import type { PageProps } from './$types';
+	import FamiliesDetail from './FamiliesDetail.svelte';
 
+	import { page } from '$app/state';
+	import type { PageProps } from './$types';
 	let { params }: PageProps = $props();
-	const family = $derived(await getFamilyProfile(params.id));
 </script>
 
-<PageHeader title={m.family_title({ name: family.name })} back="/members" />
-
-<Section title={m.family_members()}>
-	{#each family.members as member (member.id)}
-		<MemberRow {member} detail={member.batchName} />
-	{/each}
-</Section>
+<PageBoundary shape="list" title={m.member_family()} back="/members" key={page.url.pathname}>
+	<FamiliesDetail {params} />
+</PageBoundary>

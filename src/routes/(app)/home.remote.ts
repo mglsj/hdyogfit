@@ -11,12 +11,11 @@ export const getHome = query(async () => {
 	if (actor.role === 'client') {
 		return { kind: 'client' as const, today };
 	}
-	return {
-		kind: 'staff' as const,
-		today,
-		notices: await activeAnnouncements(db, today),
-		...(await studioOverview(db, actor, today))
-	};
+	const [notices, overview] = await Promise.all([
+		activeAnnouncements(db, today),
+		studioOverview(db, actor, today)
+	]);
+	return { kind: 'staff' as const, today, notices, ...overview };
 });
 
 export const getMoneyDashboard = query(() =>

@@ -22,6 +22,7 @@
 	"remove": "Remove",
 	"optional": "optional",
 	"sign_out": "Sign out",
+	"retry": "Try again",
 	"something_wrong": "Something went wrong. Please try again.",
 	"not_allowed": "You don't have permission to do this.",
 	"not_found": "We couldn't find this page.",

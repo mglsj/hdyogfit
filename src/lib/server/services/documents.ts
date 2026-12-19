@@ -29,23 +29,23 @@ export async function billDocument(db: Db, actor: Actor, billId: string) {
 		throw new ForbiddenError('portal.bill');
 	if (!found) throw new RuleError('not_found');
 	const snapshot = found.snapshot as BillSnapshot;
-	const totals = (await billTotals(db, [billId])).get(billId)!;
-	const changes = await db
-		.select({ amount: charge.amountPaise })
-		.from(charge)
-		.where(eq(charge.billId, billId));
-	const settlements = await db
-		.select({
-			id: payment.id,
-			receiptNumber: payment.receiptNumber,
-			receivedOn: payment.receivedOn,
-			amount: allocation.amountPaise,
-			source: allocation.source
-		})
-		.from(allocation)
-		.leftJoin(payment, eq(payment.id, allocation.paymentId))
-		.where(eq(allocation.billId, billId))
-		.orderBy(asc(allocation.createdAt));
+	const [amounts, changes, settlements] = await Promise.all([
+		billTotals(db, [billId]),
+		db.select({ amount: charge.amountPaise }).from(charge).where(eq(charge.billId, billId)),
+		db
+			.select({
+				id: payment.id,
+				receiptNumber: payment.receiptNumber,
+				receivedOn: payment.receivedOn,
+				amount: allocation.amountPaise,
+				source: allocation.source
+			})
+			.from(allocation)
+			.leftJoin(payment, eq(payment.id, allocation.paymentId))
+			.where(eq(allocation.billId, billId))
+			.orderBy(asc(allocation.createdAt))
+	]);
+
 	const payer: { name: string; members: string[] } =
 		snapshot.payer ??
 		(await partyLabel(db, found.party).then((l) => ({
@@ -63,7 +63,7 @@ export async function billDocument(db: Db, actor: Actor, billId: string) {
 		payer,
 		snapshot,
 		adjusted: changes.length > 1,
-		...totals,
+		...amounts.get(billId)!,
 		settlements,
 		studio: snapshot.studio ?? (await studioDetails(db))
 	};

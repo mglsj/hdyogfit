@@ -22,9 +22,9 @@ export const getPortalHome = query(() =>
 
 export const getPortalFees = query(() =>
 	guardCall(async () => {
-		const fees = await portalFees(db, requireActor());
+		const [fees, studio] = await Promise.all([portalFees(db, requireActor()), studioDetails(db)]);
 		// Only what a family needs to pay by UPI, never the rest of the studio settings.
-		const studio = await studioDetails(db);
+
 		return {
 			...fees,
 			pay: { name: studio.name, upiId: studio.upiId, upiName: studio.upiName }

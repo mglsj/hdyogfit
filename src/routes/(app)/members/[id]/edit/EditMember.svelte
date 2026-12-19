@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import PageHeader from '#lib/components/app/PageHeader.svelte';
-	import { m } from '#lib/paraglide/messages.js';
 	import MemberForm from '../../MemberForm.svelte';
 	import {
 		createMember,
@@ -43,7 +41,6 @@
 	});
 </script>
 
-<PageHeader title={m.member_edit_title()} back="/members/{member.id}" />
 <MemberForm form={form as unknown as typeof createMember} {options} showReason>
 	{#snippet extra()}
 		<input {...form.fields.id.as('hidden', member.id)} />

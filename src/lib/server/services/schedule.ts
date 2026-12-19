@@ -248,10 +248,21 @@ export async function classesOnDates(
 	db: Db,
 	dates: StudioDate[]
 ): Promise<Map<StudioDate, StudioClass[]>> {
-	const batches = await listBatches(db);
-	const exceptions = dates.length
-		? await db.select().from(calendarException).where(inArray(calendarException.date, dates))
-		: [];
+	const [batches, exceptions] = await Promise.all([
+		listBatches(db),
+		dates.length
+			? db.select().from(calendarException).where(inArray(calendarException.date, dates))
+			: []
+	]);
+
+	return plannedClasses(dates, batches, exceptions);
+}
+
+export function plannedClasses(
+	dates: StudioDate[],
+	batches: Awaited<ReturnType<typeof listBatches>>,
+	exceptions: Awaited<ReturnType<typeof listCalendarExceptions>>
+) {
 	const plans: BatchPlan[] = batches.map((b) => ({
 		id: b.id,
 		activeFrom: b.activeFrom,

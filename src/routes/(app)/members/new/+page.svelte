@@ -1,22 +1,11 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import MemberForm from '../MemberForm.svelte';
-	import { createMember, getMemberFormOptions } from '../members.remote';
-
-	const options = await getMemberFormOptions();
-	if (!createMember.fields.joiningDate.value()) {
-		createMember.fields.set({
-			fullName: '',
-			phone: '',
-			joiningDate: options.today,
-			category: 'senior',
-			defaultBatchId: '',
-			familyKind: 'none',
-			guardianKind: 'member'
-		});
-	}
+	import MembersNewContent from './MembersNewContent.svelte';
 </script>
 
 <PageHeader title={m.member_new_title()} back="/members" />
-<MemberForm form={createMember} {options} />
+<PageBoundary shape="form">
+	<MembersNewContent />
+</PageBoundary>

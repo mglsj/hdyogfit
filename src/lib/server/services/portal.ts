@@ -8,7 +8,6 @@ import {
 	membership,
 	membershipMember,
 	membershipPeriod,
-	payment,
 	pkg
 } from '../db/schema';
 import { coverageOn } from '#lib/domain/billing.ts';
@@ -18,10 +17,9 @@ import { addDays } from '#lib/format.ts';
 import { activeAnnouncements } from './announcements';
 import { upcomingRenewals } from './attention';
 import { ForbiddenError } from './errors';
-import { partyLabels } from './parties';
 import { billTotals } from './bills';
 import { runningOn } from './memberships';
-import { summaryOf } from './payments';
+import { summaryOf, summariesOf } from './payments';
 import { studioDetails } from './studio';
 
 const WEEK = 7;
@@ -76,40 +74,42 @@ export async function assertClientParty(db: Db, actor: Actor, party: string) {
 export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 	clientOnly(actor);
 	const ids = actor.memberIds;
-	const people = ids.length
-		? await db
-				.select({
-					id: member.id,
-					fullName: member.fullName,
-					category: member.category,
-					gender: member.gender,
-					status: member.status,
-					batchId: member.defaultBatchId,
-					batchName: batch.name
-				})
-				.from(member)
-				.leftJoin(batch, eq(batch.id, member.defaultBatchId))
-				.where(inArray(member.id, ids))
-				.orderBy(asc(member.fullName))
-		: [];
-	const plans = ids.length
-		? await db
-				.select({
-					memberId: membershipMember.memberId,
-					id: membership.id,
-					kind: membership.kind,
-					nameEn: pkg.nameEn,
-					nameHi: pkg.nameHi,
-					startDate: membership.startDate,
-					endedOn: membership.endedOn
-				})
-				.from(membershipMember)
-				.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
-				.innerJoin(pkg, eq(pkg.id, membership.packageId))
-				.where(and(inArray(membershipMember.memberId, ids), runningOn(today)))
-				// The newest plan first, should two ever overlap.
-				.orderBy(desc(membership.startDate))
-		: [];
+	const [people, plans] = await Promise.all([
+		ids.length
+			? db
+					.select({
+						id: member.id,
+						fullName: member.fullName,
+						category: member.category,
+						gender: member.gender,
+						status: member.status,
+						batchId: member.defaultBatchId,
+						batchName: batch.name
+					})
+					.from(member)
+					.leftJoin(batch, eq(batch.id, member.defaultBatchId))
+					.where(inArray(member.id, ids))
+					.orderBy(asc(member.fullName))
+			: [],
+		ids.length
+			? db
+					.select({
+						memberId: membershipMember.memberId,
+						id: membership.id,
+						kind: membership.kind,
+						nameEn: pkg.nameEn,
+						nameHi: pkg.nameHi,
+						startDate: membership.startDate,
+						endedOn: membership.endedOn
+					})
+					.from(membershipMember)
+					.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+					.innerJoin(pkg, eq(pkg.id, membership.packageId))
+					.where(and(inArray(membershipMember.memberId, ids), runningOn(today)))
+					// The newest plan first, should two ever overlap.
+					.orderBy(desc(membership.startDate))
+			: []
+	]);
 	const periods = plans.length
 		? await db
 				.select()
@@ -190,36 +190,27 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 async function portalAccounts(db: Db, actor: Actor) {
 	const parties = await clientParties(db, actor);
 	if (!parties.length) return [];
-	const labels = await partyLabels(db, parties);
-	// Only payers that have ever been billed or paid are worth showing.
-	const used = new Set(
-		[
-			...(await db.select({ party: bill.party }).from(bill).where(inArray(bill.party, parties))),
-			...(await db
-				.select({ party: payment.party })
-				.from(payment)
-				.where(inArray(payment.party, parties)))
-		].map((r) => r.party)
-	);
-	const summaries = await Promise.all(
-		parties
-			.filter((p) => used.has(p))
-			.map(async (party) => ({ ...(await summaryOf(db, party)), party }))
-	);
-	return summaries.map((s) => ({
-		party: s.party,
-		name: labels.get(s.party)?.name ?? '',
-		due: s.due,
-		credit: s.credit,
-		summary: s
-	}));
+	const summaries = await summariesOf(db, parties);
+	// Hide accounts without activity, including unused personal accounts.
+	return summaries
+		.filter((s) => s.bills.length || s.payments.length)
+		.map((s) => ({
+			party: s.party,
+			name: s.name,
+			due: s.due,
+			credit: s.credit,
+			summary: s
+		}));
 }
 
 /** Balances, the bills that name a granted person and the receipts of their payers. */
 export async function portalFees(db: Db, actor: Actor) {
 	clientOnly(actor);
-	const accounts = await portalAccounts(db, actor);
-	const payers = [...new Set([...accounts.map((a) => a.party), ...(await planPayers(db, actor))])];
+	const [accounts, planParties] = await Promise.all([
+		portalAccounts(db, actor),
+		planPayers(db, actor)
+	]);
+	const payers = [...new Set([...accounts.map((a) => a.party), ...planParties])];
 	const found = payers.length
 		? await db.select().from(bill).where(inArray(bill.party, payers))
 		: [];
