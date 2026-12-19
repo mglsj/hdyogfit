@@ -52,7 +52,7 @@
 	}
 
 	const query = $derived(getRoster({ batchId: params.batchId, date: day }));
-	const result = $derived(await readRoster(query, params.batchId, day));
+	const result = $derived(await readRoster(query, params.batchId, day, getAbortSignal()));
 	let roster = $derived(result.roster);
 	const fromCopy = $derived(result.fromCopy);
 	let problem = $derived(result.problem);
@@ -61,9 +61,11 @@
 	async function readRoster(
 		resource: ReturnType<typeof getRoster>,
 		batchId: string,
-		asked: string | undefined
+		asked: string | undefined,
+		// From getAbortSignal() when read reactively; reload() passes its own, as
+		// getAbortSignal throws outside a reaction (after an await in a handler).
+		signal: AbortSignal
 	) {
-		const signal = getAbortSignal();
 		const userId = data.userId;
 		const cacheKey = rosterKey(userId, batchId, asked ?? today);
 		const cached = () => readCache<Roster>(localStorage, cacheKey);
@@ -122,9 +124,12 @@
 	 * this page: the roster is read through readRoster, which merges pending ticks.
 	 */
 	async function reload() {
-		await query.refresh();
-		const next = await readRoster(query, params.batchId, day);
-		if (next.roster) roster = next.roster;
+		const resource = query;
+		const asked = day;
+		await resource.refresh();
+		const next = await readRoster(resource, params.batchId, asked, new AbortController().signal);
+		// The owner may have opened another day meanwhile: never show that day this roster.
+		if (next.roster && resource === query) roster = next.roster;
 	}
 
 	onMount(() => {

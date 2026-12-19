@@ -88,6 +88,7 @@ test('finishing a class marks everyone not ticked as absent', async ({ page }, i
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Finish class' }).click();
 		await expect(page.getByText(/Class finished/)).toBeVisible();
 		await expect(tick(page, name)).toContainText('Absent');
+		await expect(page.getByText('Something went wrong')).toHaveCount(0);
 	} else {
 		await expect(page.getByText(/Class finished/)).toBeVisible();
 	}
