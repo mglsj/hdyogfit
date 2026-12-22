@@ -1,0 +1,2 @@
+ALTER TABLE "user_profile" ADD COLUMN "superadmin" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "user_profile" ADD CONSTRAINT "user_profile_superadmin" CHECK (not "user_profile"."superadmin" or ("user_profile"."role" = 'owner' and "user_profile"."active"));

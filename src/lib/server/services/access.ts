@@ -1,6 +1,14 @@
 import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
-import { invitation, invitationMember, member, memberGrant, user, userProfile } from '../db/schema';
+import {
+	batch,
+	invitation,
+	invitationMember,
+	member,
+	memberGrant,
+	user,
+	userProfile
+} from '../db/schema';
 import { matchInvitation, normalizeEmail, type LoginRejection } from '#lib/domain/invitations.ts';
 import { isEmail } from '#lib/domain/members.ts';
 import type { Actor, Role } from '#lib/domain/permissions.ts';
@@ -25,7 +33,7 @@ const openInvitations = (email: string) =>
 	);
 
 export async function inviteUser(database: Database, actor: Actor, input: InviteInput) {
-	authorize(actor, 'access.manage');
+	authorize(actor, input.role === 'owner' ? 'owners.manage' : 'access.manage');
 	const email = normalizeEmail(input.email);
 	if (!isEmail(email)) throw new RuleError('invalid_email', 'email');
 	if (!input.displayName.trim()) throw new RuleError('required', 'displayName');
@@ -93,6 +101,11 @@ export async function inviteUser(database: Database, actor: Actor, input: Invite
 export async function revokeInvitation(database: Database, actor: Actor, id: string) {
 	authorize(actor, 'access.manage');
 	await database.transaction(async (tx) => {
+		const [invited] = await tx
+			.select({ role: invitation.role })
+			.from(invitation)
+			.where(eq(invitation.id, id));
+		if (invited?.role === 'owner') authorize(actor, 'owners.manage');
 		await tx
 			.update(invitation)
 			.set({ revokedAt: new Date() })
@@ -207,7 +220,13 @@ export async function claimInvitation(
 export async function loadActor(db: Db, userId: string): Promise<Actor | null> {
 	const [profile] = await db.select().from(userProfile).where(eq(userProfile.userId, userId));
 	if (!profile || !profile.active) return null;
-	const actor: Actor = { role: profile.role, userId, batchIds: [], memberIds: [] };
+	const actor: Actor = {
+		role: profile.role,
+		superadmin: profile.superadmin,
+		userId,
+		batchIds: [],
+		memberIds: []
+	};
 	if (profile.role === 'instructor') actor.batchIds = await batchIdsForInstructor(db, userId);
 	if (profile.role === 'client') {
 		const visible = await db
@@ -324,6 +343,77 @@ export async function revokeMemberAccess(
 	});
 }
 
+/**
+ * Holds someone's row while their access changes. Owners are for a superadmin to change, and
+ * superadmins only from the studio's computer, so nobody can lock the last one out.
+ */
+async function lockForChange(tx: Db, actor: Actor, userId: string) {
+	const [target] = await tx
+		.select({ role: userProfile.role, superadmin: userProfile.superadmin })
+		.from(userProfile)
+		.where(eq(userProfile.userId, userId))
+		.for('update');
+	if (!target) throw new RuleError('not_found');
+	if (target.role === 'owner') authorize(actor, 'owners.manage');
+	if (target.superadmin) throw new RuleError('superadmin_protected');
+	return target;
+}
+
+/**
+ * Takes the owner role away. They become a member or parent, who sees only the people their
+ * email is saved for, and can be made staff again by inviting them.
+ */
+export async function removeOwner(database: Database, actor: Actor, userId: string) {
+	authorize(actor, 'owners.manage');
+	await database.transaction(async (tx) => {
+		const target = await lockForChange(tx, actor, userId);
+		if (target.role !== 'owner') throw new RuleError('owner_required');
+		await tx.update(userProfile).set({ role: 'client' }).where(eq(userProfile.userId, userId));
+		// What they were given before becoming an owner doesn't come back.
+		await tx.delete(memberGrant).where(eq(memberGrant.userId, userId));
+		// Only staff can be a batch's teacher.
+		await tx
+			.update(batch)
+			.set({ instructorUserId: null })
+			.where(eq(batch.instructorUserId, userId));
+		await audit(tx, actor, { action: 'access.remove_owner', entity: 'user', entityId: userId });
+	});
+}
+
+/** For scripts/superadmin.ts only: there is deliberately no way to do this in the app. */
+export async function setSuperadmin(database: Database, email: string, superadmin: boolean) {
+	await database.transaction(async (tx) => {
+		// Locks every superadmin, so two removals at once can't leave none.
+		const current = await tx
+			.select({ userId: userProfile.userId })
+			.from(userProfile)
+			.where(eq(userProfile.superadmin, true))
+			.for('update');
+		const [target] = await tx
+			.select({
+				userId: userProfile.userId,
+				role: userProfile.role,
+				active: userProfile.active,
+				superadmin: userProfile.superadmin
+			})
+			.from(userProfile)
+			.innerJoin(user, eq(user.id, userProfile.userId))
+			.where(sql`lower(${user.email}) = ${normalizeEmail(email)}`);
+		if (!target) throw new RuleError('not_found');
+		if (target.superadmin === superadmin) return;
+		if (superadmin && (target.role !== 'owner' || !target.active)) {
+			throw new RuleError('owner_required');
+		}
+		if (!superadmin && current.length === 1) throw new RuleError('last_superadmin');
+		await tx.update(userProfile).set({ superadmin }).where(eq(userProfile.userId, target.userId));
+		await audit(tx, null, {
+			action: superadmin ? 'access.superadmin_add' : 'access.superadmin_remove',
+			entity: 'user',
+			entityId: target.userId
+		});
+	});
+}
+
 export async function setUserActive(
 	database: Database,
 	actor: Actor,
@@ -334,6 +424,7 @@ export async function setUserActive(
 	authorize(actor, 'access.manage');
 	if (userId === actor.userId && !active) throw new RuleError('cannot_disable_self');
 	await database.transaction(async (tx) => {
+		await lockForChange(tx, actor, userId);
 		await tx.update(userProfile).set({ active }).where(eq(userProfile.userId, userId));
 		await audit(tx, actor, {
 			action: active ? 'access.enable' : 'access.disable',
@@ -353,6 +444,7 @@ export async function listAccess(db: Db, actor: Actor) {
 				userId: userProfile.userId,
 				displayName: userProfile.displayName,
 				role: userProfile.role,
+				superadmin: userProfile.superadmin,
 				active: userProfile.active,
 				email: user.email
 			})

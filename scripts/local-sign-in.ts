@@ -34,7 +34,7 @@ export async function serveLocalSignIn(databaseUrl: string | undefined, origin: 
 	async function everyone(): Promise<Listed[]> {
 		const people = await sql`
 			select 'user:' || u.id as key, u.email, coalesce(p.display_name, u.name) as name,
-				'Accounts' as "group", concat_ws(' · ', p.role, u.email,
+				'Accounts' as "group", concat_ws(' · ', case when p.superadmin then 'superadmin' else p.role end, u.email,
 					case when p.active then null else 'switched off' end) as note
 			from "user" u left join user_profile p on p.user_id = u.id
 			where u.email not like ${'%' + MADE_UP}

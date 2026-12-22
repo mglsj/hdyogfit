@@ -32,6 +32,8 @@ export const userProfile = pgTable(
 			.primaryKey()
 			.references(() => user.id, { onDelete: 'cascade' }),
 		role: text('role', { enum: ['owner', 'instructor', 'client'] }).notNull(),
+		/** Set only by scripts/superadmin.ts, never in the app. Always an owner with access. */
+		superadmin: boolean('superadmin').default(false).notNull(),
 		displayName: text('display_name').notNull(),
 		/** null until the person picks a language on first visit. */
 		locale: text('locale', { enum: ['en', 'hi'] }),
@@ -41,7 +43,13 @@ export const userProfile = pgTable(
 		active: boolean('active').default(true).notNull(),
 		createdAt: createdAt()
 	},
-	(t) => [check('user_profile_role', sql`${t.role} in ('owner','instructor','client')`)]
+	(t) => [
+		check('user_profile_role', sql`${t.role} in ('owner','instructor','client')`),
+		check(
+			'user_profile_superadmin',
+			sql`not ${t.superadmin} or (${t.role} = 'owner' and ${t.active})`
+		)
+	]
 );
 
 /** Staff-issued invitation, claimed by the first verified login with this email. */

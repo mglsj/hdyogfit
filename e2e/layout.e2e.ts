@@ -64,7 +64,7 @@ const onePhoneRun = () => test.skip(test.info().project.name !== 'phone', 'sets 
 test('every owner screen fits from 320px phones to 1440px screens', async ({ page }) => {
 	test.setTimeout(600_000);
 	onePhoneRun();
-	await signIn(page, 'owner');
+	await signIn(page, 'superadmin');
 
 	// A plan and a payment, so bill, receipt and payer pages exist.
 	const database = await e2eDatabase();
@@ -121,6 +121,7 @@ test('every owner screen fits from 320px phones to 1440px screens', async ({ pag
 		'/more/access/invite',
 		`/more/access/${someone.userId}`,
 		'/more/backup',
+		'/more/activity',
 		'/more/batches',
 		'/more/batches/new',
 		`/more/batches/${morning.id}`,

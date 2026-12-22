@@ -13,5 +13,9 @@ Admin registration only. Match a verified Google email to one invited account on
 | Discounts, refunds, corrections      | Yes             | No               | No                 |
 | Financial reports, expenses, exports | Yes             | No               | Own documents only |
 | Manage access, settings and locks    | Yes             | No               | No                 |
+| Add, switch off or remove owners     | Superadmin      | No               | No                 |
+| Backups and the activity log         | Superadmin      | No               | No                 |
+
+A superadmin is an owner with these extra powers. The mark is set and removed only from the studio's computer (`scripts/superadmin.ts`); the app can't give it, and can't switch off or remove a superadmin. The last one always stays.
 
 Instructors only take attendance: they see the roster of their batches (with membership validity, never balances) and cannot open or add member records. Their home page also names the active members of their batches who have a birthday, are new or are back after a break. Only owners can assign combo partners. Enforce these permissions on the server. Restrict health notes to authorised staff and exclude them from routine exports. Check document and attachment scope independently. Log changes with actor and reason. Use separate authorisation for the studio Drive account.

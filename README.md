@@ -22,7 +22,7 @@ bun run dev
 
 Open http://localhost:5173 and sign in. Pick anyone from the list: everyone in the local database is there, with no password. The page exists only on your computer and only with the local database (`scripts/local-sign-in.ts`).
 
-Only invited emails get in. To invite yourself as the first owner, run `bun scripts/seed.ts --owner you@example.com "Your Name"`.
+Only invited emails get in. To invite yourself as the first owner, run `bun scripts/seed.ts --owner you@example.com "Your Name"`. After signing in once, `bun scripts/superadmin.ts --add you@example.com` also gives you backups, the activity log and control over other owners.
 
 Never put real member records, the studio spreadsheet or credentials in git.
 

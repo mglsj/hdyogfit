@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import X from '@lucide/svelte/icons/x';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -8,8 +9,14 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getPerson, giveMemberAccess, removeMemberAccess, setAccessOn } from '../access.remote';
-	import { roleShortLabel } from '#lib/components/app/labels.ts';
+	import {
+		getPerson,
+		giveMemberAccess,
+		removeMemberAccess,
+		setAccessOn,
+		takeOwnerRole
+	} from '../access.remote';
+	import { personRole } from '#lib/components/app/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: Pick<PageProps, 'params'> = $props();
@@ -17,6 +24,7 @@
 	const person = $derived(data.person);
 	const give = $derived(giveMemberAccess.for(params.userId));
 	let busy = $state(false);
+	let removing = $state(false);
 
 	async function run(action: () => Promise<unknown>) {
 		busy = true;
@@ -31,7 +39,7 @@
 <PageHeader title={person.displayName} back="/more/access" />
 
 <div class="mb-6 flex flex-wrap items-center gap-2">
-	<Badge variant="secondary" class="text-sm">{roleShortLabel[person.role]()}</Badge>
+	<Badge variant="secondary" class="text-sm">{personRole(person)}</Badge>
 	{#if !person.active}<Badge variant="outline" class="text-sm">{m.access_off()}</Badge>{/if}
 	<span class="text-muted-foreground">{person.email}</span>
 </div>
@@ -85,7 +93,7 @@
 	</Section>
 {/if}
 
-{#if !data.isSelf}
+{#if data.canChange}
 	<Button
 		variant={person.active ? 'destructive' : 'default'}
 		size="xl"
@@ -95,4 +103,47 @@
 	>
 		{person.active ? m.access_turn_off() : m.access_turn_on()}
 	</Button>
+	{#if person.role === 'owner'}
+		<Button
+			variant="destructive"
+			size="xl"
+			class="mt-3 w-full"
+			disabled={busy}
+			onclick={() => (removing = true)}
+		>
+			{m.access_remove_owner()}
+		</Button>
+	{/if}
+{:else if person.role === 'owner'}
+	<p class="mt-6 text-muted-foreground">
+		{person.superadmin ? m.access_superadmin_hint() : m.access_owner_hint()}
+	</p>
 {/if}
+
+<AlertDialog.Root bind:open={removing}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{m.access_remove_owner_title({ name: person.displayName })}
+			</AlertDialog.Title>
+			<AlertDialog.Description class="text-base">
+				{m.access_remove_owner_text()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action
+				variant="destructive"
+				class="min-h-12"
+				disabled={busy}
+				onclick={() =>
+					run(async () => {
+						await takeOwnerRole(person.userId);
+						removing = false;
+					})}
+			>
+				{m.access_remove_owner()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

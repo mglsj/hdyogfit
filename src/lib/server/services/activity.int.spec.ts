@@ -20,7 +20,7 @@ const { db } = database;
 let owner: Actor;
 beforeEach(async () => {
 	await resetDatabase(database);
-	owner = await createUserWithRole(database, 'owner', 'Mira');
+	owner = { ...(await createUserWithRole(database, 'owner', 'Mira')), superadmin: true };
 });
 
 it('pages newest first through ties and retains unknown events', async () => {

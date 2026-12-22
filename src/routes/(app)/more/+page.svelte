@@ -34,7 +34,7 @@
 	type Link = { href: string; label: string; icon: typeof Clock };
 	type Group = { title: string; links: Link[] };
 
-	// Most used first within each group; owners see everything, others only their own settings.
+	// Most used first within each group; superadmins see everything, clients only their own settings.
 	const groups = $derived<Group[]>([
 		...(data.role === 'owner'
 			? [
@@ -57,7 +57,11 @@
 					{
 						title: m.more_group_money(),
 						links: [{ href: '/more/reminders', label: m.reminders_title(), icon: ReceiptText }]
-					},
+					}
+				]
+			: []),
+		...(data.superadmin
+			? [
 					{
 						title: m.more_group_records(),
 						links: [

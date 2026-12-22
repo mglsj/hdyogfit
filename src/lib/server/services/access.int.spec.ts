@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { member, memberGuardian, user } from '../db/schema';
+import { batch, member, memberGuardian, user } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	checkLogin,
@@ -10,8 +10,10 @@ import {
 	listAccess,
 	loadActor,
 	loadOrClaimActor,
+	removeOwner,
 	revokeInvitation,
 	revokeMemberAccess,
+	setSuperadmin,
 	setUserActive
 } from './access';
 import { getMember, registerMember } from './members';
@@ -129,6 +131,7 @@ describe('access service', () => {
 		const userId = await signUp('teacher@example.com');
 		await claimInvitation(database, { userId, email: 'teacher@example.com' });
 		expect(await loadActor(database.db, userId)).toEqual({
+			superadmin: false,
 			role: 'instructor',
 			userId,
 			batchIds: [],
@@ -317,7 +320,8 @@ describe('signing in with the email saved on a member', () => {
 			memberIds: []
 		});
 		// Staff roles aren't changed this way.
-		await expect(inviteUser(database, owner, { ...staff, role: 'owner' })).rejects.toEqual(
+		const superadmin = { ...owner, superadmin: true };
+		await expect(inviteUser(database, superadmin, { ...staff, role: 'owner' })).rejects.toEqual(
 			new RuleError('already_has_access', 'email')
 		);
 	});
@@ -354,5 +358,115 @@ describe('signing in with the email saved on a member', () => {
 		expect(
 			await checkLogin(database.db, { email: 'kabir@example.com', emailVerified: true })
 		).toEqual({ ok: false, reason: 'not_invited' });
+	});
+});
+
+describe('superadmin', () => {
+	let superadmin: Actor;
+	const emailOf = async (actor: Actor) =>
+		(await database.db.select().from(user).where(eq(user.id, actor.userId)))[0].email;
+	const newOwner = {
+		email: 'new@example.com',
+		displayName: 'New',
+		role: 'owner',
+		memberIds: []
+	} as const;
+
+	beforeEach(async () => {
+		const chosen = await createUserWithRole(database, 'owner');
+		await setSuperadmin(database, await emailOf(chosen), true);
+		superadmin = (await loadActor(database.db, chosen.userId))!;
+	});
+
+	it('is loaded with the person, and nobody else has it', async () => {
+		expect(superadmin).toMatchObject({ role: 'owner', superadmin: true });
+		expect(await loadActor(database.db, owner.userId)).toMatchObject({ superadmin: false });
+	});
+
+	it('alone can invite an owner or cancel that invitation', async () => {
+		await expect(
+			inviteUser(database, owner, { ...newOwner, memberIds: [] })
+		).rejects.toBeInstanceOf(ForbiddenError);
+		const { id } = await inviteUser(database, superadmin, { ...newOwner, memberIds: [] });
+		await expect(revokeInvitation(database, owner, id)).rejects.toBeInstanceOf(ForbiddenError);
+		await revokeInvitation(database, superadmin, id);
+		expect((await listAccess(database.db, owner)).pending).toEqual([]);
+	});
+
+	it('alone can switch an owner off and on; owners still can for everyone else', async () => {
+		const other = await createUserWithRole(database, 'owner');
+		await expect(setUserActive(database, owner, other.userId, false)).rejects.toBeInstanceOf(
+			ForbiddenError
+		);
+		await setUserActive(database, superadmin, other.userId, false);
+		expect(await loadActor(database.db, other.userId)).toBeNull();
+		await expect(setUserActive(database, owner, other.userId, true)).rejects.toBeInstanceOf(
+			ForbiddenError
+		);
+		const teacher = await createUserWithRole(database, 'instructor');
+		await setUserActive(database, owner, teacher.userId, false);
+		expect(await loadActor(database.db, teacher.userId)).toBeNull();
+	});
+
+	it('can remove an owner, who then sees nothing of the studio and can be added again', async () => {
+		await expect(removeOwner(database, owner, owner.userId)).rejects.toBeInstanceOf(ForbiddenError);
+		await database.db.update(batch).set({ instructorUserId: owner.userId });
+		await removeOwner(database, superadmin, owner.userId);
+		expect((await loadActor(database.db, owner.userId))?.role).not.toBe('owner');
+		expect((await database.db.select().from(batch))[0].instructorUserId).toBeNull();
+		await expect(removeOwner(database, superadmin, owner.userId)).rejects.toEqual(
+			new RuleError('owner_required')
+		);
+		await inviteUser(database, superadmin, {
+			...newOwner,
+			memberIds: [],
+			email: await emailOf(owner)
+		});
+		expect(await loadActor(database.db, owner.userId)).toMatchObject({
+			role: 'owner',
+			superadmin: false
+		});
+	});
+
+	it('does not bring back what a removed owner could see before they were one', async () => {
+		const { userId } = await inviteAndSignIn('father@example.com', [childId]);
+		expect((await loadActor(database.db, userId))?.memberIds).toEqual([childId]);
+		await inviteUser(database, superadmin, {
+			...newOwner,
+			memberIds: [],
+			email: 'father@example.com'
+		});
+		await removeOwner(database, superadmin, userId);
+		expect(await loadActor(database.db, userId)).toMatchObject({ role: 'client', memberIds: [] });
+	});
+
+	it('can never be switched off or removed in the app, not even by another one', async () => {
+		await setSuperadmin(database, await emailOf(owner), true);
+		const other = (await loadActor(database.db, owner.userId))!;
+		const refused = new RuleError('superadmin_protected');
+		await expect(setUserActive(database, other, superadmin.userId, false)).rejects.toEqual(refused);
+		await expect(removeOwner(database, other, superadmin.userId)).rejects.toEqual(refused);
+		await expect(removeOwner(database, superadmin, superadmin.userId)).rejects.toEqual(refused);
+	});
+
+	it('is only for active owners, and the last one stays', async () => {
+		const email = await emailOf(superadmin);
+		await expect(setSuperadmin(database, email, false)).rejects.toEqual(
+			new RuleError('last_superadmin')
+		);
+		const teacher = await createUserWithRole(database, 'instructor');
+		await expect(setSuperadmin(database, await emailOf(teacher), true)).rejects.toEqual(
+			new RuleError('owner_required')
+		);
+		await expect(setSuperadmin(database, 'nobody@example.com', true)).rejects.toEqual(
+			new RuleError('not_found')
+		);
+		await setSuperadmin(database, await emailOf(owner), true);
+		// Two removals at once: one wins, one superadmin is left.
+		const results = await Promise.allSettled([
+			setSuperadmin(database, email, false),
+			setSuperadmin(database, await emailOf(owner), false)
+		]);
+		expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
 	});
 });

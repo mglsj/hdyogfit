@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNavItems, mainNav, signIn } from './fixtures';
+import { e2eDatabase, expectNavItems, mainNav, signIn } from './fixtures';
 
 test('the teacher only takes attendance for their batch: no members or money screens', async ({
 	browser
@@ -44,4 +44,47 @@ test('a parent sees only the child they were given access to', async ({ page }) 
 	await expect(page.getByRole('link', { name: /Meera Mehta/ })).toHaveCount(0);
 	await page.goto('/members/new');
 	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
+});
+
+test('only a superadmin sees backups and activity, and adds or removes owners', async ({
+	browser
+}, info) => {
+	const page = await (await browser.newContext()).newPage();
+	await signIn(page, 'owner');
+	await page.goto('/more');
+	await expect(page.getByRole('link', { name: 'People and access' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Backup', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Activity' })).toHaveCount(0);
+	for (const path of ['/more/backup', '/more/activity']) {
+		await page.goto(path);
+		await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
+	}
+	await page.goto('/more/access/invite');
+	await expect(page.getByRole('radio', { name: /Teacher/ })).toBeVisible();
+	await expect(page.getByRole('radio', { name: /Owner/ })).toHaveCount(0);
+	await page.goto('/more/access');
+	await page.getByRole('link', { name: /Super Sana/ }).click();
+	await expect(page.getByText('A superadmin can’t be changed in the app.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn off access' })).toHaveCount(0);
+
+	// An owner of this run's own, so other journeys keep theirs.
+	const name = `Olive ${info.project.name}`;
+	const { user, userProfile } = await import('../src/lib/server/db/schema');
+	const { db } = await e2eDatabase();
+	const [olive] = await db
+		.insert(user)
+		.values({ name, email: `${info.project.name}-${Date.now()}@example.test`, emailVerified: true })
+		.returning({ id: user.id });
+	await db.insert(userProfile).values({ userId: olive.id, role: 'owner', displayName: name });
+
+	const admin = await (await browser.newContext()).newPage();
+	await signIn(admin, 'superadmin');
+	await admin.goto('/more/access/invite');
+	await expect(admin.getByRole('radio', { name: /Owner/ })).toBeVisible();
+	await admin.goto(`/more/access/${olive.id}`);
+	await admin.getByRole('button', { name: 'Remove as owner' }).click();
+	await admin.getByRole('alertdialog').getByRole('button', { name: 'Remove as owner' }).click();
+	await expect(admin.getByText('Can see', { exact: true })).toBeVisible();
+	await admin.goto('/more/activity');
+	await expect(admin.getByText('Removed an owner').first()).toBeVisible();
 });

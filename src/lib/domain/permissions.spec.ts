@@ -38,13 +38,24 @@ describe('can', () => {
 			'access.manage',
 			'schedule.manage',
 			'packages.manage',
-			'backup.download',
 			'finance.view'
 		] as const) {
 			expect(can(owner, action, morningAdult)).toBe(true);
 			expect(can(instructor, action, morningAdult)).toBe(false);
 			expect(can(parent, action, child)).toBe(false);
 		}
+	});
+
+	it('keeps other owners, backups and the activity log with superadmins', () => {
+		const superadmin: Actor = { ...owner, superadmin: true };
+		for (const action of ['owners.manage', 'backup.download', 'activity.view'] as const) {
+			expect(can(superadmin, action)).toBe(true);
+			expect(can(owner, action)).toBe(false);
+			// The mark means nothing on anyone but an owner.
+			expect(can({ ...instructor, superadmin: true }, action)).toBe(false);
+			expect(can({ ...parent, superadmin: true }, action)).toBe(false);
+		}
+		expect(can(superadmin, 'finance.view')).toBe(true);
 	});
 
 	it('denies a member-scoped action when no member is given', () => {

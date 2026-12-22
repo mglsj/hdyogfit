@@ -68,7 +68,10 @@ const actions = {
 		'access.ungrant',
 		'access.enable',
 		'access.promote',
-		'access.disable'
+		'access.disable',
+		'access.remove_owner',
+		'access.superadmin_add',
+		'access.superadmin_remove'
 	],
 	settings: [
 		'settings.update',

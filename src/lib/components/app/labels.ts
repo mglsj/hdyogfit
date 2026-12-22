@@ -84,6 +84,10 @@ export const roleShortLabel: Labels<Role> = {
 	owner: m.role_owner_short
 };
 
+/** What to call someone's role, telling superadmins from other owners. */
+export const personRole = (person: { role: Role; superadmin: boolean }) =>
+	person.superadmin ? m.role_superadmin_short() : roleShortLabel[person.role]();
+
 /** Radio-card options in the order the labels are listed. */
 export function optionsOf<T extends string>(labels: Labels<T>) {
 	return (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value]() }));

@@ -8,6 +8,7 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => {
 	if (!locals.profile.locale) redirect(303, '/welcome');
 	return {
 		role: locals.actor.role,
+		superadmin: locals.actor.superadmin === true,
 		userId: locals.actor.userId,
 		displayName: locals.profile.displayName,
 		defaultDashboard: locals.profile.defaultDashboard,

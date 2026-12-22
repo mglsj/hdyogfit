@@ -9,7 +9,9 @@ import {
 	member,
 	memberGuardian,
 	membership,
-	membershipMember
+	membershipMember,
+	user,
+	userProfile
 } from '../src/lib/server/db/schema';
 import { seedPackages } from '../src/lib/server/services/packages';
 import { seedLedgerAccounts } from '../src/lib/server/services/ledger';
@@ -82,6 +84,18 @@ export async function seedStudio(database: Database) {
 		{ email: 'owner2@hdyogfit.test', displayName: 'Owner Two', role: 'owner' },
 		{ email: 'instructor@hdyogfit.test', displayName: 'Teacher Tara', role: 'instructor' }
 	]);
+	// Superadmins are made on the studio's computer, so this one has already signed in.
+	const [superadmin] = await database.db
+		.insert(user)
+		.values({ name: 'Super Sana', email: 'superadmin@hdyogfit.test', emailVerified: true })
+		.returning({ id: user.id });
+	await database.db.insert(userProfile).values({
+		userId: superadmin.id,
+		role: 'owner',
+		superadmin: true,
+		displayName: 'Super Sana',
+		locale: 'en'
+	});
 	// The parent may see only their son, not the other adult in the family.
 	const [parent] = await database.db
 		.insert(invitation)

@@ -11,7 +11,7 @@
 	import Section from '#lib/components/app/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cancelInvite, getAccess } from './access.remote';
-	import { roleShortLabel } from '#lib/components/app/labels.ts';
+	import { personRole, roleShortLabel } from '#lib/components/app/labels.ts';
 
 	let cancelling = $state<string | null>(null);
 
@@ -52,15 +52,17 @@
 							{pending.email} · {roleShortLabel[pending.role]()}
 						</Item.Description>
 					</Item.Content>
-					<Item.Actions>
-						<Button
-							variant="destructive"
-							disabled={cancelling === pending.id}
-							onclick={() => cancel(pending.id)}
-						>
-							{m.access_cancel_invite()}
-						</Button>
-					</Item.Actions>
+					{#if pending.role !== 'owner' || page.data.superadmin}
+						<Item.Actions>
+							<Button
+								variant="destructive"
+								disabled={cancelling === pending.id}
+								onclick={() => cancel(pending.id)}
+							>
+								{m.access_cancel_invite()}
+							</Button>
+						</Item.Actions>
+					{/if}
 				</Item.Root>
 			{/each}
 		</Section>
@@ -80,7 +82,7 @@
 							</Item.Description>
 						</Item.Content>
 						<Badge variant={person.active ? 'secondary' : 'outline'}>
-							{person.active ? roleShortLabel[person.role]() : m.access_off()}
+							{person.active ? personRole(person) : m.access_off()}
 						</Badge>
 						<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 					</a>

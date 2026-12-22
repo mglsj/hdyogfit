@@ -8,9 +8,14 @@
 	import { optionsOf, roleLabel, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { page } from '$app/state';
 	import { getInviteOptions, invite } from '../access.remote';
 
 	const members = getInviteOptions();
+	/** Only a superadmin can add owners. */
+	const roles = $derived(
+		optionsOf(roleLabel).filter((r) => r.value !== 'owner' || page.data.superadmin)
+	);
 	const f = invite.fields;
 	const isClient = $derived((f.role.value() ?? 'client') === 'client');
 </script>
@@ -51,7 +56,7 @@
 		errors={f.role.issues()}
 		legend={m.access_role()}
 		columns={1}
-		options={optionsOf(roleLabel)}
+		options={roles}
 		onselect={setField(f.role)}
 		radio={(value: string) => f.role.as('radio', value, value === 'client')}
 	/>

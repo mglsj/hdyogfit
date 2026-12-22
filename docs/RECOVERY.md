@@ -12,7 +12,7 @@ Save the one line printed on screen as the app's BACKUP_PUBLIC_KEY value. Keep t
 
 ## Save a copy
 
-Sign in as an owner. Open **More → Backup → Download backup**. Save the .hyfbak file somewhere safe, separate from the studio computer. The filename uses UTC. Keep several dated copies and record which key goes with them. Only use files from a trusted source. Anyone with the public key can create a file.
+Sign in as a superadmin. Open **More → Backup → Download backup**. Save the .hyfbak file somewhere safe, separate from the studio computer. The filename uses UTC. Keep several dated copies and record which key goes with them. Only use files from a trusted source. Anyone with the public key can create a file.
 
 This is a manual snapshot of all studio and login tables. Treat it as sensitive, including sessions and health notes. There are no attachments yet. Automatic scheduling and Google Drive storage are pending deployment.
 

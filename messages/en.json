@@ -905,5 +905,15 @@
 	"check_same_contact": "{contact} has the same number as another contact here.",
 	"check_other_name": "{contact}’s number is saved elsewhere as {other}.",
 	"check_is_member": "{contact} looks like the member {other}. Open this and tap “Use their details”.",
-	"check_number_is_member": "The contact’s number belongs to the member {other}. Open this and tap “Use their details”."
+	"check_number_is_member": "The contact’s number belongs to the member {other}. Open this and tap “Use their details”.",
+	"role_superadmin_short": "Superadmin",
+	"access_remove_owner": "Remove as owner",
+	"access_remove_owner_title": "Remove {name} as an owner?",
+	"access_remove_owner_text": "They will no longer see the studio, its members or money. They can still sign in, and see only members their email is saved for. You can add them again later.",
+	"access_owner_hint": "Only a superadmin can change an owner’s access.",
+	"access_superadmin_hint": "A superadmin can’t be changed in the app.",
+	"err_superadmin_protected": "A superadmin can’t be changed in the app.",
+	"activity_access_remove_owner": "Removed an owner",
+	"activity_access_superadmin_add": "Made an owner a superadmin",
+	"activity_access_superadmin_remove": "Made a superadmin an ordinary owner"
 }

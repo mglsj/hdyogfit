@@ -905,5 +905,15 @@
 	"check_same_contact": "{contact} का नंबर यहाँ किसी और संपर्क का भी है।",
 	"check_other_name": "{contact} का नंबर दूसरी जगह {other} के नाम से दर्ज है।",
 	"check_is_member": "{contact} शायद सदस्य {other} ही हैं। इसे खोलें और “उनकी जानकारी इस्तेमाल करें” दबाएँ।",
-	"check_number_is_member": "संपर्क का नंबर सदस्य {other} का है। इसे खोलें और “उनकी जानकारी इस्तेमाल करें” दबाएँ।"
+	"check_number_is_member": "संपर्क का नंबर सदस्य {other} का है। इसे खोलें और “उनकी जानकारी इस्तेमाल करें” दबाएँ।",
+	"role_superadmin_short": "सुपरएडमिन",
+	"access_remove_owner": "मालिक पद से हटाएँ",
+	"access_remove_owner_title": "{name} को मालिक पद से हटाएँ?",
+	"access_remove_owner_text": "उन्हें स्टूडियो, सदस्य और पैसों की जानकारी नहीं दिखेगी। वे साइन इन कर सकेंगे, पर केवल वही सदस्य देखेंगे जिनके साथ उनका ईमेल दर्ज है। आप उन्हें बाद में फिर जोड़ सकते हैं।",
+	"access_owner_hint": "मालिक का एक्सेस केवल सुपरएडमिन बदल सकते हैं।",
+	"access_superadmin_hint": "सुपरएडमिन को ऐप में बदला नहीं जा सकता।",
+	"err_superadmin_protected": "सुपरएडमिन को ऐप में बदला नहीं जा सकता।",
+	"activity_access_remove_owner": "एक मालिक को हटाया",
+	"activity_access_superadmin_add": "एक मालिक को सुपरएडमिन बनाया",
+	"activity_access_superadmin_remove": "सुपरएडमिन को सामान्य मालिक बनाया"
 }

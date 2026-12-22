@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { mainNav, signIn } from './fixtures';
 
-test('owner downloads a locked studio backup', async ({ page }) => {
-	await signIn(page, 'owner');
+test('superadmin downloads a locked studio backup', async ({ page }) => {
+	await signIn(page, 'superadmin');
 	await mainNav(page).getByRole('link', { name: 'More' }).click();
 	await page.getByRole('link', { name: 'Backup', exact: true }).click();
 	const pending = page.waitForEvent('download');
