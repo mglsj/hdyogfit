@@ -892,5 +892,6 @@
 	"contact_call": "Call {name}",
 	"contact_none": "No emergency contact yet",
 	"missing_emergency_name": "Emergency contact’s name",
-	"err_contact_incomplete": "For each emergency contact, choose a member or enter their mobile"
+	"err_contact_incomplete": "For each emergency contact, choose a member or enter their mobile",
+	"contact_is_member": "Member"
 }

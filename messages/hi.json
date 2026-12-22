@@ -892,5 +892,6 @@
 	"contact_call": "{name} को कॉल करें",
 	"contact_none": "अभी कोई आपातकालीन संपर्क नहीं है",
 	"missing_emergency_name": "आपातकालीन संपर्क का नाम",
-	"err_contact_incomplete": "हर आपातकालीन संपर्क के लिए सदस्य चुनें या उनका मोबाइल नंबर डालें"
+	"err_contact_incomplete": "हर आपातकालीन संपर्क के लिए सदस्य चुनें या उनका मोबाइल नंबर डालें",
+	"contact_is_member": "सदस्य"
 }

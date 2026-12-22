@@ -5,6 +5,7 @@
 	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import IndianRupee from '@lucide/svelte/icons/indian-rupee';
+	import User from '@lucide/svelte/icons/user';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -266,8 +267,20 @@
 				variant="outline"
 				class={['relative flex-nowrap bg-card', contact.canOpen && 'hover:bg-muted']}
 			>
-				<Item.Content>
-					<Item.Title class="text-base">
+				<Item.Media>
+					<!-- Initials for a member, like in the members list; a plain figure for anyone else. -->
+					<Avatar.Root aria-hidden="true" class="size-12 @max-xs:size-9">
+						<Avatar.Fallback
+							class={person
+								? `${avatarTone('senior', person.gender)} text-base font-semibold`
+								: 'text-muted-foreground'}
+						>
+							{#if person}{initials(person.fullName)}{:else}<User class="size-5" />{/if}
+						</Avatar.Fallback>
+					</Avatar.Root>
+				</Item.Media>
+				<Item.Content class="min-w-0">
+					<Item.Title class="line-clamp-none flex-wrap gap-y-0.5 text-base">
 						{#if person && contact.canOpen}
 							<a
 								href="/members/{person.id}"
@@ -276,6 +289,7 @@
 								{name}
 							</a>
 						{:else}{name ?? m.contact_unnamed()}{/if}
+						{#if person}<Badge variant="secondary">{m.contact_is_member()}</Badge>{/if}
 					</Item.Title>
 					<Item.Description class="wrap-anywhere">
 						{[contact.relation, phone ? formatPhone(phone) : null, email]
@@ -294,9 +308,6 @@
 						>
 							<Phone aria-hidden="true" />
 						</Button>
-					{/if}
-					{#if contact.canOpen}
-						<ChevronRight aria-hidden="true" class="size-5 text-muted-foreground" />
 					{/if}
 				</Item.Actions>
 			</Item.Root>

@@ -109,7 +109,8 @@ test('an adult’s emergency contact can be another member, whose page opens fro
 	await page.getByRole('button', { name: 'Save' }).click();
 	await page.waitForURL(/\/plan\?new/);
 	await page.goto(page.url().replace(/\/plan.*/, ''));
-	await expect(page.getByText('sister · 91111 11111')).toBeVisible();
+	const card = page.locator('[data-slot=item]').filter({ hasText: 'sister · 91111 11111' });
+	await expect(card.getByText('Member', { exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Meera Mehta', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Meera Mehta' })).toBeVisible();
 });

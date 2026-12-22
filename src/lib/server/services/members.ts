@@ -370,7 +370,14 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 				orderBy: asc(memberGuardian.position),
 				with: {
 					guardianMember: {
-						columns: { id: true, fullName: true, phone: true, email: true, defaultBatchId: true }
+						columns: {
+							id: true,
+							fullName: true,
+							gender: true,
+							phone: true,
+							email: true,
+							defaultBatchId: true
+						}
 					}
 				}
 			}
@@ -388,6 +395,7 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 		guardianMember: guardianMember && {
 			id: guardianMember.id,
 			fullName: guardianMember.fullName,
+			gender: guardianMember.gender,
 			phone: canSee(actor, guardianMember) ? guardianMember.phone : null,
 			email: canSee(actor, guardianMember) ? guardianMember.email : null
 		}
