@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditEvent } from '../db/schema';
+import { auditEvent, member } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	getFamily,
@@ -18,6 +18,7 @@ import { createBatch } from './schedule';
 import { seedPackages } from './packages';
 import { createMembership } from './memberships';
 import { recordPayment } from './payments';
+import { reachedBy } from './contacts';
 import { ForbiddenError, RuleError } from './errors';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -376,6 +377,44 @@ describe('members service: scope and guardian rules', () => {
 		const relative: Actor = { ...owner, role: 'client', memberIds: [kid.id] };
 		const seen = await getMember(database.db, relative, kid.id);
 		expect(seen?.guardians.map((g) => g.email)).toEqual([null, null]);
+	});
+
+	it('keeps an adult’s emergency contacts, and never lets those contacts sign in to see them', async () => {
+		const spouse = await registerMember(
+			database,
+			owner,
+			senior({ fullName: 'Ravi Verma', phone: '9222222222', email: 'ravi@example.com' })
+		);
+		const { id } = await registerMember(
+			database,
+			owner,
+			senior({
+				guardians: [
+					{ guardianMemberId: spouse.id, relation: 'husband' },
+					{ phone: '+91 93333 33333', email: 'friend@example.com' }
+				]
+			})
+		);
+		const saved = await getMember(database.db, owner, id);
+		expect(saved?.guardians).toMatchObject([
+			{
+				relation: 'husband',
+				canOpen: true,
+				guardianMember: { id: spouse.id, fullName: 'Ravi Verma', phone: '9222222222' }
+			},
+			{ name: null, phone: '9333333333', email: null, canOpen: false }
+		]);
+		const reached = await database.db
+			.select({ id: member.id })
+			.from(member)
+			.where(reachedBy('ravi@example.com'));
+		expect(reached).toEqual([{ id: spouse.id }]);
+		// Someone who may see only this person can't open the contact's page or see their number.
+		const self: Actor = { ...owner, role: 'client', memberIds: [id] };
+		expect((await getMember(database.db, self, id))?.guardians[0]).toMatchObject({
+			canOpen: false,
+			guardianMember: { fullName: 'Ravi Verma', phone: null }
+		});
 	});
 
 	it('refuses a kid’s own number or email, and a half-typed guardian email', async () => {

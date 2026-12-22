@@ -54,7 +54,7 @@ test('a kid needs a guardian before they can be saved', async ({ page }, testInf
 	await expect(page.getByText('Saved. Now choose how they pay.')).toBeVisible();
 	await page.getByRole('link', { name: 'Skip for now' }).click();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Meera Mehta' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Meera Mehta', exact: true })).toBeVisible();
 });
 
 test('a wrong mobile number is pointed out next to the field', async ({ page }) => {
@@ -83,6 +83,35 @@ test('an owner edits a member and keeps a private health note', async ({ page })
 	await page.getByLabel('Health notes (private)').fill('Mild asthma');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Mild asthma')).toBeVisible();
+});
+
+test('an adult’s emergency contact can be another member, whose page opens from the card', async ({
+	page
+}, testInfo) => {
+	const name = `Contact Chandan ${testInfo.project.name}`;
+	await page.goto('/members/new');
+	await page.getByLabel('Full name').fill(name);
+	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await page.getByRole('button', { name: 'Add an emergency contact' }).click();
+	const contact = page.getByRole('group', { name: 'Emergency contact', exact: true }).first();
+	await contact.getByText('Someone else').click();
+	// Typing a member's number offers to use that member instead.
+	await contact.getByLabel('Emergency contact mobile').fill('9111111111');
+	await expect(contact.getByText('Meera Mehta has this number')).toBeVisible();
+	await contact.getByRole('button', { name: 'Use their details' }).click();
+	await expect(contact.getByLabel('Choose the member')).toHaveValue(/.+/);
+	await contact.getByLabel('Relation').fill('sister');
+	// An emergency contact never becomes a kid's guardian, who could sign in to see them.
+	await page.getByLabel('Kids', { exact: true }).check();
+	await expect(page.getByLabel('Choose the guardian')).toHaveValue('');
+	await page.getByLabel('Adults', { exact: true }).check();
+	await expect(contact.getByLabel('Relation')).toHaveValue('sister');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await page.waitForURL(/\/plan\?new/);
+	await page.goto(page.url().replace(/\/plan.*/, ''));
+	await expect(page.getByText('sister · 91111 11111')).toBeVisible();
+	await page.getByRole('link', { name: 'Meera Mehta', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Meera Mehta' })).toBeVisible();
 });
 
 test('a kid keeps every guardian, and what is missing can be filled in', async ({

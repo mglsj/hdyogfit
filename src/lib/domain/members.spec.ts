@@ -6,6 +6,7 @@ import {
 	memberIssues,
 	missingDetails,
 	normalizePhone,
+	onlyOneWithPhone,
 	type MemberDraft
 } from './members';
 
@@ -64,13 +65,22 @@ describe('memberIssues', () => {
 		};
 		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_incomplete' }]);
 	});
+
+	it('lets an adult have contacts: a member, or just a number, but never only a name', () => {
+		const withContact = (contact: MemberDraft['guardians'][number]) =>
+			memberIssues({ ...senior, guardians: [contact] });
+		expect(withContact({ guardianMemberId: 'm-spouse' })).toEqual([]);
+		expect(withContact({ phone: '9876500000' })).toEqual([]);
+		expect(withContact({ name: 'Ravi' })).toEqual([
+			{ field: 'guardians', code: 'contact_incomplete' }
+		]);
+	});
 });
 
 describe('missingDetails', () => {
 	const blank = {
 		phone: null,
 		email: null,
-		emergencyPhone: null,
 		dateOfBirth: null,
 		gender: null,
 		address: ' ',
@@ -88,6 +98,15 @@ describe('missingDetails', () => {
 		]);
 	});
 
+	it('asks for the name of an adult’s emergency contact when there is only a number', () => {
+		const adult = { ...blank, category: 'senior' as const };
+		const missing = (name: string | null) =>
+			missingDetails({ ...adult, guardians: [{ name, phone: '9111111111', email: null }] });
+		expect(missing(null)).toContain('emergencyName');
+		expect(missing('Ravi')).not.toContain('emergencyName');
+		expect(missing('Ravi')).not.toContain('emergency');
+	});
+
 	it('looks to any of a kid’s guardians for the phone and email', () => {
 		const kid = {
 			...blank,
@@ -95,8 +114,8 @@ describe('missingDetails', () => {
 			dateOfBirth: '2015-01-01',
 			gender: 'male'
 		};
-		const father = { phone: '9111111111', email: null };
-		const mother = { phone: null, email: 'asha@example.com' };
+		const father = { name: 'Ravi', phone: '9111111111', email: null };
+		const mother = { name: 'Asha', phone: null, email: 'asha@example.com' };
 		expect(missingDetails({ ...kid, guardians: [father] })).toEqual(['email', 'address']);
 		expect(missingDetails({ ...kid, guardians: [father, mother] })).toEqual(['address']);
 	});
@@ -111,6 +130,20 @@ describe('normalizePhone', () => {
 
 	it('rejects numbers that are not ten-digit mobiles', () => {
 		expect(normalizePhone('12345')).toBeNull();
+	});
+});
+
+describe('onlyOneWithPhone', () => {
+	it('finds the person with a number, but never guesses when it is shared', () => {
+		const asha = { name: 'Asha', phone: '+919111111111' };
+		const others = [
+			{ name: 'Ravi', phone: '9222222222' },
+			{ name: 'Uma', phone: '9222222222' },
+			{ name: 'Nobody', phone: null }
+		];
+		expect(onlyOneWithPhone([asha, ...others], '91111 11111')).toBe(asha);
+		expect(onlyOneWithPhone([asha, ...others], '9222222222')).toBeUndefined();
+		expect(onlyOneWithPhone([asha, ...others], '92')).toBeUndefined();
 	});
 });
 

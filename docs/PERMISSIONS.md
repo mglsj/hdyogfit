@@ -1,6 +1,6 @@
 # Access and privacy
 
-Admin registration only. Match a verified Google email to one invited account on first login, then bind the provider identifier. A verified email saved on an adult, or on a kid's guardian, also signs in without an invitation, as a client who sees the people it is saved for, for as long as it stays saved; cancelling an invitation or turning access off still keeps the person out. Reject ambiguous or unregistered logins. Support multiple guardians through explicit grants. Family grouping never grants automatic access to another adult.
+Admin registration only. Match a verified Google email to one invited account on first login, then bind the provider identifier. A verified email saved on an adult, or on a kid's guardian, also signs in without an invitation, as a client who sees the people it is saved for, for as long as it stays saved; cancelling an invitation or turning access off still keeps the person out. Being an adult's emergency contact never gives access to that adult. Reject ambiguous or unregistered logins. Support multiple guardians through explicit grants. Family grouping never grants automatic access to another adult.
 
 | Operation                            | Owner           | Instructor       | Client             |
 | ------------------------------------ | --------------- | ---------------- | ------------------ |

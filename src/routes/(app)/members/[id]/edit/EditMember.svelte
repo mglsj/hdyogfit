@@ -37,13 +37,11 @@
 		email: member.email ?? '',
 		gender: member.gender ?? '',
 		address: member.address ?? '',
-		emergencyName: member.emergencyName ?? '',
-		emergencyPhone: member.emergencyPhone?.replace(/^\+91/, '') ?? '',
 		...(profile.canSeeNotes ? { privateNote: member.privateNote ?? '' } : {})
 	});
 </script>
 
-<MemberForm form={form as unknown as typeof createMember} {options} showReason>
+<MemberForm form={form as unknown as typeof createMember} {options} selfId={member.id} showReason>
 	{#snippet extra()}
 		<input {...form.fields.id.as('hidden', member.id)} />
 	{/snippet}

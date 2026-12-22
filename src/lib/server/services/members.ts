@@ -38,8 +38,6 @@ export type RegisterMemberInput = {
 	dateOfBirth?: StudioDate | null;
 	gender?: 'female' | 'male' | 'other' | null;
 	address?: string | null;
-	emergencyName?: string | null;
-	emergencyPhone?: string | null;
 	/** Health and other sensitive notes. Owners only. */
 	privateNote?: string | null;
 	/** Why an existing record changed, kept in the audit log. */
@@ -95,9 +93,6 @@ async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId
 			.limit(1);
 		if (ward) throw new RuleError('still_a_guardian', 'category');
 	}
-	if (input.emergencyPhone?.trim() && !normalizePhone(input.emergencyPhone)) {
-		throw new RuleError('invalid_phone', 'emergencyPhone');
-	}
 
 	for (const guardian of input.guardians) {
 		if (!guardian.guardianMemberId) continue;
@@ -144,13 +139,15 @@ function memberValues(input: RegisterMemberInput, familyId: string | null) {
 		defaultBatchId: input.defaultBatchId,
 		dateOfBirth: input.dateOfBirth || null,
 		gender: input.gender ?? null,
-		address: blankToNull(input.address),
-		emergencyName: blankToNull(input.emergencyName),
-		emergencyPhone: input.emergencyPhone?.trim() ? normalizePhone(input.emergencyPhone) : null
+		address: blankToNull(input.address)
 	};
 }
 
-async function writeGuardians(tx: Db, memberId: string, guardians: GuardianDraft[]) {
+async function writeGuardians(
+	tx: Db,
+	memberId: string,
+	{ category, guardians }: Pick<RegisterMemberInput, 'category' | 'guardians'>
+) {
 	await tx.delete(memberGuardian).where(eq(memberGuardian.memberId, memberId));
 	if (guardians.length === 0) return;
 	await tx.insert(memberGuardian).values(
@@ -160,7 +157,11 @@ async function writeGuardians(tx: Db, memberId: string, guardians: GuardianDraft
 			// A guardian who is a member keeps their details on their own record.
 			name: g.guardianMemberId ? null : blankToNull(g.name),
 			phone: !g.guardianMemberId && g.phone?.trim() ? normalizePhone(g.phone) : null,
-			email: g.guardianMemberId ? null : (blankToNull(g.email)?.toLowerCase() ?? null),
+			// Only a kid's guardians can sign in to see them, so nobody else's email is kept.
+			email:
+				g.guardianMemberId || category !== 'junior'
+					? null
+					: (blankToNull(g.email)?.toLowerCase() ?? null),
 			position,
 			relation: blankToNull(g.relation)
 		}))
@@ -200,7 +201,7 @@ export async function registerMember(database: Database, actor: Actor, input: Re
 			.insert(member)
 			.values({ ...memberValues(input, familyId), createdBy: actor.userId })
 			.returning({ id: member.id });
-		await writeGuardians(tx, created.id, input.guardians);
+		await writeGuardians(tx, created.id, input);
 		await writePrivateNote(tx, actor, created.id, input.privateNote);
 		await audit(tx, actor, { action: 'member.register', entity: 'member', entityId: created.id });
 		return created;
@@ -220,7 +221,7 @@ export async function updateMember(
 		await validate(tx, actor, input, id);
 		const familyId = await resolveFamily(tx, input.family);
 		await tx.update(member).set(memberValues(input, familyId)).where(eq(member.id, id));
-		await writeGuardians(tx, id, input.guardians);
+		await writeGuardians(tx, id, input);
 		await writePrivateNote(tx, actor, id, input.privateNote);
 		await audit(tx, actor, {
 			action: 'member.update',
@@ -337,7 +338,9 @@ export async function listMissingDetails(
 		where: eq(member.status, filter.status),
 		orderBy: asc(sql`lower(${member.fullName})`),
 		with: {
-			guardians: { with: { guardianMember: { columns: { phone: true, email: true } } } }
+			guardians: {
+				with: { guardianMember: { columns: { fullName: true, phone: true, email: true } } }
+			}
 		}
 	});
 	return people
@@ -348,7 +351,9 @@ export async function listMissingDetails(
 			gender: person.gender,
 			missing: missingDetails({
 				...person,
-				guardians: person.guardians.map((g) => g.guardianMember ?? g)
+				guardians: person.guardians.map(({ guardianMember, ...typed }) =>
+					guardianMember ? { ...guardianMember, name: guardianMember.fullName } : typed
+				)
 			})
 		}))
 		.filter((person) => person.missing.length > 0);
@@ -378,6 +383,8 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 	const guardians = found.guardians.map(({ guardianMember, ...link }) => ({
 		...link,
 		email: can(actor, 'member.edit') ? link.email : null,
+		/** Whether they have a page here that this person may open. */
+		canOpen: guardianMember !== null && canSee(actor, guardianMember),
 		guardianMember: guardianMember && {
 			id: guardianMember.id,
 			fullName: guardianMember.fullName,
@@ -438,7 +445,7 @@ export async function memberFormChoices(db: Db, actor: Actor, today: StudioDate)
 			.filter((b) => !b.activeUntil || b.activeUntil >= today)
 			.map(({ id, name, eligibility }) => ({ id, name, eligibility })),
 		families,
-		guardianCandidates: seniors.map((m) => ({ id: m.id, fullName: m.fullName }))
+		guardianCandidates: seniors.map(({ id, fullName, phone }) => ({ id, fullName, phone }))
 	};
 }
 

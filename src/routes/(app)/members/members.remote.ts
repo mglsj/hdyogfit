@@ -116,8 +116,6 @@ const memberForm = v.object({
 	email: optionalText,
 	gender: optionalText,
 	address: optionalText,
-	emergencyName: optionalText,
-	emergencyPhone: optionalText,
 	privateNote: v.optional(v.string()),
 	// Only shown when editing: why the record changed, for the audit log.
 	reason: optionalText
@@ -158,13 +156,11 @@ function toInput(data: MemberForm): RegisterMemberInput {
 		category: data.category,
 		defaultBatchId: data.defaultBatchId,
 		family,
-		guardians: kid ? guardians : [],
+		guardians,
 		dateOfBirth: data.dateOfBirth || null,
 		email: kid ? null : data.email || null,
 		gender,
 		address: data.address,
-		emergencyName: data.emergencyName,
-		emergencyPhone: data.emergencyPhone,
 		privateNote: data.privateNote,
 		reason: data.reason
 	};

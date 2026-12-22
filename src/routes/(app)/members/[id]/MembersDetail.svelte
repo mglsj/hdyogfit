@@ -12,6 +12,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
@@ -250,64 +251,61 @@
 				<dd class="whitespace-pre-line">{row.value || '—'}</dd>
 			</div>
 		{/each}
-		<div class="@md:col-span-2">
-			<dt class="text-sm text-muted-foreground">{m.member_emergency()}</dt>
-			<dd>
-				{#if member.emergencyName || member.emergencyPhone}
-					{member.emergencyName ?? ''}
-					{#if member.emergencyPhone}
-						<Button
-							href={telLink(member.emergencyPhone)}
-							variant="link"
-							class="min-h-12 px-0 text-base underline"
-						>
-							{formatPhone(member.emergencyPhone)}
-						</Button>
-					{/if}
-				{:else}—{/if}
-			</dd>
-		</div>
 	</dl>
 </Section>
 
-{#if member.guardians.length}
-	<Section title={m.member_guardians()}>
-		{#each member.guardians as guardian (guardian.id)}
-			{@const name = guardian.guardianMember?.fullName ?? guardian.name}
-			{@const phone = guardian.guardianMember?.phone ?? guardian.phone}
-			{@const email = guardian.guardianMember?.email ?? guardian.email}
-			<Item.Root variant="outline" class="bg-card">
+{#if member.guardians.length || !kid}
+	<Section title={kid ? m.member_guardians() : m.member_emergency()}>
+		{#each member.guardians as contact (contact.id)}
+			{@const person = contact.guardianMember}
+			{@const name = person?.fullName ?? contact.name}
+			{@const phone = person ? person.phone : contact.phone}
+			{@const email = person ? person.email : contact.email}
+			<!-- The whole card opens their page; the call button sits above that link. -->
+			<Item.Root
+				variant="outline"
+				class={['relative flex-nowrap bg-card', contact.canOpen && 'hover:bg-muted']}
+			>
 				<Item.Content>
 					<Item.Title class="text-base">
-						{#if guardian.guardianMember}
-							<Button
-								href="/members/{guardian.guardianMember.id}"
-								variant="link"
-								class="min-h-12 px-0 text-base underline"
+						{#if person && contact.canOpen}
+							<a
+								href="/members/{person.id}"
+								class="outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
 							>
 								{name}
-							</Button>
-						{:else}{name}{/if}
+							</a>
+						{:else}{name ?? m.contact_unnamed()}{/if}
 					</Item.Title>
 					<Item.Description class="wrap-anywhere">
-						{[guardian.relation, phone ? formatPhone(phone) : null, email]
+						{[contact.relation, phone ? formatPhone(phone) : null, email]
 							.filter(Boolean)
 							.join(' · ')}
 					</Item.Description>
 				</Item.Content>
-				{#if phone}
-					<Item.Actions>
+				<Item.Actions>
+					{#if phone}
 						<Button
 							href={telLink(phone)}
 							variant="outline"
 							size="icon-lg"
-							aria-label={m.member_call()}
+							class="relative z-10"
+							aria-label={m.contact_call({ name: name ?? formatPhone(phone) })}
 						>
 							<Phone aria-hidden="true" />
 						</Button>
-					</Item.Actions>
-				{/if}
+					{/if}
+					{#if contact.canOpen}
+						<ChevronRight aria-hidden="true" class="size-5 text-muted-foreground" />
+					{/if}
+				</Item.Actions>
 			</Item.Root>
+		{:else}
+			<Empty.Root class="border p-4">
+				<Empty.Header>
+					<Empty.Description class="text-base">{m.contact_none()}</Empty.Description>
+				</Empty.Header>
+			</Empty.Root>
 		{/each}
 	</Section>
 {/if}

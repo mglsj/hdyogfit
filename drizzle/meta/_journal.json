@@ -85,6 +85,13 @@
       "when": 1797946726876,
       "tag": "0011_guardian_contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797950432470,
+      "tag": "0012_contacts",
+      "breakpoints": true
     }
   ]
 }

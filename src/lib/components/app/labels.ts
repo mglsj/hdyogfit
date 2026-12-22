@@ -19,6 +19,7 @@ export const missingLabel: Labels<MissingDetail> = {
 	phone: m.missing_phone,
 	email: m.missing_email,
 	emergency: m.missing_emergency,
+	emergencyName: m.missing_emergency_name,
 	dateOfBirth: m.missing_dob,
 	gender: m.missing_gender,
 	address: m.missing_address

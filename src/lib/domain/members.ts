@@ -3,11 +3,12 @@ import type { StudioDate } from './calendar';
 export const CATEGORIES = ['junior', 'senior'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
+/** Someone to call about a member: a guardian for a kid, an emergency contact for an adult. */
 export type GuardianDraft = {
 	guardianMemberId?: string | null;
 	name?: string | null;
 	phone?: string | null;
-	/** Whoever signs in with it sees the child. */
+	/** Kids' guardians only: whoever signs in with it sees the child. */
 	email?: string | null;
 	relation?: string | null;
 };
@@ -32,7 +33,8 @@ export type MemberIssue = {
 		| 'invalid_email'
 		| 'kid_contact'
 		| 'guardian_required'
-		| 'guardian_incomplete';
+		| 'guardian_incomplete'
+		| 'contact_incomplete';
 };
 
 /** Indian mobile numbers are kept as just their ten digits; anything else is null. */
@@ -41,6 +43,16 @@ export function normalizePhone(input: string): string | null {
 	if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
 	if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
 	return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+/** The one person with this number, or nothing if nobody or several people share it. */
+export function onlyOneWithPhone<T extends { phone: string | null }>(
+	people: T[],
+	phone: string
+): T | undefined {
+	const typed = normalizePhone(phone);
+	const found = typed ? people.filter((p) => p.phone && normalizePhone(p.phone) === typed) : [];
+	return found.length === 1 ? found[0] : undefined;
 }
 
 /** An email decides who can sign in, so a half-typed one is refused. */
@@ -74,6 +86,8 @@ export function memberIssues(draft: MemberDraft): MemberIssue[] {
 		} else if (draft.guardians.some((g) => g.email?.trim() && !isEmail(g.email))) {
 			issues.push({ field: 'guardians', code: 'invalid_email' });
 		}
+	} else if (!draft.guardians.every((g) => g.guardianMemberId || normalizePhone(g.phone ?? ''))) {
+		issues.push({ field: 'guardians', code: 'contact_incomplete' });
 	}
 	return issues;
 }
@@ -90,6 +104,7 @@ export const MISSING_DETAILS = [
 	'phone',
 	'email',
 	'emergency',
+	'emergencyName',
 	'dateOfBirth',
 	'gender',
 	'address'
@@ -98,24 +113,24 @@ export type MissingDetail = (typeof MISSING_DETAILS)[number];
 
 /**
  * What nobody has filled in yet. For kids, `phone` and `email` mean a guardian's, and the
- * guardians are the emergency contact.
+ * guardians are the emergency contacts.
  */
 export function missingDetails(member: {
 	category: Category;
 	phone: string | null;
 	email: string | null;
-	emergencyPhone: string | null;
 	dateOfBirth: StudioDate | null;
 	gender: string | null;
 	address: string | null;
-	guardians: { phone: string | null; email: string | null }[];
+	guardians: { name: string | null; phone: string | null; email: string | null }[];
 }): MissingDetail[] {
 	const kid = member.category === 'junior';
 	const contacts = kid ? member.guardians : [member];
 	const has: Record<MissingDetail, boolean> = {
 		phone: contacts.some((c) => c.phone),
 		email: contacts.some((c) => c.email),
-		emergency: kid || Boolean(member.emergencyPhone),
+		emergency: kid || member.guardians.some((g) => g.phone),
+		emergencyName: kid || member.guardians.every((g) => g.name),
 		dateOfBirth: Boolean(member.dateOfBirth),
 		gender: Boolean(member.gender),
 		address: Boolean(member.address?.trim())

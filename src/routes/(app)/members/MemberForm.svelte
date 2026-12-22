@@ -9,8 +9,9 @@
 	import { categoryLabel, genderLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import ReasonField from '#lib/components/app/ReasonField.svelte';
+	import type { Category } from '#lib/domain/members.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import GuardianFields from './GuardianFields.svelte';
+	import ContactFields from './ContactFields.svelte';
 	import type { Snippet } from 'svelte';
 	import type { createMember, getMemberFormOptions } from './members.remote';
 
@@ -30,11 +31,14 @@
 		form,
 		options,
 		extra,
+		selfId,
 		showReason = false
 	}: {
 		form: MemberFormRemote;
 		options: Options;
 		/** Extra fields such as the hidden id when editing. */ extra?: Snippet;
+		/** The member being edited: nobody is their own contact. */
+		selfId?: string;
 		/** Ask why the record changed (when editing). */
 		showReason?: boolean;
 	} = $props();
@@ -43,13 +47,36 @@
 	const isJunior = $derived(f.category.value() === 'junior');
 	const familyKind = $derived(f.familyKind.value() ?? 'none');
 
-	/** Always at least one to fill in; each is known by its place in the form. */
-	const guardians = $derived(
-		Array.from({ length: Math.max(1, f.guardians.value()?.length ?? 0) }, (_, i) => i)
+	/**
+	 * A kid's guardians, or an adult's emergency contacts; a kid always has at least one to
+	 * fill in. Each is known by its place in the form.
+	 */
+	const contacts = $derived(
+		Array.from(
+			{ length: Math.max(isJunior ? 1 : 0, f.guardians.value()?.length ?? 0) },
+			(_, i) => i
+		)
 	);
-	const filled = () => guardians.map((i) => ({ ...blankGuardian, ...f.guardians[i].value() }));
-	const addGuardian = () => f.guardians.set([...filled(), { ...blankGuardian }]);
-	const removeGuardian = (index: number) => f.guardians.set(filled().filter((_, i) => i !== index));
+	const candidates = $derived(options.guardianCandidates.filter((c) => c.id !== selfId));
+	const filled = () => contacts.map((i) => ({ ...blankGuardian, ...f.guardians[i].value() }));
+	const addContact = () =>
+		f.guardians.set([
+			...filled(),
+			{ ...blankGuardian, kind: isJunior ? ('member' as const) : ('contact' as const) }
+		]);
+	const removeContact = (index: number) => f.guardians.set(filled().filter((_, i) => i !== index));
+	/**
+	 * Guardians can sign in to see a kid; an adult's emergency contacts can't. So changing the
+	 * category never turns one into the other: each keeps its own list, there again on the way back.
+	 */
+	const setAside: Partial<Record<Category, ReturnType<typeof filled>>> = {};
+	function chooseCategory(next: Category) {
+		const before = f.category.value();
+		if (next === before) return;
+		if (before) setAside[before] = filled();
+		f.category.set(next);
+		f.guardians.set(setAside[next] ?? []);
+	}
 	const formIssues = $derived(form.fields.allIssues()?.filter((i) => !i.path?.length));
 </script>
 
@@ -63,7 +90,7 @@
 				hint={m.form_category_hint()}
 				legend={m.form_category()}
 				options={optionsOf(categoryLabel)}
-				onselect={setField(f.category)}
+				onselect={chooseCategory}
 				radio={(value: string) => f.category.as('radio', value)}
 			/>
 		</Field.Field>
@@ -161,24 +188,23 @@
 		</div>
 	</Field.Group>
 
-	{#if isJunior}
-		<div class="flex flex-col gap-4">
-			{#each guardians as guardian, index (guardian)}
-				<GuardianFields
-					{form}
-					{index}
-					candidates={options.guardianCandidates}
-					onremove={guardians.length > 1 ? () => removeGuardian(index) : undefined}
-				/>
-			{/each}
-			<Field.Error id="guardians-error" errors={f.guardians.issues()} />
-			{#if guardians.length < 4}
-				<Button variant="outline" class="min-h-12 self-start" onclick={addGuardian}>
-					{m.guardian_add()}
-				</Button>
-			{/if}
-		</div>
-	{/if}
+	<div class="flex flex-col gap-4">
+		{#each contacts as contact, index (contact)}
+			<ContactFields
+				{form}
+				{index}
+				{candidates}
+				guardian={isJunior}
+				onremove={!isJunior || contacts.length > 1 ? () => removeContact(index) : undefined}
+			/>
+		{/each}
+		<Field.Error id="guardians-error" errors={f.guardians.issues()} />
+		{#if contacts.length < 4}
+			<Button variant="outline" class="min-h-12 self-start" onclick={addContact}>
+				{isJunior ? m.guardian_add() : contacts.length ? m.contact_add_another() : m.contact_add()}
+			</Button>
+		{/if}
+	</div>
 
 	<Field.Group>
 		{#if !isJunior}
@@ -217,39 +243,6 @@
 			/>
 			<Field.Error id="address-error" errors={f.address.issues()} />
 		</Field.Field>
-
-		<div class="grid gap-6 @md:grid-cols-2">
-			<Field.Field>
-				<Field.Label for="emergencyName">
-					{m.form_emergency_name()}
-					<span class="font-normal text-muted-foreground">({m.optional()})</span>
-				</Field.Label>
-				<Input
-					autocomplete="section-emergency name"
-					enterkeyhint="next"
-					id="emergencyName"
-					aria-describedby={f.emergencyName.issues() ? 'emergencyName-error' : undefined}
-					{...f.emergencyName.as('text')}
-				/>
-				<Field.Error id="emergencyName-error" errors={f.emergencyName.issues()} />
-			</Field.Field>
-
-			<Field.Field data-invalid={f.emergencyPhone.issues() ? true : undefined}>
-				<Field.Label for="emergencyPhone">
-					{m.form_emergency_phone()}
-					<span class="font-normal text-muted-foreground">({m.optional()})</span>
-				</Field.Label>
-				<PhoneDigits
-					id="emergencyPhone"
-					name={f.emergencyPhone.as('tel').name}
-					value={f.emergencyPhone.value()}
-					invalid={!!f.emergencyPhone.issues()}
-					describedby={f.emergencyPhone.issues() ? 'emergencyPhone-error' : undefined}
-					onchange={setField(f.emergencyPhone)}
-				/>
-				<Field.Error id="emergencyPhone-error" errors={f.emergencyPhone.issues()} />
-			</Field.Field>
-		</div>
 	</Field.Group>
 
 	<Field.Group>

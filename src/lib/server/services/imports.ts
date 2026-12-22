@@ -394,11 +394,14 @@ async function runStep(
 					: source.familyKey
 						? { kind: 'new', name: source.familyName ?? source.fullName }
 						: { kind: 'none' },
-				guardians: source.guardians.map((g) => ({ ...g, email: null })),
+				guardians: kid
+					? source.guardians.map((g) => ({ ...g, email: null }))
+					: source.emergencyPhone
+						? [{ phone: source.emergencyPhone }]
+						: [],
 				email: kid ? null : source.email,
 				dateOfBirth: source.dateOfBirth,
-				address: source.address,
-				emergencyPhone: source.emergencyPhone
+				address: source.address
 			});
 			await link(step.key, 'member', created.id);
 			if (source.familyKey && !familyId) {

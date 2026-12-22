@@ -51,7 +51,7 @@ export async function serveLocalSignIn(databaseUrl: string | undefined, origin: 
 			select 'guardian:' || ${guardianKey}, coalesce(max(lower(g.email)), ''),
 				max(g.name), 'Parents', 'parent of ' || string_agg(kid.full_name, ', ' order by kid.full_name)
 			from member_guardian g join member kid on kid.id = g.member_id
-			where g.guardian_member_id is null
+			where g.guardian_member_id is null and kid.category = 'junior'
 			group by ${guardianKey}
 			union all
 			select 'member:' || id, coalesce(lower(email), ''), full_name, 'Members',

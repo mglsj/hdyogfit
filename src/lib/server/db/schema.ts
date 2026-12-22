@@ -122,8 +122,6 @@ export const member = pgTable(
 		dateOfBirth: studioDate('date_of_birth'),
 		gender: text('gender', { enum: ['female', 'male', 'other'] }),
 		address: text('address'),
-		emergencyName: text('emergency_name'),
-		emergencyPhone: text('emergency_phone'),
 		status: text('status', { enum: ['active', 'inactive'] })
 			.default('active')
 			.notNull(),
@@ -142,6 +140,7 @@ export const member = pgTable(
 	]
 );
 
+/** Who to call about a member: a kid's guardians, or an adult's emergency contacts. */
 export const memberGuardian = pgTable(
 	'member_guardian',
 	{
@@ -149,13 +148,13 @@ export const memberGuardian = pgTable(
 		memberId: uuid('member_id')
 			.notNull()
 			.references(() => member.id, { onDelete: 'cascade' }),
-		/** Set when the guardian is themselves a member. */
+		/** Set when they are themselves a member; their own record then has their details. */
 		guardianMemberId: uuid('guardian_member_id').references(() => member.id, {
 			onDelete: 'set null'
 		}),
 		name: text('name'),
 		phone: text('phone'),
-		/** Whoever signs in with this Google account sees the child. */
+		/** Kids' guardians only: whoever signs in with this Google account sees the child. */
 		email: text('email'),
 		relation: text('relation'),
 		/** The first is the one to call and message. */
@@ -165,7 +164,7 @@ export const memberGuardian = pgTable(
 		index('member_guardian_member').on(t.memberId),
 		check(
 			'member_guardian_identity',
-			sql`${t.guardianMemberId} is not null or (${t.name} is not null and ${t.phone} is not null)`
+			sql`${t.guardianMemberId} is not null or ${t.phone} is not null`
 		)
 	]
 );
