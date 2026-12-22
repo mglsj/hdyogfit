@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { createDatabase } from '../src/lib/server/db/client';
+import { useLocalDatabase } from './local-db';
 import { userProfile } from '../src/lib/server/db/schema';
 import { formatRupees } from '../src/lib/domain/pricing';
 import type { Actor } from '../src/lib/domain/permissions';
@@ -32,6 +33,7 @@ if (!path) {
 }
 const url = process.env.DATABASE_URL;
 if (!url) throw Error('DATABASE_URL is not set (see .env)');
+await useLocalDatabase(url);
 const database = createDatabase(url);
 
 function ask(question: string): string {

@@ -13,10 +13,7 @@ export default defineConfig({
 			BETTER_AUTH_SECRET: bindings.secret(),
 			AUTH_PROVIDER: bindings.secret(),
 			GOOGLE_CLIENT_ID: bindings.secret(),
-			GOOGLE_CLIENT_SECRET: bindings.secret(),
-			OIDC_DISCOVERY_URL: bindings.secret(),
-			OIDC_CLIENT_ID: bindings.secret(),
-			OIDC_CLIENT_SECRET: bindings.secret()
+			GOOGLE_CLIENT_SECRET: bindings.secret()
 		}
 	}
 });

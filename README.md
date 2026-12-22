@@ -7,20 +7,21 @@ The product and its rules are described in [`docs/`](docs/SPEC.md). This build c
 
 ## Local setup
 
-No cloud accounts are needed. Docker runs Postgres with a Neon-compatible proxy, and [Dex](https://dexidp.io) stands in for Google sign-in.
+No cloud accounts are needed. Docker runs Postgres. Two small scripts, started for you by `bun run dev`, speak Neon's protocol in front of it and stand in for Google sign-in.
 
 ```sh
 bun install
-docker compose up -d            # Postgres :5433, Neon proxy :4444, Dex :5556
-cp .env.example .env            # then set BETTER_AUTH_SECRET (any long random string)
+docker compose up -d            # Postgres on port 5433
+cp .env.example .env            # then set DATABASE_URL, ORIGIN=http://localhost:5173, AUTH_PROVIDER=local
+                                # and BETTER_AUTH_SECRET (any long random string)
 bun scripts/migrate.ts          # apply drizzle/ migrations to DATABASE_URL
 bun scripts/seed.ts --studio    # the five packages and the Morning/Evening batches
 bun scripts/seed.ts --demo      # synthetic members and test logins (optional)
 bun run dev
 ```
 
-Open http://localhost:5173 and sign in. Dex users (password `password`):
-`owner@`, `owner2@`, `instructor@`, `parent@` and `stranger@hdyogfit.test`.
+Open http://localhost:5173 and sign in. Pick anyone from the list: everyone in the local database is there, with no password. The page exists only on your computer and only with the local database (`scripts/local-sign-in.ts`).
+
 Only invited emails get in. To invite yourself as the first owner, run `bun scripts/seed.ts --owner you@example.com "Your Name"`.
 
 Never put real member records, the studio spreadsheet or credentials in git.
@@ -30,11 +31,11 @@ Never put real member records, the studio spreadsheet or credentials in git.
 | Command                 | What it runs                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
 | `bun x vitest run`      | Domain rules (`*.spec.ts`), services on real Postgres (`*.int.spec.ts`) and component tests |
-| `bun x playwright test` | Phone and tablet journeys against the production build, Dex and the `hdyogfit_e2e` database |
+| `bun x playwright test` | Phone and tablet journeys against the production build, four at a time                      |
 | `bun run check`         | Paraglide compile, `svelte-kit sync` and `svelte-check`                                     |
 | `bun run lint`          | Prettier and ESLint                                                                         |
 
-Integration and e2e tests need `docker compose up -d`. They reset their own databases (`hdyogfit_test`, `hdyogfit_e2e`).
+Integration and e2e tests need `docker compose up -d`. They create and reset their own databases. See [`docs/TESTING.md`](docs/TESTING.md) for running them side by side or one at a time.
 
 ## Changing the database
 

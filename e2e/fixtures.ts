@@ -14,7 +14,7 @@ import {
 import { seedPackages } from '../src/lib/server/services/packages';
 import { seedLedgerAccounts } from '../src/lib/server/services/ledger';
 
-/** Synthetic studio: two batches, the five packages, a family and invited people (Dex users). */
+/** Synthetic studio: two batches, the five packages, a family and invited people (see scripts/local-sign-in.ts). */
 export async function seedStudio(database: Database) {
 	await seedLedgerAccounts(database.db);
 	await seedPackages(database.db, '2026-04-01');
@@ -91,15 +91,12 @@ export async function seedStudio(database: Database) {
 	await database.db.insert(invitationMember).values({ invitationId: parent.id, memberId: son.id });
 }
 
-/** Signs in through the local Dex page (password "password") and picks a language on first visit. */
+/** Picks someone on the local sign-in page, and a language on their first visit. */
 export async function signIn(page: Page, user: string, language: 'English' | 'हिंदी' = 'English') {
 	await page.goto('/login');
 	await page.getByRole('button', { name: /sign in|साइन इन/i }).click();
-	await page.waitForURL(/\/dex\//);
-	await page.locator('input[name=login]').fill(`${user}@hdyogfit.test`);
-	await page.locator('input[name=password]').fill('password');
-	await page.locator('button[type=submit]').click();
-	await page.waitForURL((url) => !/^\/(dex|api)\//.test(url.pathname));
+	await page.getByRole('button', { name: `${user}@hdyogfit.test` }).click();
+	await page.waitForURL((url) => url.hostname === 'localhost' && !url.pathname.startsWith('/api/'));
 	if (new URL(page.url()).pathname === '/welcome') {
 		await page.getByRole('button', { name: language }).click();
 		await page.waitForURL((url) => url.pathname === '/');

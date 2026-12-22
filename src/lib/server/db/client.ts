@@ -16,15 +16,15 @@ export type Database = {
 
 const LOCAL_HOSTS = /(^|\.)localtest\.me$|^localhost$|^127\.0\.0\.1$/;
 
-/** Points the Neon driver at the local Docker proxy (docker-compose.yml) when the URL is local. */
+/** Points the Neon driver at the local proxy (scripts/local-db.ts) when the URL is local. */
 function configureForHost(url: string) {
-	const host = new URL(url).hostname;
+	const { hostname: host, port } = new URL(url);
 	if (!LOCAL_HOSTS.test(host)) return;
-	// On Windows the WSL relay can accept IPv4 connections without forwarding them.
-	// Use IPv6 for the Docker proxy, keeping the database hostname in the Neon URL.
-	const proxyHost = (h: string) => (h === 'db.localtest.me' ? '[::1]' : h);
-	neonConfig.fetchEndpoint = (h) => `http://${proxyHost(h)}:4444/sql`;
-	neonConfig.wsProxy = (h) => `${proxyHost(h)}:4444/v1`;
+	const proxyHost = (h: string) => (h === 'db.localtest.me' ? '127.0.0.1' : h);
+	// 5432 stands for the usual proxy; tests name their own, so neither disturbs the other.
+	const proxyPort = !port || port === '5432' ? '4444' : port;
+	neonConfig.fetchEndpoint = (h) => `http://${proxyHost(h)}:${proxyPort}/sql`;
+	neonConfig.wsProxy = (h) => `${proxyHost(h)}:${proxyPort}/v1`;
 	neonConfig.useSecureWebSocket = false;
 	neonConfig.pipelineTLS = false;
 	neonConfig.pipelineConnect = false;

@@ -4,9 +4,22 @@ import { user, userProfile } from '../db/schema';
 import { seedLedgerAccounts } from '../services/ledger';
 import type { Actor, Role } from '#lib/domain/permissions.ts';
 
-export const TEST_DATABASE_URL =
+const BASE_DATABASE_URL =
 	process.env.TEST_DATABASE_URL ??
-	'postgres://postgres:postgres@db.localtest.me:5432/hdyogfit_test';
+	'postgres://postgres:postgres@db.localtest.me:4445/hdyogfit_test';
+
+/** How many test files run side by side, each on its own database (vite.config.ts). */
+export const TEST_WORKERS = Number(process.env.TEST_WORKERS ?? 6);
+
+/** One worker's database: hdyogfit_test_1, hdyogfit_test_2, … */
+export function workerDatabaseUrl(worker: number) {
+	const url = new URL(BASE_DATABASE_URL);
+	url.pathname += `_${worker}`;
+	return url.href;
+}
+
+/** The database of the worker running this file (Vitest numbers them from 1). */
+export const TEST_DATABASE_URL = workerDatabaseUrl(Number(process.env.VITEST_POOL_ID ?? 1));
 
 export function testDatabase(): Database {
 	return createDatabase(TEST_DATABASE_URL);

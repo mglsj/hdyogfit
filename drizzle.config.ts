@@ -1,7 +1,7 @@
 import { defineConfig } from 'drizzle-kit';
 
 // Only `drizzle-kit generate` is used; migrations are applied by scripts/migrate.ts,
-// which speaks the Neon protocol (including the local Docker proxy).
+// which speaks the Neon protocol (including the local proxy).
 export default defineConfig({
 	schema: './src/lib/server/db/schema.ts',
 	out: './drizzle',

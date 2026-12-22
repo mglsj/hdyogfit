@@ -1,19 +1,18 @@
 import { genericOAuth } from 'better-auth/plugins/generic-oauth';
+import { localSignInUrl } from './local-sign-in-url.ts';
 
 export type AuthProviderEnv = {
-	AUTH_PROVIDER: 'google' | 'oidc';
+	AUTH_PROVIDER: 'google' | 'local';
+	ORIGIN: string;
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
-	OIDC_DISCOVERY_URL?: string;
-	OIDC_CLIENT_ID?: string;
-	OIDC_CLIENT_SECRET?: string;
 };
 
-/** The id the login button passes to Better Auth for the OIDC stand-in. */
-export const OIDC_PROVIDER_ID = 'dex';
+/** The id the login button passes to Better Auth for the stand-in on this computer. */
+export const LOCAL_PROVIDER_ID = 'local';
 
 /**
- * Sign-in is Google only (or a stand-in OIDC provider locally). No passwords,
+ * Sign-in is Google only (or scripts/local-sign-in.ts on a developer's computer). No passwords,
  * no self sign-up beyond claiming an owner-issued invitation.
  */
 export function socialProviders(env: AuthProviderEnv) {
@@ -28,31 +27,24 @@ export function socialProviders(env: AuthProviderEnv) {
 }
 
 /**
- * Always installed so the API is typed; it has no providers unless AUTH_PROVIDER is `oidc`.
- * The stand-in is Dex, so its endpoints are spelled out from the issuer rather than discovered:
- * discovery would run while the Worker starts, where Cloudflare forbids network calls, so the
- * provider was skipped until a later retry.
+ * Always installed so the API is typed; it has no providers unless AUTH_PROVIDER is `local`.
+ * The endpoints are spelled out rather than discovered: discovery would run while the Worker
+ * starts, where Cloudflare forbids network calls.
  */
-export function oidcPlugin(env: AuthProviderEnv) {
-	const issuer = (env.OIDC_DISCOVERY_URL ?? '').replace(
-		/\/\.well-known\/openid-configuration$/,
-		''
-	);
+export function localSignInPlugin(env: Pick<AuthProviderEnv, 'AUTH_PROVIDER' | 'ORIGIN'>) {
+	if (env.AUTH_PROVIDER !== 'local') return genericOAuth({ config: [] });
+	const url = localSignInUrl(env.ORIGIN);
 	return genericOAuth({
-		config:
-			env.AUTH_PROVIDER === 'oidc'
-				? [
-						{
-							providerId: OIDC_PROVIDER_ID,
-							authorizationUrl: `${issuer}/auth`,
-							tokenUrl: `${issuer}/token`,
-							userInfoUrl: `${issuer}/userinfo`,
-							clientId: env.OIDC_CLIENT_ID ?? '',
-							clientSecret: env.OIDC_CLIENT_SECRET,
-							scopes: ['openid', 'email', 'profile'],
-							pkce: true
-						}
-					]
-				: []
+		config: [
+			{
+				providerId: LOCAL_PROVIDER_ID,
+				authorizationUrl: `${url}/auth`,
+				tokenUrl: `${url}/token`,
+				userInfoUrl: `${url}/userinfo`,
+				accountSubject: ({ profile }) => String(profile.sub),
+				clientId: 'hdyogfit',
+				scopes: ['openid', 'email', 'profile']
+			}
+		]
 	});
 }

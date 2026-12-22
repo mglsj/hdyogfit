@@ -20,16 +20,9 @@ export const variables = defineEnvVars({
 	},
 	AUTH_PROVIDER: {
 		description:
-			'`google` in production. `oidc` for any OpenID Connect provider, such as the local Dex stand-in.',
-		schema: v.optional(v.picklist(['google', 'oidc']), 'google')
+			'`google` in production. `local` to sign in as anyone in the local database (scripts/local-sign-in.ts).',
+		schema: v.optional(v.picklist(['google', 'local']), 'google')
 	},
 	GOOGLE_CLIENT_ID: { description: 'Google OAuth client ID.', schema: optional },
-	GOOGLE_CLIENT_SECRET: { description: 'Google OAuth client secret.', schema: optional },
-	OIDC_DISCOVERY_URL: {
-		description:
-			'OIDC discovery URL, e.g. http://localhost:5556/dex/.well-known/openid-configuration',
-		schema: optional
-	},
-	OIDC_CLIENT_ID: { description: 'OIDC client ID.', schema: optional },
-	OIDC_CLIENT_SECRET: { description: 'OIDC client secret.', schema: optional }
+	GOOGLE_CLIENT_SECRET: { description: 'Google OAuth client secret.', schema: optional }
 });

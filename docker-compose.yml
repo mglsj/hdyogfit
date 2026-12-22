@@ -1,6 +1,5 @@
-# Local stand-ins for production services:
-#   postgres + neon-proxy  -> Neon (same @neondatabase/serverless driver, HTTP and WebSocket)
-#   dex                    -> Google sign-in (OIDC with seeded test users)
+# Stands in for Neon locally. The app reaches it through scripts/local-db-proxy.ts, so it uses the
+# same @neondatabase/serverless driver. Google sign-in has its own stand-in: scripts/local-sign-in.ts.
 name: hdyogfit
 services:
   postgres:
@@ -17,22 +16,6 @@ services:
       test: ['CMD', 'pg_isready', '-U', 'postgres']
       interval: 2s
       retries: 30
-
-  neon-proxy:
-    image: ghcr.io/timowilhelm/local-neon-http-proxy:main
-    environment:
-      PG_CONNECTION_STRING: postgres://postgres:postgres@postgres:5432/hdyogfit
-    ports: ['4444:4444']
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  dex:
-    image: ghcr.io/dexidp/dex:latest
-    command: ['dex', 'serve', '/etc/dex/config.yaml']
-    ports: ['5556:5556']
-    volumes:
-      - ./docker/dex/config.yaml:/etc/dex/config.yaml:ro
 
 volumes:
   pgdata:

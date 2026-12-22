@@ -5,6 +5,7 @@
 // Uses DATABASE_URL from .env. Every step is safe to run twice.
 import { eq, sql } from 'drizzle-orm';
 import { createDatabase, type Database } from '../src/lib/server/db/client';
+import { useLocalDatabase } from './local-db';
 import {
 	batch,
 	batchSchedule,
@@ -115,13 +116,12 @@ async function seedDemo(database: Database) {
 			{ invitationId: parent.id, memberId: kabir.id }
 		]);
 	});
-	console.log(
-		'Demo data added. Sign in as owner@hdyogfit.test / password, or instructor@ / parent@.'
-	);
+	console.log('Demo data added. Sign in and pick the owner, the teacher or the parent.');
 }
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is not set');
+await useLocalDatabase(url);
 const database = createDatabase(url);
 const args = process.argv.slice(2);
 

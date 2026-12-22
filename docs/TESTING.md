@@ -1,3 +1,11 @@
+# Tests
+
+## Running them side by side
+
+`bun x playwright test` builds the app once, then runs four journeys at a time. Each worker has its own server (ports 4181 up, built and served from a temporary folder, so `bun run dev` can stay open) and database (`hdyogfit_e2e_1` up). A journey may land on any worker, so it must not rely on what another one left behind. `E2E_WORKERS=1` runs them one at a time. Tests sign in by picking a person on the local sign-in page (`scripts/local-sign-in.ts`).
+
+`bun x vitest run --project integration` runs six test files at a time, each worker on its own database (`hdyogfit_test_1` up). `TEST_WORKERS=1` runs one file at a time.
+
 # Acceptance tests
 
 Use Vitest for rules, PostgreSQL integration tests for constraints and Playwright for user journeys. Use synthetic fixtures.

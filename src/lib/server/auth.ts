@@ -3,9 +3,6 @@ import {
 	BETTER_AUTH_SECRET,
 	GOOGLE_CLIENT_ID,
 	GOOGLE_CLIENT_SECRET,
-	OIDC_CLIENT_ID,
-	OIDC_CLIENT_SECRET,
-	OIDC_DISCOVERY_URL,
 	ORIGIN
 } from '$app/env/private';
 import { betterAuth } from 'better-auth/minimal';
@@ -14,16 +11,14 @@ import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
 import { database, db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
-import { oidcPlugin, socialProviders } from '#lib/server/auth-options.ts';
+import { localSignInPlugin, socialProviders } from '#lib/server/auth-options.ts';
 import { checkLogin, claimInvitation, loadOrClaimActor } from '#lib/server/services/access.ts';
 
 const providerEnv = {
 	AUTH_PROVIDER,
 	GOOGLE_CLIENT_ID,
 	GOOGLE_CLIENT_SECRET,
-	OIDC_DISCOVERY_URL,
-	OIDC_CLIENT_ID,
-	OIDC_CLIENT_SECRET
+	ORIGIN
 };
 
 export const authProvider = AUTH_PROVIDER;
@@ -97,7 +92,7 @@ function createAuth() {
 			}
 		},
 		plugins: [
-			oidcPlugin(providerEnv),
+			localSignInPlugin(providerEnv),
 			sveltekitCookies(getRequestEvent) // make sure this is the last plugin in the array
 		]
 	});

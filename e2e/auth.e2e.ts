@@ -29,11 +29,12 @@ test('the language can be changed later in settings', async ({ page }) => {
 	await page.goto('/more/settings');
 	await page.getByText('English').click();
 	await page.getByRole('button', { name: 'सेव करें' }).click();
-	await expect(mainNav(page).getByRole('link', { name: 'Members' })).toBeVisible();
+	// Saving reloads the page; counting waits until it has settled on one menu.
+	await expect(mainNav(page).getByRole('link', { name: 'Members' })).toHaveCount(1);
 	// Put it back for the next project run.
 	await page.getByText('हिंदी').click();
 	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(mainNav(page).getByRole('link', { name: 'सदस्य' })).toBeVisible();
+	await expect(mainNav(page).getByRole('link', { name: 'सदस्य' })).toHaveCount(1);
 });
 
 test('signing out returns to the login page', async ({ page }) => {

@@ -39,7 +39,7 @@
 
 	<form method="POST" class="w-full">
 		<Button type="submit" size="xl" class="w-full">
-			{data.provider === 'oidc' ? m.login_dev() : m.login_google()}
+			{data.provider === 'local' ? m.login_dev() : m.login_google()}
 		</Button>
 	</form>
 </main>

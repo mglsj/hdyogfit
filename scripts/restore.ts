@@ -4,6 +4,7 @@ import { openBackup } from '../src/lib/server/backup';
 import { checks, verifyChecks } from '../src/lib/server/backup/checks';
 import { tables } from '../src/lib/server/backup/tables';
 import { createDatabase, type Db } from '../src/lib/server/db/client';
+import { useLocalDatabase } from './local-db';
 import { ledgerAccount } from '../src/lib/server/db/schema';
 import { CORE_ACCOUNTS } from '../src/lib/server/services/ledger';
 import { runMigrations } from './migrate';
@@ -29,6 +30,7 @@ export async function restore(
 ) {
 	const { manifest, files } = await openBackup(bytes, key);
 	report('PASS decryption and all table checksums');
+	await useLocalDatabase(url);
 	const database = createDatabase(url);
 	const before = await requireEmpty(database.db);
 	await runMigrations(url);

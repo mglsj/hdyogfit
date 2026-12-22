@@ -1,7 +1,11 @@
-import { runMigrations } from '../../../../scripts/migrate';
-import { TEST_DATABASE_URL } from './database';
+import { useLocalDatabase } from '../../../../scripts/local-db';
+import { prepareTestDatabase } from '../../../../scripts/test-databases';
+import { TEST_WORKERS, workerDatabaseUrl } from './database';
 
 /** Integration tests run against real PostgreSQL: `docker compose up -d` first. */
 export default async function setup() {
-	await runMigrations(TEST_DATABASE_URL);
+	await useLocalDatabase(workerDatabaseUrl(1));
+	await Promise.all(
+		Array.from({ length: TEST_WORKERS }, (_, i) => prepareTestDatabase(workerDatabaseUrl(i + 1)))
+	);
 }

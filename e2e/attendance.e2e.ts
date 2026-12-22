@@ -102,12 +102,13 @@ test('a class opened from the list still opens after a reload without signal', a
 	await signIn(page, 'owner');
 	await openMorning(page);
 	await expect(page.getByText('All saved')).toBeVisible();
-	// The app keeps the page and the roster on the phone once the service worker is running.
+	// The app keeps the page and the roster on the phone once the service worker is running,
+	// which then answers the reload even if it started too late to look after this visit.
 	await expect
 		.poll(() =>
 			page.evaluate(async () => {
 				await navigator.serviceWorker.ready;
-				return !!navigator.serviceWorker.controller && !!(await caches.match(location.pathname));
+				return !!(await caches.match(location.pathname));
 			})
 		)
 		.toBe(true);
