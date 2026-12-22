@@ -155,7 +155,8 @@ test('an owner opens an earlier day, finishes it and still corrects it', async (
 		.slice(0, 10);
 	await signIn(page, 'owner');
 	await page.goto('/attendance');
-	await expect(page.getByRole('button', { name: 'Next day' })).toBeDisabled();
+	// Days to come are for planning a teacher's leave.
+	await expect(page.getByRole('button', { name: 'Next day' })).toBeEnabled();
 	await page.getByLabel('Day', { exact: true }).fill(day);
 	await page.getByLabel('Day', { exact: true }).press('Enter');
 	await expect(page).toHaveURL(new RegExp(`date=${day}`));
@@ -221,7 +222,7 @@ test('a class on Home opens its attendance', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Morning' })).toBeVisible();
 });
 
-test('changing the day keeps the page and only the class list waits', async ({ page }) => {
+test('changing the day keeps the page and only the classes and teachers wait', async ({ page }) => {
 	await signIn(page, 'owner');
 	await page.goto('/attendance');
 	await expect(page.getByRole('link', { name: /Morning/ })).toBeVisible();
@@ -239,7 +240,7 @@ test('changing the day keeps the page and only the class list waits', async ({ p
 
 	await page.getByRole('button', { name: 'Previous day' }).click();
 	await expect(day).not.toHaveValue(before);
-	await expect(page.locator('[data-page-pending]')).toBeAttached();
+	await expect(page.locator('[data-page-pending]')).toHaveCount(2);
 	await expect(page.getByRole('link', { name: /Morning/ })).toHaveCount(0);
 	expect(await picker!.evaluate((node) => node.isConnected)).toBe(true);
 

@@ -436,5 +436,4 @@ export const periodText = (from: string, to: string) =>
 
 /** What a custom cell snippet receives from ReportTable. */
 export type CellArgs = { column: Column; row: Record<string, CellValue>; text: string };
-export type SelectChange = Event & { currentTarget: HTMLSelectElement };
 export type InputChange = Event & { currentTarget: HTMLInputElement };

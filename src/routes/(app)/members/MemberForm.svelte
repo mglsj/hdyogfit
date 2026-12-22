@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PhoneDigits from '#lib/components/app/PhoneDigits.svelte';
@@ -159,18 +159,13 @@
 		<div class="grid gap-6 @md:grid-cols-2">
 			<Field.Field data-invalid={f.defaultBatchId.issues() ? true : undefined}>
 				<Field.Label for="defaultBatchId">{m.form_batch()}</Field.Label>
-				<NativeSelect
-					autocomplete="off"
+				<SelectMenu
 					id="defaultBatchId"
 					aria-describedby={f.defaultBatchId.issues() ? 'defaultBatchId-error' : undefined}
-					class="w-full"
 					{...f.defaultBatchId.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each options.batches as batch (batch.id)}
-						<NativeSelectOption value={batch.id}>{batch.name}</NativeSelectOption>
-					{/each}
-				</NativeSelect>
+					empty={m.choose()}
+					options={options.batches.map((b) => ({ value: b.id, label: b.name }))}
+				/>
 				<Field.Error id="defaultBatchId-error" errors={f.defaultBatchId.issues()} />
 			</Field.Field>
 
@@ -276,18 +271,13 @@
 		{:else if familyKind === 'existing'}
 			<Field.Field>
 				<Field.Label for="familyId">{m.family_choose()}</Field.Label>
-				<NativeSelect
-					autocomplete="off"
+				<SelectMenu
 					id="familyId"
 					aria-describedby={f.familyId.issues() ? 'familyId-error' : undefined}
-					class="w-full"
 					{...f.familyId.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each options.families as family (family.id)}
-						<NativeSelectOption value={family.id}>{family.name}</NativeSelectOption>
-					{/each}
-				</NativeSelect>
+					empty={m.choose()}
+					options={options.families.map((family) => ({ value: family.id, label: family.name }))}
+				/>
 				<Field.Error id="familyId-error" errors={f.familyId.issues()} />
 			</Field.Field>
 		{/if}

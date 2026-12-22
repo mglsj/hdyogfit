@@ -37,7 +37,7 @@
 		email: member.email ?? '',
 		gender: member.gender ?? '',
 		address: member.address ?? '',
-		...(profile.canSeeNotes ? { privateNote: member.privateNote ?? '' } : {})
+		privateNote: member.privateNote ?? ''
 	});
 </script>
 

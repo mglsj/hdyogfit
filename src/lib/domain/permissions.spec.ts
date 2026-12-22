@@ -20,10 +20,16 @@ describe('can', () => {
 		expect(can(parent, 'member.register')).toBe(false);
 	});
 
-	it('keeps member records away from instructors, who only take attendance', () => {
-		expect(can(instructor, 'member.view', morningAdult)).toBe(false);
-		expect(can(instructor, 'member.view', child)).toBe(false);
-		expect(can(owner, 'member.view', child)).toBe(true);
+	it('shows instructors the people and health notes of their own batches only', () => {
+		for (const action of ['member.view', 'member.privateNotes'] as const) {
+			expect(can(instructor, action, morningAdult)).toBe(true);
+			expect(can(instructor, action, child)).toBe(false);
+			expect(can(instructor, action, { memberId: 'm-none', defaultBatchId: null })).toBe(false);
+			expect(can(instructor, action)).toBe(false);
+			expect(can(owner, action, child)).toBe(true);
+		}
+		expect(can(instructor, 'member.browse')).toBe(true);
+		expect(can(parent, 'member.browse')).toBe(false);
 	});
 
 	it('lets a client see only members they were explicitly granted', () => {
@@ -31,10 +37,10 @@ describe('can', () => {
 		expect(can(parent, 'member.view', morningAdult)).toBe(false);
 	});
 
-	it('keeps health notes, editing and studio settings with owners only', () => {
+	it('keeps editing, teachers’ records and studio settings with owners only', () => {
 		for (const action of [
 			'member.edit',
-			'member.privateNotes',
+			'teachers.manage',
 			'access.manage',
 			'schedule.manage',
 			'packages.manage',
@@ -58,6 +64,10 @@ describe('can', () => {
 		expect(can(superadmin, 'finance.view')).toBe(true);
 	});
 
+	it('never shows a family health notes', () => {
+		expect(can(parent, 'member.privateNotes', child)).toBe(false);
+	});
+
 	it('denies a member-scoped action when no member is given', () => {
 		expect(can(parent, 'member.view')).toBe(false);
 	});
@@ -69,6 +79,17 @@ describe('can: attendance and billing', () => {
 		expect(can(instructor, 'attendance.mark', undefined, 'morning')).toBe(true);
 		expect(can(instructor, 'attendance.mark', undefined, 'evening')).toBe(false);
 		expect(can(parent, 'attendance.mark', undefined, 'evening')).toBe(false);
+	});
+
+	it('lets an instructor standing in take that class on that day only', () => {
+		const standIn: Actor = {
+			...instructor,
+			standIns: [{ batchId: 'evening', date: '2026-06-02' }]
+		};
+		expect(can(standIn, 'attendance.mark', undefined, 'evening', '2026-06-02')).toBe(true);
+		expect(can(standIn, 'attendance.mark', undefined, 'evening', '2026-06-03')).toBe(false);
+		expect(can(standIn, 'attendance.mark', undefined, 'evening')).toBe(false);
+		expect(can(standIn, 'member.view', child)).toBe(false);
 	});
 
 	it('keeps renewals, memberships and charges with owners', () => {

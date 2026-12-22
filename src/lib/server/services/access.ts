@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
+	classTeacher,
 	batch,
 	invitation,
 	invitationMember,
@@ -227,7 +228,15 @@ export async function loadActor(db: Db, userId: string): Promise<Actor | null> {
 		batchIds: [],
 		memberIds: []
 	};
-	if (profile.role === 'instructor') actor.batchIds = await batchIdsForInstructor(db, userId);
+	if (profile.role === 'instructor') {
+		[actor.batchIds, actor.standIns] = await Promise.all([
+			batchIdsForInstructor(db, userId),
+			db
+				.select({ batchId: classTeacher.batchId, date: classTeacher.date })
+				.from(classTeacher)
+				.where(eq(classTeacher.standInUserId, userId))
+		]);
+	}
 	if (profile.role === 'client') {
 		const visible = await db
 			.select({ id: member.id })

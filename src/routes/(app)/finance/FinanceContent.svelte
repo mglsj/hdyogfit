@@ -16,7 +16,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import ReasonDialog from '#lib/components/app/ReasonDialog.svelte';
 	import Section from '#lib/components/app/Section.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDate, formatMonth } from '#lib/format.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -219,6 +219,7 @@
 					</Item.Title>
 					<Item.Description>
 						{formatDate(e.spentOn)} · {e.method === 'cash' ? m.method_cash() : m.method_bank()}
+						{#if e.forMonth}· {m.expense_pay_for({ month: formatMonth(e.forMonth) })}{/if}
 						{#if e.reversedAt}· {m.money_undone()}{/if}
 					</Item.Description>
 				</Item.Content>

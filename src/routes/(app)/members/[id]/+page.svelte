@@ -68,7 +68,7 @@
 		{/if}
 		<Section title={m.member_details()}>
 			<dl class="grid gap-x-6 gap-y-3 rounded-xl border bg-card p-4 @md:grid-cols-2">
-				{#each [m.form_phone(), m.form_gender(), m.form_batch(), m.form_joining(), m.form_dob(), m.form_email(), m.form_address()] as label (label)}
+				{#each data.role === 'owner' ? [m.form_phone(), m.form_gender(), m.form_batch(), m.form_joining(), m.form_dob(), m.form_email(), m.form_address()] : [m.form_gender(), m.form_batch(), m.form_joining(), m.member_age_label()] as label (label)}
 					<div>
 						<dt class="text-sm text-muted-foreground">{label}</dt>
 						<dd><Skeleton class="my-1 h-4 w-32" /></dd>

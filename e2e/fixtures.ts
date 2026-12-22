@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Locator } from '@playwright/test';
 import type { Database } from '../src/lib/server/db/client';
 import {
 	batch,
@@ -167,4 +167,11 @@ export function isStudioSunday() {
 		weekday: 'short'
 	}).format(new Date());
 	return weekday === 'Sun';
+}
+
+/** Picks an option from a drop-down list by what it says. */
+export async function choose(list: Locator, option: string | RegExp) {
+	await list.click();
+	await list.page().getByRole('option', { name: option, exact: true }).click();
+	await expect(list).toHaveText(option);
 }

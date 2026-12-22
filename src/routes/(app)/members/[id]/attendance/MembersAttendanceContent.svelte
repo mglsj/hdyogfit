@@ -16,7 +16,10 @@
 	import { fixAttendance, getMemberAttendance } from './attendance.remote';
 	import type { PageProps } from './$types';
 
-	let { params }: Pick<PageProps, 'params'> = $props();
+	let { data, params }: Pick<PageProps, 'data' | 'params'> = $props();
+
+	/** Teachers look; only owners change a day. */
+	const owner = $derived(data.role === 'owner');
 
 	const thisMonth = studioToday().slice(0, 7);
 	const month = $derived.by(() => {
@@ -70,10 +73,10 @@
 	{@const record = await recordQuery}
 	<p class="mb-4 text-base text-muted-foreground">
 		{m.portal_month_summary({ present: record.present, absent: record.absent })}
-		{#if !record.locked}· {m.attcal_tap_hint()}{/if}
+		{#if owner && !record.locked}· {m.attcal_tap_hint()}{/if}
 	</p>
 
-	{#if record.locked}
+	{#if owner && record.locked}
 		<Alert.Root class="mb-4">
 			<Lock aria-hidden="true" />
 			<Alert.Description>{m.attcal_fix_locked()}</Alert.Description>
@@ -86,7 +89,7 @@
 	today={studioToday()}
 	days={record?.days}
 	onMonth={showMonth}
-	onPick={!record || record.locked
+	onPick={!owner || !record || record.locked
 		? undefined
 		: (date: string) => {
 				problem = null;

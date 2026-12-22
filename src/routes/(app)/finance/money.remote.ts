@@ -9,6 +9,7 @@ import { formIssues, guard, guardCall, requireActor, ruleMessage } from '#lib/se
 import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
 import { saveStudioDetails, studioDetails } from '#lib/server/services/studio.ts';
 import { authorize } from '#lib/server/services/errors.ts';
+import { listTeachers } from '#lib/server/services/teachers.ts';
 import {
 	addExpenseCategory,
 	dueReminders,
@@ -261,8 +262,9 @@ export const giveRefund = command(
 export const getExpenseSetup = query(async () => {
 	const actor = requireActor();
 	await guardCall(() => authorize(actor, 'billing.manage'));
-	const [categories, reminders] = await Promise.all([
+	const [categories, teachers, reminders] = await Promise.all([
 		expenseCategories(db),
+		listTeachers(db, actor),
 		db
 			.select({
 				id: expenseReminder.id,
@@ -276,7 +278,7 @@ export const getExpenseSetup = query(async () => {
 			.innerJoin(ledgerAccount, eq(ledgerAccount.id, expenseReminder.accountId))
 			.orderBy(asc(expenseReminder.dayOfMonth))
 	]);
-	return { today: studioToday(), categories, reminders };
+	return { today: studioToday(), categories, teachers, reminders };
 });
 
 const expenseSchema = v.object({
@@ -287,7 +289,10 @@ const expenseSchema = v.object({
 	method: v.picklist(['cash', 'bank']),
 	payee: v.optional(v.string(), ''),
 	note: v.optional(v.string(), ''),
-	reminderId: v.optional(v.string(), '')
+	reminderId: v.optional(v.string(), ''),
+	/** Filled in when this is a teacher's pay. */
+	teacherUserId: v.optional(v.string(), ''),
+	forMonth: v.optional(v.string(), '')
 });
 
 export const addExpense = form(expenseSchema, async (input, issue) => {
@@ -305,7 +310,9 @@ export const addExpense = form(expenseSchema, async (input, issue) => {
 				method: input.method,
 				payee: input.payee,
 				note: input.note,
-				reminderId: input.reminderId || null
+				reminderId: input.reminderId || null,
+				teacherUserId: input.teacherUserId || null,
+				forMonth: input.forMonth || null
 			}),
 		formIssues(issue, expenseSchema, { amountPaise: 'amount' })
 	);

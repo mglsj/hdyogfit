@@ -60,14 +60,17 @@
 			due
 		})
 	);
-	const batchesQuery = getMemberBatches();
-	const batches = $derived(batchesQuery.current ?? []);
+	const owner = $derived(data.role === 'owner');
+	const batchesQuery = $derived(owner ? getMemberBatches() : null);
+	const batches = $derived(batchesQuery?.current ?? []);
 	const batch = $derived(batches.find((b) => b.id === batchId));
 	const count = (n: number) => (n === 1 ? m.members_one() : m.members_count({ count: n }));
 	// Tapping a filter answers at once with a fresh outline; typing keeps the last list.
 	const filters = $derived(
 		[status, batchId, category?.value, gender?.value, due].map(String).join(' ')
 	);
+	/** Teachers search their own batches by name; phone numbers are for owners. */
+	const searchLabel = $derived(owner ? m.members_search() : m.members_search_name());
 	let open = $state(false);
 
 	type FilterKey = 'status' | 'batch' | 'category' | 'gender';
@@ -79,7 +82,6 @@
 		}
 		void goto(url, { replace: true, reset: false });
 	}
-	const canAdd = $derived(data.role === 'owner');
 </script>
 
 <search class="relative mb-4" aria-busy={membersQuery.loading}>
@@ -96,8 +98,8 @@
 		autocorrect="off"
 		enterkeyhint="search"
 		type="search"
-		placeholder={m.members_search()}
-		aria-label={m.members_search()}
+		placeholder={searchLabel}
+		aria-label={searchLabel}
 		bind:value={search}
 		oninput={onSearch}
 		class="min-h-12 pl-10"
@@ -146,74 +148,78 @@
 	</Toggle>
 {/snippet}
 
-<div class="flex items-center gap-2">
-	<Sheet.Root bind:open>
-		<Sheet.Trigger>
-			{#snippet child({ props })}
-				<Button {...props} variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
-					<SlidersHorizontal aria-hidden="true" data-icon="inline-start" />{m.members_filters()}
-				</Button>
-			{/snippet}
-		</Sheet.Trigger>
-		<Sheet.Content side="bottom" showCloseButton={false} class="max-h-[90dvh] rounded-t-xl">
-			<Sheet.Header>
-				<Sheet.Title>{m.members_filters()}</Sheet.Title>
-				<Sheet.Description aria-live="polite">
-					{membersQuery.current ? count(membersQuery.current.length) : m.loading()}
-				</Sheet.Description>
-			</Sheet.Header>
-			<div class="flex flex-col items-start gap-5 overflow-y-auto px-4 py-1">
-				{@render choices('status', m.col_status(), status, statuses)}
-				{@render choices('batch', m.col_batch(), batchId ?? '', [
-					{ value: '', label: m.filter_all() },
-					...batches.map((b) => ({ value: b.id, label: b.name }))
-				])}
-				{@render choices('category', m.form_category(), category?.value ?? '', [
-					{ value: '', label: m.filter_all() },
-					...categories
-				])}
-				{@render choices('gender', m.form_gender(), gender?.value ?? '', [
-					{ value: '', label: m.filter_all() },
-					...genders
-				])}
-				{@render dueChip()}
-			</div>
-			<Sheet.Footer class="flex-row flex-wrap pb-[max(1rem,env(safe-area-inset-bottom))]">
-				<Button
-					variant="outline"
-					class="min-h-12 flex-1"
-					onclick={() => update({ status: '', batch: '', category: '', gender: '', due: '' })}
-				>
-					{m.members_reset()}
-				</Button>
-				<Button class="min-h-12 flex-1" onclick={() => (open = false)}>{m.members_show()}</Button>
-			</Sheet.Footer>
-		</Sheet.Content>
-	</Sheet.Root>
-	<!-- One row to swipe; it runs to the screen edge so the cut-off chip shows there is more. -->
-	<div
-		class="no-scrollbar flex min-w-0 gap-2 overflow-x-auto p-1 max-md:-mr-[min(4vw,1rem)] max-md:pr-[min(4vw,1rem)]"
-	>
-		{@render choices('status', m.col_status(), status, statuses, true)}
-		{#each [{ key: 'batch', label: batch?.name }, { key: 'category', label: category?.label }, { key: 'gender', label: gender?.label }] as chip (chip.key)}
-			{#if chip.label}
-				<Toggle
-					variant="outline"
-					pressed
-					class="min-h-12 shrink-0 rounded-full px-3"
-					onPressedChange={() => update({ [chip.key]: '' })}
-				>
-					<Check aria-hidden="true" />{chip.label}
-				</Toggle>
-			{/if}
-		{/each}
-		{@render dueChip()}
-		<Button href="/members/missing" variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
-			{m.missing_title()}
-		</Button>
+{#if owner}
+	<div class="flex items-center gap-2">
+		<Sheet.Root bind:open>
+			<Sheet.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
+						<SlidersHorizontal aria-hidden="true" data-icon="inline-start" />{m.members_filters()}
+					</Button>
+				{/snippet}
+			</Sheet.Trigger>
+			<Sheet.Content side="bottom" showCloseButton={false} class="max-h-[90dvh] rounded-t-xl">
+				<Sheet.Header>
+					<Sheet.Title>{m.members_filters()}</Sheet.Title>
+					<Sheet.Description aria-live="polite">
+						{membersQuery.current ? count(membersQuery.current.length) : m.loading()}
+					</Sheet.Description>
+				</Sheet.Header>
+				<div class="flex flex-col items-start gap-5 overflow-y-auto px-4 py-1">
+					{@render choices('status', m.col_status(), status, statuses)}
+					{@render choices('batch', m.col_batch(), batchId ?? '', [
+						{ value: '', label: m.filter_all() },
+						...batches.map((b) => ({ value: b.id, label: b.name }))
+					])}
+					{@render choices('category', m.form_category(), category?.value ?? '', [
+						{ value: '', label: m.filter_all() },
+						...categories
+					])}
+					{@render choices('gender', m.form_gender(), gender?.value ?? '', [
+						{ value: '', label: m.filter_all() },
+						...genders
+					])}
+					{@render dueChip()}
+				</div>
+				<Sheet.Footer class="flex-row flex-wrap pb-[max(1rem,env(safe-area-inset-bottom))]">
+					<Button
+						variant="outline"
+						class="min-h-12 flex-1"
+						onclick={() => update({ status: '', batch: '', category: '', gender: '', due: '' })}
+					>
+						{m.members_reset()}
+					</Button>
+					<Button class="min-h-12 flex-1" onclick={() => (open = false)}>{m.members_show()}</Button>
+				</Sheet.Footer>
+			</Sheet.Content>
+		</Sheet.Root>
+		<!-- One row to swipe; it runs to the screen edge so the cut-off chip shows there is more. -->
+		<div
+			class="no-scrollbar flex min-w-0 gap-2 overflow-x-auto p-1 max-md:-mr-[min(4vw,1rem)] max-md:pr-[min(4vw,1rem)]"
+		>
+			{@render choices('status', m.col_status(), status, statuses, true)}
+			{#each [{ key: 'batch', label: batch?.name }, { key: 'category', label: category?.label }, { key: 'gender', label: gender?.label }] as chip (chip.key)}
+				{#if chip.label}
+					<Toggle
+						variant="outline"
+						pressed
+						class="min-h-12 shrink-0 rounded-full px-3"
+						onPressedChange={() => update({ [chip.key]: '' })}
+					>
+						<Check aria-hidden="true" />{chip.label}
+					</Toggle>
+				{/if}
+			{/each}
+			{@render dueChip()}
+			<Button href="/members/missing" variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
+				{m.missing_title()}
+			</Button>
+		</div>
 	</div>
-</div>
-<LoadProblem of={batchesQuery} />
+	{#if batchesQuery}<LoadProblem of={batchesQuery} />{/if}
+{:else}
+	{@render choices('status', m.col_status(), status, statuses, true)}
+{/if}
 
 <PageBoundary key={filters}>
 	{#snippet skeleton()}
@@ -236,7 +242,7 @@
 	</div>
 </PageBoundary>
 
-{#if canAdd}
+{#if owner}
 	<!-- Phones: always-visible add button, above the bottom bar -->
 	<Button
 		href="/members/new"

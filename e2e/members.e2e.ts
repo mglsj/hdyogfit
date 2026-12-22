@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './fixtures';
+import { signIn, choose } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
 	await signIn(page, 'owner');
@@ -11,7 +11,7 @@ test('an owner registers a senior with just the basic details', async ({ page },
 	await page.getByRole('link', { name: 'Add member' }).filter({ visible: true }).first().click();
 	await page.getByLabel('Full name').fill(name);
 	await page.getByLabel('Mobile number').fill('9876543210');
-	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
+	await choose(page.getByLabel('Usual batch'), 'Morning');
 	await page.getByRole('button', { name: 'Save' }).click();
 
 	// Straight on to how they pay.
@@ -42,11 +42,11 @@ test('a kid needs a guardian before they can be saved', async ({ page }, testInf
 	await page.getByLabel('Kids', { exact: true }).check();
 	// Kids have no number or email of their own; their guardians do.
 	await expect(page.getByLabel('Mobile number')).toHaveCount(0);
-	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await choose(page.getByLabel('Usual batch'), 'Evening');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('A kid needs a guardian')).toBeVisible();
 
-	await page.getByLabel('Choose the guardian').selectOption({ label: 'Meera Mehta' });
+	await choose(page.getByLabel('Choose the guardian'), 'Meera Mehta');
 	await page.getByLabel('Relation (for example: mother)').fill('mother');
 	await page.getByRole('button', { name: 'Save' }).click();
 	// A new member goes straight on to their fee plan, which can wait.
@@ -61,7 +61,7 @@ test('a wrong mobile number is pointed out next to the field', async ({ page }) 
 	await page.goto('/members/new');
 	await page.getByLabel('Full name').fill('Typo Person');
 	await page.getByLabel('Mobile number').fill('12345');
-	await page.getByLabel('Usual batch').selectOption({ label: 'Morning' });
+	await choose(page.getByLabel('Usual batch'), 'Morning');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Enter a 10-digit mobile number')).toBeVisible();
 	await expect(page.getByLabel('Mobile number')).toHaveAttribute('aria-invalid', 'true');
@@ -91,7 +91,7 @@ test('an adult’s emergency contact can be another member, whose page opens fro
 	const name = `Contact Chandan ${testInfo.project.name}`;
 	await page.goto('/members/new');
 	await page.getByLabel('Full name').fill(name);
-	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await choose(page.getByLabel('Usual batch'), 'Evening');
 	await page.getByRole('button', { name: 'Add an emergency contact' }).click();
 	const contact = page.getByRole('group', { name: 'Emergency contact', exact: true }).first();
 	await contact.getByText('Someone else').click();
@@ -99,11 +99,11 @@ test('an adult’s emergency contact can be another member, whose page opens fro
 	await contact.getByLabel('Emergency contact mobile').fill('9111111111');
 	await expect(contact.getByText('Meera Mehta has this number')).toBeVisible();
 	await contact.getByRole('button', { name: 'Use their details' }).click();
-	await expect(contact.getByLabel('Choose the member')).toHaveValue(/.+/);
+	await expect(contact.getByLabel('Choose the member')).toHaveText('Meera Mehta');
 	await contact.getByLabel('Relation').fill('sister');
 	// An emergency contact never becomes a kid's guardian, who could sign in to see them.
 	await page.getByLabel('Kids', { exact: true }).check();
-	await expect(page.getByLabel('Choose the guardian')).toHaveValue('');
+	await expect(page.getByLabel('Choose the guardian')).toHaveText(/^Choose/);
 	await page.getByLabel('Adults', { exact: true }).check();
 	await expect(contact.getByLabel('Relation')).toHaveValue('sister');
 	await page.getByRole('button', { name: 'Save' }).click();
@@ -120,7 +120,7 @@ test('a contact who is a member is pointed out, and can be linked', async ({ pag
 	await page.goto('/members/new');
 	await page.getByLabel('Full name').fill(name);
 	await page.getByLabel('Kids', { exact: true }).check();
-	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await choose(page.getByLabel('Usual batch'), 'Evening');
 	const guardian = page.getByRole('group', { name: 'Guardian', exact: true }).first();
 	await guardian.getByLabel('Someone else').check();
 	await guardian.getByLabel('Guardian name').fill('Meera');
@@ -148,7 +148,7 @@ test('a kid keeps every guardian, and what is missing can be filled in', async (
 	await page.goto('/members/new');
 	await page.getByLabel('Full name').fill(name);
 	await page.getByLabel('Kids', { exact: true }).check();
-	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	await choose(page.getByLabel('Usual batch'), 'Evening');
 	const first = page.getByRole('group', { name: 'Guardian', exact: true }).first();
 	await first.getByLabel('Someone else').check();
 	await first.getByLabel('Guardian name').fill('Ravi Rao');

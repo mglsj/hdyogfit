@@ -10,6 +10,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
+	import { formatMonth } from '#lib/format.ts';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { methodLabel } from '#lib/components/app/money.ts';
@@ -18,6 +20,11 @@
 	import { addExpense, getExpenseSetup, newCategory } from '../money.remote';
 
 	const today = studioToday();
+	/** Pay is for this month or one of the last twelve. */
+	const months = Array.from({ length: 13 }, (_, i) => {
+		const [year, month] = today.split('-').map(Number);
+		return new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7);
+	});
 	const setupQuery = getExpenseSetup();
 	const setup = $derived(setupQuery.current);
 	const wanted = $derived(page.url.searchParams.get('reminder'));
@@ -109,6 +116,35 @@
 			{/if}
 		</div>
 
+		{#if setup?.teachers.length}
+			<Field.Group>
+				<Field.Field data-invalid={f.teacherUserId.issues() ? true : undefined}>
+					<Field.Label for="teacher">{m.expense_teacher()}</Field.Label>
+					<SelectMenu
+						id="teacher"
+						aria-describedby={f.teacherUserId.issues() ? 'teacher-error' : undefined}
+						{...f.teacherUserId.as('select')}
+						empty={m.expense_teacher_none()}
+						options={setup.teachers.map((t) => ({ value: t.userId, label: t.name }))}
+					/>
+					<Field.Error id="teacher-error" errors={f.teacherUserId.issues()} />
+				</Field.Field>
+				{#if f.teacherUserId.value()}
+					<Field.Field data-invalid={f.forMonth.issues() ? true : undefined}>
+						<Field.Label for="forMonth">{m.expense_for_month()}</Field.Label>
+						<SelectMenu
+							id="forMonth"
+							aria-describedby={f.forMonth.issues() ? 'forMonth-error' : undefined}
+							{...f.forMonth.as('select', '')}
+							empty={m.choose()}
+							options={months.map((month) => ({ value: month, label: formatMonth(month) }))}
+						/>
+						<Field.Error id="forMonth-error" errors={f.forMonth.issues()} />
+					</Field.Field>
+				{/if}
+			</Field.Group>
+		{/if}
+
 		<Field.Group>
 			<Field.Field data-invalid={f.amount.issues() ? true : undefined}>
 				<Field.Label for="amount">{m.expense_amount()}</Field.Label>
@@ -149,20 +185,23 @@
 				<Field.Error id="spentOn-error" errors={f.spentOn.issues()} />
 			</Field.Field>
 
-			<Field.Field>
-				<Field.Label for="payee">
-					{m.expense_payee()} <span class="text-muted-foreground">({m.optional()})</span>
-				</Field.Label>
-				<Input
-					autocomplete="off"
-					enterkeyhint="next"
-					id="payee"
-					aria-describedby={f.payee.issues() ? 'payee-error' : undefined}
-					class="min-h-12 text-base"
-					{...f.payee.as('text', reminder?.title ?? '')}
-				/>
-				<Field.Error id="payee-error" errors={f.payee.issues()} />
-			</Field.Field>
+			<!-- A teacher's pay is always paid to that teacher. -->
+			{#if !f.teacherUserId.value()}
+				<Field.Field>
+					<Field.Label for="payee">
+						{m.expense_payee()} <span class="text-muted-foreground">({m.optional()})</span>
+					</Field.Label>
+					<Input
+						autocomplete="off"
+						enterkeyhint="next"
+						id="payee"
+						aria-describedby={f.payee.issues() ? 'payee-error' : undefined}
+						class="min-h-12 text-base"
+						{...f.payee.as('text', reminder?.title ?? '')}
+					/>
+					<Field.Error id="payee-error" errors={f.payee.issues()} />
+				</Field.Field>
+			{/if}
 
 			<Field.Field>
 				<Field.Label for="note">

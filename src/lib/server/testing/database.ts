@@ -26,6 +26,7 @@ export function testDatabase(): Database {
 }
 
 const TABLES = [
+	'class_teacher',
 	'import_link',
 	'import_decision',
 	'import_row',

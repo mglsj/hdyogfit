@@ -10,6 +10,7 @@ import {
 	listMembers,
 	listMissingDetails,
 	memberFormChoices,
+	membersOfTeacher,
 	registerMember,
 	setMemberStatus,
 	updateMember,
@@ -30,6 +31,10 @@ export const getMembers = query(
 	}),
 	async (filter) => {
 		const actor = requireActor();
+		if (actor.role === 'instructor') {
+			const { search, status = 'active' } = filter;
+			return membersOfTeacher(db, actor, { search, status });
+		}
 		if (!can(actor, 'member.register')) error(403);
 		// The list shows active people unless someone picks Inactive.
 		return listMembers(db, actor, {
@@ -52,14 +57,15 @@ export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) =
 	const actor = requireActor();
 	const [found, studio] = await Promise.all([
 		getMember(db, actor, id),
-		actor.role === 'client' ? null : studioDetails(db)
+		can(actor, 'member.edit') ? studioDetails(db) : null
 	]);
 	if (!found) error(404);
 	return {
 		member: found,
 		studioName: studio ? studio.name || 'Heeradhan YogFit' : null,
 		canEdit: can(actor, 'member.edit'),
-		canSeeNotes: can(actor, 'member.privateNotes'),
+		/** Teachers get part of the record, so the page leaves out the rows they don't. */
+		partial: actor.role === 'instructor',
 		today: studioToday()
 	};
 });
@@ -85,7 +91,7 @@ export const getMemberFormOptions = query(async () => {
 	return {
 		today,
 		...(await guard(() => memberFormChoices(db, actor, today))),
-		canWriteNotes: can(actor, 'member.privateNotes')
+		canWriteNotes: can(actor, 'member.edit')
 	};
 });
 

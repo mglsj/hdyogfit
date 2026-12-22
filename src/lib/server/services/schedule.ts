@@ -1,6 +1,13 @@
 import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
-import { attendance, batch, batchSchedule, calendarException, classSession } from '../db/schema';
+import {
+	attendance,
+	batch,
+	batchSchedule,
+	calendarException,
+	classSession,
+	classTeacher
+} from '../db/schema';
 import {
 	sessionsOn,
 	type BatchPlan,
@@ -199,6 +206,7 @@ export async function addCalendarException(
 			if (planned.some((c) => c.batchId === input.batchId)) {
 				throw new RuleError('extra_day_taken', 'date');
 			}
+			if (input.batchId) await forgetTeacher(tx, input.batchId, input.date);
 		}
 		// It would be silently ignored: a class moved here is still held, and one moved away isn't.
 		const [moved] = await tx
@@ -254,6 +262,14 @@ export async function lockTimetable(tx: Db, batchId: string, reason: 'mark' | 'c
 async function lockCalendar(tx: Db, batchId: string | null) {
 	await tx.execute(sql`select pg_advisory_xact_lock(hashtext('calendar'))`);
 	if (batchId) await lockTimetable(tx, batchId, 'change');
+}
+
+/** A new class on a day without one starts with no teacher marked, whatever was there before. */
+async function forgetTeacher(tx: Db, batchId: string, date: StudioDate) {
+	if ((await classLookup(tx, [date]))(batchId, date) !== 'none') return;
+	await tx
+		.delete(classTeacher)
+		.where(and(eq(classTeacher.batchId, batchId), eq(classTeacher.date, date)));
 }
 
 /**
@@ -368,6 +384,7 @@ export async function moveClass(
 		// An extra class may have been held there and then taken off the calendar.
 		await clearDay(tx, batchId, toDate, new RuleError('move_day_marked', 'toDate'));
 
+		await forgetTeacher(tx, batchId, toDate);
 		const startTime = input.startTime || old.startTime;
 		const endTime = input.endTime || old.endTime;
 		checkTimes(startTime, endTime);
@@ -490,6 +507,27 @@ export function plannedClasses(
 
 export async function classesOn(db: Db, date: StudioDate): Promise<StudioClass[]> {
 	return (await classesOnDates(db, [date])).get(date) ?? [];
+}
+
+/**
+ * Tells whether a batch has a class on any of the given dates: held or to be held ('expected'),
+ * cancelled ('closed') or none. A finished class was held, whatever the calendar says since.
+ */
+export async function classLookup(db: Db, dates: StudioDate[]) {
+	if (!dates.length) return () => 'none' as const;
+	const [schedule, held] = await Promise.all([
+		classesOnDates(db, dates),
+		db
+			.select({ date: classSession.date, batchId: classSession.batchId })
+			.from(classSession)
+			.where(and(eq(classSession.status, 'closed'), inArray(classSession.date, dates)))
+	]);
+	return (batchId: string, date: StudioDate) => {
+		if (held.some((s) => s.batchId === batchId && s.date === date)) return 'expected' as const;
+		const planned = schedule.get(date)?.find((c) => c.batchId === batchId);
+		if (!planned) return 'none' as const;
+		return planned.status === 'cancelled' ? ('closed' as const) : ('expected' as const);
+	};
 }
 
 /** Batch ids an instructor teaches. */

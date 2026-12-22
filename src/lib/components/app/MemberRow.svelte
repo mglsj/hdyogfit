@@ -10,8 +10,7 @@
 	let {
 		member,
 		detail,
-		trailing,
-		link = true
+		trailing
 	}: {
 		member: {
 			id: string;
@@ -22,8 +21,6 @@
 		};
 		detail?: string | null;
 		trailing?: Snippet;
-		/** Off for people who can't open the member's page. */
-		link?: boolean;
 	} = $props();
 
 	const category = $derived(categoryLabel[member.category]());
@@ -33,11 +30,7 @@
 
 <Item.Root variant="outline" class={['flex-nowrap bg-card', inactive && 'opacity-60']}>
 	{#snippet child({ props })}
-		<svelte:element
-			this={link ? 'a' : 'div'}
-			href={link ? `/members/${member.id}` : undefined}
-			{...props}
-		>
+		<a href="/members/{member.id}" {...props}>
 			<Item.Media>
 				<Avatar.Root aria-hidden="true" class="size-12 @max-xs:size-9">
 					<Avatar.Fallback
@@ -59,9 +52,7 @@
 				</Item.Content>
 				{@render trailing?.()}
 			</div>
-			{#if link}
-				<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
-			{/if}
-		</svelte:element>
+			<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
+		</a>
 	{/snippet}
 </Item.Root>

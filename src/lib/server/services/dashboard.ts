@@ -5,7 +5,7 @@ import { addDays } from '#lib/format.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import { monthOf } from '#lib/domain/ledger.ts';
 import { categoryReviewDue, daysUntilBirthday } from '#lib/domain/members.ts';
-import type { Actor } from '#lib/domain/permissions.ts';
+import { can, type Actor } from '#lib/domain/permissions.ts';
 import { classesWithMarking } from './attendance';
 import { upcomingRenewals } from './attention';
 import { authorize } from './errors';
@@ -48,7 +48,9 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 	]);
 	const sees = (batchId: string | null) =>
 		actor.role === 'owner' || batchId === null || actor.batchIds.includes(batchId);
-	const visibleClasses = classes.filter((c) => sees(c.batchId));
+	const visibleClasses = classes.filter((c) =>
+		can(actor, 'attendance.mark', undefined, c.batchId, today)
+	);
 	const monthAgo = addDays(today, -30);
 
 	// For each person who came this week: their first visit this week and the visit before it.
@@ -86,7 +88,10 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 	return {
 		classes: visibleClasses.map((c) => ({
 			...c,
-			memberCount: active.filter((m) => m.batchId === c.batchId).length
+			// Standing in for another teacher shows the class, not who belongs to it.
+			memberCount: sees(c.batchId)
+				? active.filter((m) => m.batchId === c.batchId).length
+				: undefined
 		})),
 		birthdays: active
 			.filter((m) => m.dateOfBirth)

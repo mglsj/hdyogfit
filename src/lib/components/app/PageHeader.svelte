@@ -3,7 +3,7 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { goBack } from '#lib/navigation/history.svelte.ts';
-	import { headerExtra } from '#lib/components/app/header-slot.ts';
+	import { headerSlots } from '#lib/components/app/header-slot.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 
@@ -21,7 +21,7 @@
 		actions?: Snippet;
 	} = $props();
 
-	const extra = headerExtra();
+	const slots = $derived(headerSlots());
 	let height = $state(0);
 	let scrolled = $state(false);
 
@@ -44,10 +44,13 @@
 <header
 	bind:clientHeight={height}
 	class={cn(
-		'page-header sticky top-0 z-30 -mx-[min(4vw,1rem)] mb-5 flex flex-wrap items-center gap-2 border-b bg-background/95 px-[min(4vw,1rem)] pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur transition-colors md:-mx-6 md:px-6 lg:-mx-8 lg:px-8',
-		scrolled ? 'border-border' : 'border-transparent'
+		'page-header sticky top-0 z-30 -mx-[min(4vw,1rem)] mb-5 flex flex-wrap items-center gap-2 border-b bg-background/95 px-[min(4vw,1rem)] pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur transition-colors',
+		// Beside the sidebar: a slim bar across the whole page area, not only the centred content.
+		'md:mx-[calc(50%-var(--page-area)/2)] md:mb-6 md:min-h-14 md:w-(--page-area) md:rounded-t-xl md:px-4 md:py-2 lg:px-6',
+		scrolled ? 'border-border' : 'border-transparent md:border-border'
 	)}
 >
+	{@render slots.start?.()}
 	{#if back}
 		<Button
 			href={back}
@@ -55,15 +58,15 @@
 			variant="ghost"
 			size="icon-lg"
 			aria-label={m.back()}
-			class="-ml-2"
+			class="-ml-2 md:ml-0"
 		>
 			<ChevronLeft aria-hidden="true" class="size-6" />
 		</Button>
 	{/if}
-	<div class="min-w-0 flex-[1_1_8rem]">
-		{#if eyebrow}<p class="text-muted-foreground">{eyebrow}</p>{/if}
-		<h1 class="text-2xl font-semibold">{title}</h1>
+	<div class="min-w-0 flex-[1_1_8rem] md:flex md:flex-wrap md:items-baseline md:gap-x-3">
+		{#if eyebrow}<p class="text-muted-foreground md:order-1 md:text-sm">{eyebrow}</p>{/if}
+		<h1 class="text-2xl font-semibold md:text-lg md:font-medium">{title}</h1>
 	</div>
 	{@render actions?.()}
-	{@render extra?.()}
+	{@render slots.end?.()}
 </header>

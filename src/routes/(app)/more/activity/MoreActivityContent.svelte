@@ -4,7 +4,7 @@
 	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import ActivityLog from './ActivityLog.svelte';
@@ -26,18 +26,13 @@
 </script>
 
 <div class="flex flex-col gap-4">
-	<NativeSelect.Root
+	<SelectMenu
 		aria-label={m.activity_who()}
-		class="w-full"
 		value={requestedPerson ?? ''}
-		onchange={(event: Event & { currentTarget: HTMLSelectElement }) =>
-			filter('who', event.currentTarget.value)}
-	>
-		<NativeSelect.Option value="">{m.activity_everyone()}</NativeSelect.Option>
-		{#each people.current ?? [] as person (person.userId)}
-			<NativeSelect.Option value={person.userId}>{person.name}</NativeSelect.Option>
-		{/each}
-	</NativeSelect.Root>
+		onselect={(who: string) => filter('who', who)}
+		empty={m.activity_everyone()}
+		options={(people.current ?? []).map((p) => ({ value: p.userId, label: p.name }))}
+	/>
 	<ToggleGroup.Root
 		aria-label={m.activity_area()}
 		type="single"

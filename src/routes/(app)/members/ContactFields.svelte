@@ -3,7 +3,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PhoneDigits from '#lib/components/app/PhoneDigits.svelte';
 	import { setField } from '#lib/components/app/labels.ts';
@@ -71,17 +71,12 @@
 				<Field.Label for={id('member')}>
 					{guardian ? m.guardian_member() : m.contact_member()}
 				</Field.Label>
-				<NativeSelect
-					autocomplete="off"
+				<SelectMenu
 					id={id('member')}
-					class="w-full"
 					{...f.memberId.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each candidates as candidate (candidate.id)}
-						<NativeSelectOption value={candidate.id}>{candidate.fullName}</NativeSelectOption>
-					{/each}
-				</NativeSelect>
+					empty={m.choose()}
+					options={candidates.map((c) => ({ value: c.id, label: c.fullName }))}
+				/>
 				{#if chosen}
 					<Field.Description>
 						{chosen.phone

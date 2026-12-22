@@ -2,7 +2,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import { eligibilityLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -117,18 +117,13 @@
 		/>
 		<Field.Field>
 			<Field.Label for="instructorUserId">{m.batch_instructor()}</Field.Label>
-			<NativeSelect
-				autocomplete="off"
+			<SelectMenu
 				id="instructorUserId"
 				aria-describedby={d.instructorUserId.issues() ? 'instructorUserId-error' : undefined}
-				class="w-full"
 				{...d.instructorUserId.as('select', batch.instructorUserId ?? '')}
-			>
-				<NativeSelectOption value="">{m.batch_no_instructor()}</NativeSelectOption>
-				{#each data.teachers as teacher (teacher.userId)}
-					<NativeSelectOption value={teacher.userId}>{teacher.displayName}</NativeSelectOption>
-				{/each}
-			</NativeSelect>
+				empty={m.batch_no_instructor()}
+				options={data.teachers.map((t) => ({ value: t.userId, label: t.displayName }))}
+			/>
 			<Field.Error id="instructorUserId-error" errors={d.instructorUserId.issues()} />
 		</Field.Field>
 		<Field.Field>

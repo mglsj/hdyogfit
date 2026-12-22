@@ -4,7 +4,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import { kindLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
@@ -62,18 +62,13 @@
 		{#if needsBatch}
 			<Field.Field data-invalid={f.batchId.issues() ? true : undefined}>
 				<Field.Label for="batchId">{m.calendar_batch()}</Field.Label>
-				<NativeSelect
-					autocomplete="off"
+				<SelectMenu
 					id="batchId"
 					aria-describedby={f.batchId.issues() ? 'batchId-error' : undefined}
-					class="w-full"
 					{...f.batchId.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each calendar.current?.batches ?? [] as batch (batch.id)}
-						<NativeSelectOption value={batch.id}>{batch.name}</NativeSelectOption>
-					{/each}
-				</NativeSelect>
+					empty={m.choose()}
+					options={(calendar.current?.batches ?? []).map((b) => ({ value: b.id, label: b.name }))}
+				/>
 				<LoadProblem of={calendar} />
 				<Field.Error id="batchId-error" errors={f.batchId.issues()} />
 			</Field.Field>

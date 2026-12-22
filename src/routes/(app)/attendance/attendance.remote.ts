@@ -8,7 +8,8 @@ import {
 	classesWithMarking,
 	closeSession,
 	findVisitors,
-	openRoster
+	openRoster,
+	pastRoster
 } from '#lib/server/services/attendance.ts';
 import { can } from '#lib/domain/permissions.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
@@ -16,16 +17,16 @@ import { studioToday } from '#lib/domain/calendar.ts';
 const uuid = v.pipe(v.string(), v.uuid());
 const date = v.pipe(v.string(), v.isoDate());
 
-/** The classes this person may take attendance for today, or on an earlier day for owners. */
+/** The classes this person may see: today's to mark, or an earlier day's. */
 export const getTodayClasses = query(v.optional(date), async (asked) => {
 	const actor = requireActor();
 	const today = studioToday();
-	if (asked && asked !== today && (actor.role !== 'owner' || asked > today)) error(403);
+	if (asked && asked > today) error(403);
 	const day = asked ?? today;
 	const classes = (await classesWithMarking(db, day)).filter((c) =>
-		can(actor, 'attendance.mark', undefined, c.batchId)
+		can(actor, 'attendance.mark', undefined, c.batchId, day)
 	);
-	return { today, day, canChooseDay: actor.role === 'owner', classes };
+	return { today, day, classes };
 });
 
 /** The roster for one batch today (or another date for owners correcting records). */
@@ -39,6 +40,11 @@ export const getRoster = query(
 		const day = date ?? today;
 		return guardCall(() => openRoster(database, actor, batchId, day));
 	}
+);
+
+/** An earlier class of a teacher's own batch, to look at only. */
+export const getPastRoster = query(v.object({ batchId: uuid, date }), ({ batchId, date }) =>
+	guardCall(() => pastRoster(db, requireActor(), batchId, date))
 );
 
 /**

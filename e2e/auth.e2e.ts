@@ -55,6 +55,22 @@ test('phones get a bottom bar and tablets a sidebar', async ({ page }, testInfo)
 	if (testInfo.project.name === 'tablet') {
 		expect(box.x + box.width).toBeLessThanOrEqual(content.x);
 		expect(box.y).toBeLessThan(viewport.height / 2);
+
+		// The button in the header folds the sidebar to icons, and it stays so after a reload.
+		const toggle = page.getByRole('button', { name: 'Show or hide the menu' });
+		const label = nav.getByText('Members', { exact: true });
+		await toggle.click();
+		await expect(label).toBeHidden();
+		await expect(nav.getByRole('link')).toHaveCount(5);
+		await expect
+			.poll(async () => (await page.getByRole('main').boundingBox())!.width)
+			.toBeGreaterThan(content.width);
+		await page.reload();
+		await expect(label).toBeHidden();
+		await toggle.click();
+		await expect(label).toBeVisible();
+		await page.getByRole('button', { name: /Owner|Superadmin/ }).click();
+		await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
 	} else {
 		expect(box.y + box.height).toBeCloseTo(viewport.height, -1);
 		expect(box.width).toBe(viewport.width);

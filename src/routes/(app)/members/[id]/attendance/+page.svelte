@@ -2,7 +2,7 @@
 	import MembersAttendanceContent from './MembersAttendanceContent.svelte';
 
 	import type { PageProps } from './$types';
-	let { params }: PageProps = $props();
+	let { data, params }: PageProps = $props();
 </script>
 
-<MembersAttendanceContent {params} />
+<MembersAttendanceContent {data} {params} />

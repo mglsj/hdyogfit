@@ -24,7 +24,8 @@ export function authorize(
 	actor: Actor,
 	action: Action,
 	member?: MemberTarget,
-	batchId?: string
+	batchId?: string,
+	date?: string
 ): void {
-	if (!can(actor, action, member, batchId)) throw new ForbiddenError(action);
+	if (!can(actor, action, member, batchId, date)) throw new ForbiddenError(action);
 }

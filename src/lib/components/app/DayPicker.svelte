@@ -9,10 +9,19 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** Moves a page between days with `?date=` in its address; today needs no date. */
-	let { day, today }: { day: StudioDate; today: StudioDate } = $props();
+	let {
+		day,
+		today,
+		last = today
+	}: {
+		day: StudioDate;
+		today: StudioDate;
+		/** The latest day to offer, when that is after today. */
+		last?: StudioDate;
+	} = $props();
 
 	function open(value: string) {
-		if (!value || value > today) return;
+		if (!value || value > last) return;
 		void goto(value === today ? '?' : `?date=${value}`, { replace: true, reset: false });
 	}
 </script>
@@ -34,7 +43,7 @@
 		enterkeyhint="done"
 		aria-label={m.day_label()}
 		class="min-h-12 flex-1 text-base sm:max-w-56"
-		max={today}
+		max={last}
 		value={day}
 		onchange={(e: Event) => open((e.currentTarget as HTMLInputElement).value)}
 	/>
@@ -42,7 +51,7 @@
 		variant="outline"
 		class="size-12 shrink-0"
 		aria-label={m.day_next()}
-		disabled={day >= today}
+		disabled={day >= last}
 		onclick={() => open(addDays(day, 1))}
 	>
 		<ChevronRight aria-hidden="true" class="size-6" />

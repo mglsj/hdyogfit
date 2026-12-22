@@ -19,7 +19,7 @@
 	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
-	import { ageOn, categoryReviewDue } from '#lib/domain/members.ts';
+	import { categoryReviewDue } from '#lib/domain/members.ts';
 	import { formatDate, formatPhone, initials, telLink, whatsappLink } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { avatarTone, categoryLabel, genderLabel } from '#lib/components/app/labels.ts';
@@ -64,21 +64,24 @@
 			: member.phone
 	);
 
+	const age = $derived(member.age === null ? null : m.member_age({ age: member.age }));
 	const details = $derived([
-		...(kid
+		...(kid || profile.partial
 			? []
 			: [{ label: m.form_phone(), value: member.phone ? formatPhone(member.phone) : null }]),
 		{ label: m.form_gender(), value: member.gender ? genderLabel[member.gender]() : null },
 		{ label: m.form_batch(), value: member.defaultBatch?.name },
 		{ label: m.form_joining(), value: formatDate(member.joiningDate) },
-		{
-			label: m.form_dob(),
-			value: member.dateOfBirth
-				? `${formatDate(member.dateOfBirth)} · ${m.member_age({ age: ageOn(member.dateOfBirth, profile.today) })}`
-				: null
-		},
-		...(kid ? [] : [{ label: m.form_email(), value: member.email }]),
-		{ label: m.form_address(), value: member.address, wide: true }
+		...(profile.partial
+			? [{ label: m.member_age_label(), value: age }]
+			: [
+					{
+						label: m.form_dob(),
+						value: member.dateOfBirth ? `${formatDate(member.dateOfBirth)} · ${age}` : null
+					},
+					...(kid ? [] : [{ label: m.form_email(), value: member.email }]),
+					{ label: m.form_address(), value: member.address, wide: true }
+				])
 	]);
 </script>
 
@@ -338,7 +341,7 @@
 	</Section>
 {/if}
 
-{#if profile.canSeeNotes && member.privateNote}
+{#if member.privateNote}
 	<Section title={m.form_private_note()}>
 		<Alert.Root>
 			<ShieldAlert aria-hidden="true" />

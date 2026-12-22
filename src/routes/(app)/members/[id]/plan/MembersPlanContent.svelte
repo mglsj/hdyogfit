@@ -6,7 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
@@ -110,38 +110,32 @@
 		<Field.Group>
 			<Field.Field data-invalid={f.packageId.issues() ? true : undefined}>
 				<Field.Label for="packageId">{m.plan_package()}</Field.Label>
-				<NativeSelect.Root
-					autocomplete="off"
+				<SelectMenu
 					id="packageId"
 					aria-describedby={f.packageId.issues() ? 'packageId-error' : undefined}
-					class="min-h-12 text-base"
 					{...f.packageId.as('select')}
-				>
-					{#each plans.packages as p (p.id)}
-						<NativeSelect.Option value={p.id}>{name(p)} · {priceText(p)}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
+					options={plans.packages.map((p) => ({
+						value: p.id,
+						label: `${name(p)} · ${priceText(p)}`
+					}))}
+				/>
 				<Field.Error id="packageId-error" errors={f.packageId.issues()} />
 			</Field.Field>
 
 			<Field.Field data-invalid={f.partnerId.issues() ? true : undefined}>
 				<Field.Label for="partnerId">{m.plan_partner()}</Field.Label>
-				<NativeSelect.Root
-					autocomplete="off"
+				<SelectMenu
 					id="partnerId"
 					aria-describedby={f.partnerId.issues()
 						? 'partnerId-hint partnerId-error'
 						: 'partnerId-hint'}
-					class="min-h-12 text-base"
 					{...f.partnerId.as('select')}
-				>
-					<NativeSelect.Option value="">{m.plan_partner_none()}</NativeSelect.Option>
-					{#each plans.partners as p (p.id)}
-						<NativeSelect.Option value={p.id}>
-							{p.fullName} ({categoryLabel[p.category]()})
-						</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
+					empty={m.plan_partner_none()}
+					options={plans.partners.map((p) => ({
+						value: p.id,
+						label: `${p.fullName} (${categoryLabel[p.category]()})`
+					}))}
+				/>
 				<Field.Description id="partnerId-hint">{m.plan_partner_hint()}</Field.Description>
 				<Field.Error id="partnerId-error" errors={f.partnerId.issues()} />
 			</Field.Field>

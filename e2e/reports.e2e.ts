@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { addMember, signIn } from './fixtures';
+import { addMember, signIn, choose } from './fixtures';
 
 /** The settings page reloads itself after saving, to apply the language. */
 async function saveAndReload(page: Page) {
@@ -37,7 +37,7 @@ test('an owner finds a payment in the register and exports it as Excel and PDF',
 	await expect(page.getByRole('cell', { name: new RegExp(name) })).toBeVisible();
 
 	// Only cash payments, then sorted by amount.
-	await page.getByRole('combobox', { name: 'Paid by' }).selectOption('cash');
+	await choose(page.getByRole('combobox', { name: 'Paid by' }), 'Cash');
 	await expect(page).toHaveURL(/method=cash/);
 	await page.getByRole('button', { name: 'Sort by Total' }).click();
 

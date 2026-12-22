@@ -9,12 +9,15 @@
 	let {
 		session,
 		memberCount,
-		date
+		date,
+		editable = true
 	}: {
 		session: StudioClass & { marking: ClassMarking };
 		memberCount?: number;
 		/** An earlier day; left out for today. */
 		date?: string;
+		/** Off when the class can only be looked at. */
+		editable?: boolean;
 	} = $props();
 
 	const corner =
@@ -30,7 +33,7 @@
 		class="relative block rounded-xl"
 	>
 		<ClassCard {session} {memberCount} marking={session.marking} class="pr-12" />
-		{#if session.marking.finished}
+		{#if session.marking.finished && editable}
 			<span class="sr-only">{m.class_edit()}</span>
 			<Pencil aria-hidden="true" class="{corner} size-5" />
 		{:else}

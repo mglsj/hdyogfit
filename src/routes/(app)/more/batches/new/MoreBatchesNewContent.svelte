@@ -3,7 +3,7 @@
 	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
 	import { eligibilityLabel, optionsOf, setField } from '#lib/components/app/labels.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
@@ -81,18 +81,16 @@
 		/>
 		<Field.Field>
 			<Field.Label for="instructorUserId">{m.batch_instructor()}</Field.Label>
-			<NativeSelect
-				autocomplete="off"
+			<SelectMenu
 				id="instructorUserId"
 				aria-describedby={f.instructorUserId.issues() ? 'instructorUserId-error' : undefined}
-				class="w-full"
 				{...f.instructorUserId.as('select')}
-			>
-				<NativeSelectOption value="">{m.batch_no_instructor()}</NativeSelectOption>
-				{#each batches.current?.teachers ?? [] as teacher (teacher.userId)}
-					<NativeSelectOption value={teacher.userId}>{teacher.displayName}</NativeSelectOption>
-				{/each}
-			</NativeSelect>
+				empty={m.batch_no_instructor()}
+				options={(batches.current?.teachers ?? []).map((t) => ({
+					value: t.userId,
+					label: t.displayName
+				}))}
+			/>
 			<LoadProblem of={batches} />
 			<Field.Error id="instructorUserId-error" errors={f.instructorUserId.issues()} />
 		</Field.Field>

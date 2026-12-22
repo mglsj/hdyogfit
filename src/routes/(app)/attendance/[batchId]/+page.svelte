@@ -7,6 +7,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { studioToday } from '#lib/domain/calendar.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import PastRoster from './PastRoster.svelte';
 	import RosterContent from './RosterContent.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 	import type { PageProps } from './$types';
@@ -14,12 +15,10 @@
 	let { data, params }: PageProps = $props();
 
 	const today = studioToday();
-	/** Owners may open an earlier day's class to correct it; everyone else takes today's. */
+	/** An earlier day's class: owners correct it, teachers look at it. */
 	const day = $derived.by(() => {
 		const asked = page.url.searchParams.get('date');
-		return data.role === 'owner' && asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today
-			? asked
-			: undefined;
+		return asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today ? asked : undefined;
 	});
 	// Stays put while another day's roster loads.
 	let batchName = $state<string>();
@@ -30,7 +29,7 @@
 	back="/attendance{day ? `?date=${day}` : ''}"
 />
 
-{#if data.role === 'owner'}<DayPicker day={day ?? today} {today} />{/if}
+<DayPicker day={day ?? today} {today} />
 {#if browser}<SyncStatus userId={data.userId} />{/if}
 
 <!-- Another day is another roster: start it fresh (skeleton) so nobody ticks the
@@ -50,5 +49,9 @@
 			</div>
 		</div>
 	{/snippet}
-	<RosterContent {data} {params} {day} onname={(name: string) => (batchName = name)} />
+	{#if day && data.role !== 'owner'}
+		<PastRoster batchId={params.batchId} {day} onname={(name: string) => (batchName = name)} />
+	{:else}
+		<RosterContent {data} {params} {day} onname={(name: string) => (batchName = name)} />
+	{/if}
 </PageBoundary>

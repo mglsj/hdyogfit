@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './fixtures';
+import { signIn, choose } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
 	await signIn(page, 'owner');
@@ -40,7 +40,7 @@ test('an owner moves one class to another day, and undoes it', async ({ page }, 
 	await page.goto('/more/calendar/new');
 	await page.getByLabel('Move one class to another day').check();
 	await page.getByLabel('Which day’s class?').fill(saturday);
-	await page.getByLabel('Which batch').selectOption({ label: 'Evening' });
+	await choose(page.getByLabel('Which batch'), 'Evening');
 	await page.getByLabel('Reason (members will see this)').fill(reason);
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Choose the new day')).toBeVisible();

@@ -63,6 +63,9 @@ export type ExpenseInput = {
 	payee?: string | null;
 	note?: string | null;
 	reminderId?: string | null;
+	/** A teacher's pay needs the month it is for (YYYY-MM). */
+	teacherUserId?: string | null;
+	forMonth?: string | null;
 };
 
 function assertAmount(amount: number) {
@@ -135,6 +138,19 @@ export async function addExpenseCategory(
 	});
 }
 
+/** Whose pay an expense is, if it is a teacher's. */
+async function payTeacher(tx: Db, input: ExpenseInput) {
+	if (!input.teacherUserId) return null;
+	if (!input.forMonth || !MONTH.test(input.forMonth))
+		throw new RuleError('invalid_month', 'forMonth');
+	const [found] = await tx
+		.select({ userId: userProfile.userId, name: userProfile.displayName })
+		.from(userProfile)
+		.where(and(eq(userProfile.userId, input.teacherUserId), eq(userProfile.role, 'instructor')));
+	if (!found) throw new RuleError('not_found', 'teacherUserId');
+	return found;
+}
+
 export async function recordExpense(database: Database, actor: Actor, input: ExpenseInput) {
 	authorize(actor, 'billing.manage');
 	assertAmount(input.amountPaise);
@@ -149,6 +165,9 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 			if (earlier) return earlier;
 		}
 		await assertOpen(tx, input.spentOn);
+		const teacher = await payTeacher(tx, input);
+		// Pay always names the teacher it is linked to, so the books and their page agree.
+		const payee = teacher?.name ?? (input.payee?.trim() || null);
 		const [created] = await tx
 			.insert(expense)
 			.values({
@@ -157,9 +176,11 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 				accountId: category.id,
 				amountPaise: input.amountPaise,
 				method: input.method,
-				payee: input.payee?.trim() || null,
+				payee,
 				note: input.note?.trim() || null,
 				reminderId: input.reminderId ?? null,
+				teacherUserId: teacher?.userId ?? null,
+				forMonth: teacher ? input.forMonth : null,
 				createdBy: actor.userId
 			})
 			.returning();
@@ -168,7 +189,7 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 			kind: 'expense',
 			sourceType: 'expense',
 			sourceId: created.id,
-			memo: input.payee?.trim() || null,
+			memo: payee,
 			lines: [
 				{ account: input.category, debit: input.amountPaise },
 				{ account: input.method, credit: input.amountPaise }
@@ -227,6 +248,7 @@ export async function listExpenses(db: Db, actor: Actor, from: StudioDate, to: S
 			method: expense.method,
 			payee: expense.payee,
 			note: expense.note,
+			forMonth: expense.forMonth,
 			reversedAt: expense.reversedAt,
 			category: ledgerAccount.code,
 			nameEn: ledgerAccount.nameEn,

@@ -136,6 +136,37 @@ test('every owner screen fits from 320px phones to 1440px screens', async ({ pag
 	expect(problems.map((p) => `${p.width}px ${p.text}: ${p.what}`)).toEqual([]);
 });
 
+test('every teacher screen fits from 320px phones to 1440px screens', async ({ page }) => {
+	test.setTimeout(300_000);
+	onePhoneRun();
+	await signIn(page, 'instructor');
+	const database = await e2eDatabase();
+	const { eq } = await import('drizzle-orm');
+	const [tara] = await database.db
+		.select()
+		.from(userProfile)
+		.where(eq(userProfile.displayName, 'Teacher Tara'));
+	const [evening] = await database.db
+		.update(batch)
+		.set({ instructorUserId: tara.userId })
+		.where(eq(batch.name, 'Evening'))
+		.returning();
+	const [arjun] = await database.db.select().from(member).where(eq(member.fullName, 'Arjun Mehta'));
+	const paths = [
+		'/',
+		'/members',
+		`/members/${arjun.id}`,
+		`/members/${arjun.id}/attendance`,
+		'/attendance?date=2026-05-04',
+		`/attendance/${evening.id}?date=2026-05-04`,
+		`/work/${tara.userId}`,
+		'/more'
+	];
+	const problems: Problem[] = [];
+	for (const path of paths) await checkEverySize(page, path, problems);
+	expect(problems.map((p) => `${p.width}px ${p.text}: ${p.what}`)).toEqual([]);
+});
+
 test('every family screen fits from 320px phones to 1440px screens', async ({ page }) => {
 	test.setTimeout(300_000);
 	onePhoneRun();

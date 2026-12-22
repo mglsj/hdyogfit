@@ -87,6 +87,17 @@
 	--sidebar-ring: oklch(0.556 0 0);
 }
 
+/* The width of the page area beside the sidebar, measured once where it is set, so a page's
+   header can span it from inside the narrower centred content. */
+@property --page-area {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+.page-area {
+	--page-area: 100cqi;
+}
+
 @theme inline {
 	--font-sans: 'Inter Variable', sans-serif;
 	--color-sidebar-ring: var(--sidebar-ring);
@@ -227,11 +238,7 @@
 	flex-wrap: wrap;
 	max-width: 100%;
 }
-:where([data-slot='native-select-wrapper']) {
-	width: 100%;
-	max-width: 100%;
-}
-:where([data-slot='input'], [data-slot='native-select'], [data-slot='textarea']) {
+:where([data-slot='input'], [data-slot='select-trigger'], [data-slot='textarea']) {
 	min-height: max(48px, 3rem);
 	height: auto;
 	max-width: 100%;
@@ -244,10 +251,9 @@
 :where([data-slot='textarea'].min-h-40) {
 	min-height: 10rem;
 }
-:where([data-slot='native-select']) {
+:where([data-slot='select-trigger']) {
 	background-color: var(--background);
 	color: var(--foreground);
-	text-overflow: ellipsis;
 }
 :where([data-slot='item-content']) {
 	flex: 1 1 min(8rem, 100%);

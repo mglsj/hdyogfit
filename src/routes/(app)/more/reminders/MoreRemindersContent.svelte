@@ -6,7 +6,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -75,17 +75,12 @@
 				<Field.Label for="reminder-kind">{m.reminder_kind()}</Field.Label>
 				{#if setupQuery.current}
 					{@const categories = setupQuery.current.categories}
-					<NativeSelect.Root
-						autocomplete="off"
+					<SelectMenu
 						id="reminder-kind"
 						aria-describedby={r.category.issues() ? 'reminder-kind-error' : undefined}
-						class="min-h-12 text-base"
 						{...r.category.as('select', categories[0]?.code ?? '')}
-					>
-						{#each categories as c (c.code)}
-							<NativeSelect.Option value={c.code}>{name(c)}</NativeSelect.Option>
-						{/each}
-					</NativeSelect.Root>
+						options={categories.map((c) => ({ value: c.code, label: name(c) }))}
+					/>
 				{:else}<Skeleton class="h-12 w-full" />{/if}
 				<Field.Error id="reminder-kind-error" errors={r.category.issues()} />
 			</Field.Field>

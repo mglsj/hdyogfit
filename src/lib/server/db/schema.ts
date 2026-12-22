@@ -420,6 +420,38 @@ export const attendance = pgTable(
 	]
 );
 
+/**
+ * Whether a class's teacher came, marked by an owner, and who took it instead. It keeps whose
+ * class it was, so changing the batch's teacher later doesn't rewrite it. No row: not marked.
+ */
+export const classTeacher = pgTable(
+	'class_teacher',
+	{
+		batchId: uuid('batch_id')
+			.notNull()
+			.references(() => batch.id, { onDelete: 'cascade' }),
+		date: studioDate('date').notNull(),
+		teacherUserId: uuid('teacher_user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		status: text('status', { enum: ['present', 'absent'] }).notNull(),
+		/** Who took the class while its teacher was away. */
+		standInUserId: uuid('stand_in_user_id').references(() => user.id, { onDelete: 'set null' }),
+		markedBy: uuid('marked_by').references(() => user.id, { onDelete: 'set null' }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.batchId, t.date] }),
+		index('class_teacher_teacher').on(t.teacherUserId, t.date),
+		index('class_teacher_stand_in').on(t.standInUserId),
+		check('class_teacher_status', sql`${t.status} in ('present','absent')`),
+		check(
+			'class_teacher_stand_in',
+			sql`${t.standInUserId} is null or (${t.status} = 'absent' and ${t.standInUserId} <> ${t.teacherUserId})`
+		)
+	]
+);
+
 /** Every mark/undo a device sent, by its own id, so retries are answered, not repeated. */
 export const attendanceOp = pgTable('attendance_op', {
 	opId: uuid('op_id').primaryKey(),
@@ -659,6 +691,9 @@ export const expense = pgTable(
 		payee: text('payee'),
 		note: text('note'),
 		reminderId: uuid('reminder_id').references(() => expenseReminder.id),
+		/** A teacher's pay: whose it is, and the month it is for (YYYY-MM). */
+		teacherUserId: uuid('teacher_user_id').references(() => user.id, { onDelete: 'set null' }),
+		forMonth: text('for_month'),
 		journalId: uuid('journal_id').references(() => journal.id),
 		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt(),
@@ -667,7 +702,9 @@ export const expense = pgTable(
 	},
 	(t) => [
 		index('expense_spent_on').on(t.spentOn),
-		check('expense_amount', sql`${t.amountPaise} > 0`)
+		index('expense_teacher').on(t.teacherUserId),
+		check('expense_amount', sql`${t.amountPaise} > 0`),
+		check('expense_teacher_month', sql`${t.teacherUserId} is null or ${t.forMonth} is not null`)
 	]
 );
 

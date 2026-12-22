@@ -49,6 +49,7 @@ const actions = {
 		'attendance.correct',
 		'attendance.review.apply',
 		'attendance.review.dismiss',
+		'teacher.attendance',
 		'session.close'
 	],
 	schedule: [

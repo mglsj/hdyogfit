@@ -1,11 +1,13 @@
 <script lang="ts">
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
-	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -72,18 +74,13 @@
 		{#if data.otherMembers.length}
 			<form {...give} class="flex flex-col gap-2 sm:flex-row">
 				<input {...give.fields.userId.as('hidden', person.userId)} />
-				<NativeSelect
-					autocomplete="off"
-					class="w-full"
+				<SelectMenu
 					aria-label={m.access_give()}
 					aria-describedby={give.fields.memberId.issues() ? 'member-error' : undefined}
 					{...give.fields.memberId.as('select')}
-				>
-					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each data.otherMembers as member (member.id)}
-						<NativeSelectOption value={member.id}>{member.fullName}</NativeSelectOption>
-					{/each}
-				</NativeSelect>
+					empty={m.choose()}
+					options={data.otherMembers.map((o) => ({ value: o.id, label: o.fullName }))}
+				/>
 				<Button type="submit" size="lg" class="min-h-11" disabled={give.pending > 0}>
 					{m.access_give()}
 				</Button>
@@ -91,6 +88,20 @@
 			<Field.Error id="member-error" errors={give.fields.memberId.issues()} />
 		{/if}
 	</Section>
+{/if}
+
+{#if person.role === 'instructor'}
+	<Item.Root variant="outline" class="bg-card">
+		{#snippet child({ props })}
+			<a href="/work/{person.userId}" {...props}>
+				<Item.Media variant="icon"><CalendarDays aria-hidden="true" /></Item.Media>
+				<Item.Content>
+					<Item.Title class="text-base">{m.teacher_record()}</Item.Title>
+				</Item.Content>
+				<Item.Actions><ChevronRight aria-hidden="true" class="size-5" /></Item.Actions>
+			</a>
+		{/snippet}
+	</Item.Root>
 {/if}
 
 {#if data.canChange}

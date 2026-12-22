@@ -1,25 +1,38 @@
 <script lang="ts">
 	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import NavUser from '#lib/components/app/NavUser.svelte';
+	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { cn } from '#lib/utils.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isActive, navFor } from '#lib/components/app/nav.ts';
-	import { setHeaderExtra } from '#lib/components/app/header-slot.ts';
+	import { setHeaderSlots } from '#lib/components/app/header-slot.ts';
 	import { trackNavigation } from '#lib/navigation/history.svelte.ts';
 	import NotificationBell from './notifications/NotificationBell.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
-	const items = $derived(navFor(data.role));
+	const items = $derived(navFor(data.role, data.userId));
 
-	// Collapsed to icons: a full-size square button with the icon centred.
+	// Collapsed to icons: 48px buttons that fill shadcn's 3rem rail, so no padding beside them.
+	const collapsedSection = 'group-data-[collapsible=icon]:px-0';
 	const collapsedButton =
 		'group-data-[collapsible=icon]:size-12! group-data-[collapsible=icon]:justify-center';
 
 	trackNavigation(() => items.map((item) => item.href));
-	// Owners get the notification bell at the top of every page.
-	setHeaderExtra(() => (data.role === 'owner' ? bell : undefined));
+	// Every page header starts with the sidebar button; owners also get the bell.
+	setHeaderSlots(() => ({ start: sidebarToggle, end: data.role === 'owner' ? bell : undefined }));
+
+	const roleName = $derived(
+		data.superadmin
+			? m.role_superadmin_short()
+			: data.role === 'owner'
+				? m.role_owner_short()
+				: data.role === 'instructor'
+					? m.role_instructor_short()
+					: m.role_client_short()
+	);
 
 	// Installed apps can stay open for days. Avoid a network check on every tap.
 	let lastCheck = Date.now();
@@ -59,6 +72,13 @@
 	});
 </script>
 
+{#snippet sidebarToggle()}
+	<div class="hidden items-center gap-2 md:flex">
+		<Sidebar.Trigger class="-ms-1 size-10" aria-label={m.sidebar_toggle()} />
+		<Separator orientation="vertical" class="me-1 data-vertical:h-4 data-vertical:self-auto" />
+	</div>
+{/snippet}
+
 {#snippet bell()}
 	<NotificationBell />
 {/snippet}
@@ -70,11 +90,11 @@
 	{m.skip_to_main()}
 </a>
 
-<!-- A wider icon rail than shadcn's 3rem, so collapsed buttons keep 48px touch targets. -->
-<Sidebar.Provider open={data.sidebarOpen} style="--sidebar-width-icon: 4rem">
+<!-- Laid out like shadcn's dashboard-01: the page sits in a rounded panel beside the sidebar. -->
+<Sidebar.Provider open={data.sidebarOpen}>
 	<!-- Tablet and larger: sidebar. Phones use the bottom bar below instead. -->
-	<Sidebar.Root collapsible="icon" class="hidden md:flex">
-		<Sidebar.Header>
+	<Sidebar.Root variant="inset" collapsible="icon" class="hidden md:flex">
+		<Sidebar.Header class={collapsedSection}>
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
 					<Sidebar.MenuButton size="lg" tooltipContent={m.app_name()} class={collapsedButton}>
@@ -99,7 +119,7 @@
 			</Sidebar.Menu>
 		</Sidebar.Header>
 		<Sidebar.Content>
-			<Sidebar.Group>
+			<Sidebar.Group class={collapsedSection}>
 				<Sidebar.GroupContent>
 					<nav aria-label={m.app_name()} data-sveltekit-preload-code="viewport">
 						<Sidebar.Menu class="gap-1">
@@ -129,18 +149,19 @@
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		</Sidebar.Content>
-		<Sidebar.Footer class="group-data-[collapsible=icon]:items-center">
-			<Sidebar.Trigger class="size-10" aria-label={m.sidebar_toggle()} />
+		<Sidebar.Footer class={collapsedSection}>
+			<NavUser userId={data.userId} name={data.displayName} role={roleName} />
 		</Sidebar.Footer>
-		<Sidebar.Rail />
 	</Sidebar.Root>
 
-	<Sidebar.Inset
-		id="main"
-		tabindex={-1}
-		class="@container mx-auto w-full max-w-3xl min-w-0 px-[min(4vw,1rem)] pt-1 pb-[calc(var(--nav-space)+2rem)] md:px-6 md:pt-4 lg:px-8 xl:max-w-4xl"
-	>
-		{@render children()}
+	<Sidebar.Inset id="main" tabindex={-1} class="@container min-w-0">
+		<div class="page-area flex flex-1 flex-col">
+			<div
+				class="@container mx-auto w-full max-w-3xl min-w-0 px-[min(4vw,1rem)] pt-1 pb-[calc(var(--nav-space)+2rem)] md:px-6 md:pt-0 lg:px-8 xl:max-w-4xl"
+			>
+				{@render children()}
+			</div>
+		</div>
 	</Sidebar.Inset>
 </Sidebar.Provider>
 

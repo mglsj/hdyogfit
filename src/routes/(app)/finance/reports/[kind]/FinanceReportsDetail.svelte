@@ -6,7 +6,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -18,13 +18,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getReport, getReportOptions } from '../reports.remote';
 	import YearSwitch from '../YearSwitch.svelte';
-	import {
-		periodText,
-		reportTable,
-		type CellArgs,
-		type InputChange,
-		type SelectChange
-	} from '../tables';
+	import { periodText, reportTable, type CellArgs, type InputChange } from '../tables';
 	import type { PageProps } from './$types';
 
 	let { data }: Pick<PageProps, 'data'> = $props();
@@ -171,74 +165,54 @@
 		{#if uses.people}
 			<div class="flex flex-col gap-1">
 				<Label for="batch">{m.filter_batch()}</Label>
-				<NativeSelect.Root
-					name="batch"
-					autocomplete="off"
+				<SelectMenu
 					id="batch"
-					class="min-h-11 w-full"
 					value={batchId}
-					onchange={(e: SelectChange) => choose({ batch: e.currentTarget.value })}
-				>
-					<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-					{#each options.batches as b (b.id)}
-						<NativeSelect.Option value={b.id}>{b.name}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
+					onselect={(batch: string) => choose({ batch })}
+					empty={m.filter_all()}
+					options={options.batches.map((b) => ({ value: b.id, label: b.name }))}
+				/>
 			</div>
 		{/if}
 		{#if uses.package}
 			<div class="flex flex-col gap-1">
 				<Label for="package">{m.filter_package()}</Label>
-				<NativeSelect.Root
-					name="package"
-					autocomplete="off"
+				<SelectMenu
 					id="package"
-					class="min-h-11 w-full"
 					value={packageId}
-					onchange={(e: SelectChange) => choose({ package: e.currentTarget.value })}
-				>
-					<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-					{#each options.packages as p (p.id)}
-						<NativeSelect.Option value={p.id}>{named(p)}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
+					onselect={(value: string) => choose({ package: value })}
+					empty={m.filter_all()}
+					options={options.packages.map((p) => ({ value: p.id, label: named(p) }))}
+				/>
 			</div>
 		{/if}
 		{#if uses.method}
 			<div class="flex flex-col gap-1">
 				<Label for="method">{m.filter_method()}</Label>
-				<NativeSelect.Root
-					name="method"
-					autocomplete="off"
+				<SelectMenu
 					id="method"
-					class="min-h-11 w-full"
 					value={method}
-					onchange={(e: SelectChange) => choose({ method: e.currentTarget.value })}
-				>
-					<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-					<NativeSelect.Option value="cash">{m.method_cash()}</NativeSelect.Option>
-					<NativeSelect.Option value={kind === 'payments' ? 'upi' : 'bank'}>
-						{kind === 'payments' ? m.method_upi() : m.method_bank()}
-					</NativeSelect.Option>
-				</NativeSelect.Root>
+					onselect={(method: string) => choose({ method })}
+					empty={m.filter_all()}
+					options={[
+						{ value: 'cash', label: m.method_cash() },
+						kind === 'payments'
+							? { value: 'upi', label: m.method_upi() }
+							: { value: 'bank', label: m.method_bank() }
+					]}
+				/>
 			</div>
 		{/if}
 		{#if uses.expenseKind}
 			<div class="flex flex-col gap-1">
 				<Label for="kind">{m.filter_kind()}</Label>
-				<NativeSelect.Root
-					name="kind"
-					autocomplete="off"
+				<SelectMenu
 					id="kind"
-					class="min-h-11 w-full"
 					value={expenseKind}
-					onchange={(e: SelectChange) => choose({ kind: e.currentTarget.value })}
-				>
-					<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-					{#each options.expenseKinds as k (k.code)}
-						<NativeSelect.Option value={k.code}>{named(k)}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
+					onselect={(kind: string) => choose({ kind })}
+					empty={m.filter_all()}
+					options={options.expenseKinds.map((k) => ({ value: k.code, label: named(k) }))}
+				/>
 			</div>
 		{/if}
 	</div>

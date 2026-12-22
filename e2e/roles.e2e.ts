@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { e2eDatabase, expectNavItems, mainNav, signIn } from './fixtures';
+import { e2eDatabase, expectNavItems, mainNav, signIn, choose } from './fixtures';
 
-test('the teacher only takes attendance for their batch: no members or money screens', async ({
+test('the teacher works with their own batch only: no adding members, no money screens', async ({
 	browser
 }) => {
 	// The teacher signs in first (claiming the invitation), then the owner assigns them the evening batch.
@@ -11,20 +11,23 @@ test('the teacher only takes attendance for their batch: no members or money scr
 	await signIn(ownerPage, 'owner');
 	await ownerPage.goto('/more/batches');
 	await ownerPage.getByRole('link', { name: /Evening/ }).click();
-	await ownerPage.getByLabel('Teacher').selectOption({ label: 'Teacher Tara' });
+	await choose(ownerPage.getByLabel('Teacher'), 'Teacher Tara');
 	await ownerPage.getByRole('button', { name: 'Save' }).last().click();
 	await expect(ownerPage).toHaveURL(/\/more\/batches$/);
 
 	await page.reload();
-	await expectNavItems(page, ['Home', 'Attendance', 'More']);
+	await expectNavItems(page, ['Home', 'Attendance', 'Members', 'My work', 'More']);
 	await expect(page.getByRole('heading', { name: "Today's classes" })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Add a member' })).toHaveCount(0);
 	await mainNav(page).getByRole('link', { name: 'Attendance' }).click();
+	// Only owners go past today, to plan a teacher's leave.
+	await expect(page.getByRole('button', { name: 'Next day' })).toBeDisabled();
 	await expect(page.getByRole('link', { name: /Evening/ })).toBeVisible();
 	await expect(page.getByRole('link', { name: /Morning/ })).toHaveCount(0);
 
 	await page.goto('/members');
-	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
+	await expect(page.getByRole('link', { name: /Arjun Mehta/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Meera Mehta/ })).toHaveCount(0);
 	await page.goto('/members/new');
 	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
 

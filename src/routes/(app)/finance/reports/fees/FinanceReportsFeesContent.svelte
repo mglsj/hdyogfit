@@ -7,7 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import SelectMenu from '#lib/components/app/SelectMenu.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import ExportButtons from '#lib/components/app/ExportButtons.svelte';
@@ -26,8 +26,7 @@
 		matrixTable,
 		matrixTotalsTable,
 		monthLabel,
-		type CellArgs,
-		type SelectChange
+		type CellArgs
 	} from '../tables';
 
 	const current = financialYear(studioToday());
@@ -110,37 +109,26 @@
 	<div class="paired-grid grid gap-2">
 		<div class="flex flex-col gap-1">
 			<Label for="batch">{m.filter_batch()}</Label>
-			<NativeSelect.Root
-				name="batch"
-				autocomplete="off"
+			<SelectMenu
 				id="batch"
-				class="min-h-11 w-full"
 				value={batchId}
-				onchange={(e: SelectChange) => choose({ batch: e.currentTarget.value })}
-			>
-				<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-				{#each options.batches as b (b.id)}
-					<NativeSelect.Option value={b.id}>{b.name}</NativeSelect.Option>
-				{/each}
-			</NativeSelect.Root>
+				onselect={(batch: string) => choose({ batch })}
+				empty={m.filter_all()}
+				options={options.batches.map((b) => ({ value: b.id, label: b.name }))}
+			/>
 		</div>
 		<div class="flex flex-col gap-1">
 			<Label for="package">{m.filter_package()}</Label>
-			<NativeSelect.Root
-				name="package"
-				autocomplete="off"
+			<SelectMenu
 				id="package"
-				class="min-h-11 w-full"
 				value={packageId}
-				onchange={(e: SelectChange) => choose({ package: e.currentTarget.value })}
-			>
-				<NativeSelect.Option value="">{m.filter_all()}</NativeSelect.Option>
-				{#each options.packages as p (p.id)}
-					<NativeSelect.Option value={p.id}>
-						{getLocale() === 'hi' ? p.nameHi : p.nameEn}
-					</NativeSelect.Option>
-				{/each}
-			</NativeSelect.Root>
+				onselect={(value: string) => choose({ package: value })}
+				empty={m.filter_all()}
+				options={options.packages.map((p) => ({
+					value: p.id,
+					label: getLocale() === 'hi' ? p.nameHi : p.nameEn
+				}))}
+			/>
 		</div>
 	</div>
 

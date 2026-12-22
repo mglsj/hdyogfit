@@ -20,7 +20,13 @@ import { rebillDay } from './billing';
 import { authorize, ForbiddenError, RuleError } from './errors';
 import { assertOpen, isLocked } from './ledger';
 import { runningOn } from './memberships';
-import { classesOn, classesOnDates, lockTimetable } from './schedule';
+import {
+	classesOn,
+	classesOnDates,
+	classLookup,
+	lockTimetable,
+	type StudioClass
+} from './schedule';
 
 /** One mark or undo, as a device queued it. */
 export type MarkOp = {
@@ -100,6 +106,14 @@ export async function assertClassHeld(tx: Db, sessionId: string) {
 	if ((await reconcile(tx, session)) === 'cancelled') throw new RuleError('class_cancelled');
 }
 
+/** Standing in for another teacher opens their class, unless it was cancelled or moved away. */
+async function authorizeClass(db: Db, actor: Actor, batchId: string, date: StudioDate) {
+	authorize(actor, 'attendance.mark', undefined, batchId, date);
+	if (actor.role === 'owner' || actor.batchIds.includes(batchId)) return;
+	const classOn = await classLookup(db, [date]);
+	if (classOn(batchId, date) !== 'expected') throw new ForbiddenError('attendance.mark');
+}
+
 /**
  * The roster for one batch on one studio date: its own members, plus anyone from another
  * batch who was marked here. Opening it creates the class session the marks attach to.
@@ -110,7 +124,7 @@ export async function openRoster(
 	batchId: string,
 	date: StudioDate
 ) {
-	authorize(actor, 'attendance.mark', undefined, batchId);
+	await authorizeClass(database.db, actor, batchId, date);
 	const session = await ensureSession(database.db, batchId, date);
 	const sessionId = session.id;
 
@@ -191,6 +205,59 @@ export async function openRoster(
 	return { session, entries };
 }
 
+/**
+ * A past class to look at, not change: who was marked, and nothing is created by looking.
+ * Teachers get this for their own batches.
+ */
+export async function pastRoster(
+	db: Db,
+	actor: Actor,
+	batchId: string,
+	date: StudioDate,
+	today: StudioDate = studioToday()
+) {
+	await authorizeClass(db, actor, batchId, date);
+	if (date > today) throw new RuleError('future_day', 'date');
+	const [planned, [held]] = await Promise.all([
+		classesOn(db, date).then((classes) => classes.find((c) => c.batchId === batchId)),
+		db
+			.select({
+				id: classSession.id,
+				batchName: batch.name,
+				startTime: classSession.startTime,
+				endTime: classSession.endTime,
+				status: classSession.status
+			})
+			.from(classSession)
+			.innerJoin(batch, eq(batch.id, classSession.batchId))
+			.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)))
+	]);
+	const shown = held ?? planned;
+	if (!shown) throw new RuleError('no_class');
+	const marks = held
+		? await db
+				.select({
+					memberId: member.id,
+					fullName: member.fullName,
+					status: attendance.status
+				})
+				.from(attendance)
+				.innerJoin(member, eq(member.id, attendance.memberId))
+				.where(eq(attendance.sessionId, held.id))
+				.orderBy(asc(sql`lower(${member.fullName})`))
+		: [];
+	return {
+		batchName: shown.batchName,
+		startTime: shown.startTime,
+		endTime: shown.endTime,
+		// A finished class stands even if the calendar changed afterwards. An unfinished one that
+		// left the timetable, such as a class moved here and back, never happened.
+		cancelled: held?.status !== 'closed' && (!planned || planned.status === 'cancelled'),
+		finished: held?.status === 'closed',
+		marks
+	};
+}
+
 /** How far a class's attendance has got. */
 export type ClassMarking = { finished: boolean; present: number; marked: number };
 
@@ -218,9 +285,43 @@ export async function markingOn(db: Db, date: StudioDate): Promise<Map<string, C
 	);
 }
 
-/** The day's classes, each with how far its attendance has got. */
+/**
+ * The day's classes, each with how far its attendance has got. A finished class was held as
+ * recorded, whatever the calendar says since: it keeps its times, even off the timetable.
+ */
 export async function classesWithMarking(db: Db, date: StudioDate) {
-	const [classes, marking] = await Promise.all([classesOn(db, date), markingOn(db, date)]);
+	const [planned, marking, finished] = await Promise.all([
+		classesOn(db, date),
+		markingOn(db, date),
+		db
+			.select({
+				batchId: classSession.batchId,
+				date: classSession.date,
+				startTime: classSession.startTime,
+				endTime: classSession.endTime,
+				batchName: batch.name,
+				capacity: batch.capacity,
+				eligibility: batch.eligibility,
+				instructorUserId: batch.instructorUserId
+			})
+			.from(classSession)
+			.innerJoin(batch, eq(batch.id, classSession.batchId))
+			.where(and(eq(classSession.date, date), eq(classSession.status, 'closed')))
+	]);
+	const held = finished.map((session): StudioClass => ({
+		...session,
+		status: 'scheduled',
+		reason: null
+	}));
+	const classes = [
+		...planned.map((c) => {
+			const session = held.find((h) => h.batchId === c.batchId);
+			if (!session) return c;
+			if (c.status === 'cancelled') return session;
+			return { ...c, startTime: session.startTime, endTime: session.endTime };
+		}),
+		...held.filter((h) => !planned.some((c) => c.batchId === h.batchId))
+	];
 	return classes.map((c) => ({
 		...c,
 		marking: marking.get(c.batchId) ?? { finished: false, present: 0, marked: 0 }
@@ -230,7 +331,21 @@ export async function classesWithMarking(db: Db, date: StudioDate) {
 /** The class session for a batch on a date, created on first use and kept in step with the calendar. */
 async function ensureSession(db: Db, batchId: string, date: StudioDate) {
 	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
-	if (!planned) throw new RuleError('no_class');
+	if (!planned) {
+		// A finished class can still be opened after it left the timetable.
+		const [kept] = await db
+			.select({ id: classSession.id })
+			.from(classSession)
+			.where(
+				and(
+					eq(classSession.batchId, batchId),
+					eq(classSession.date, date),
+					eq(classSession.status, 'closed')
+				)
+			);
+		if (!kept) throw new RuleError('no_class');
+		return getSession(db, kept.id);
+	}
 	await db
 		.insert(classSession)
 		.values({
@@ -299,7 +414,9 @@ export async function findVisitors(
 ) {
 	const session = await getSession(db, sessionId);
 	if (!session) throw new RuleError('not_found');
-	authorize(actor, 'attendance.mark', undefined, session.batchId);
+	await authorizeClass(db, actor, session.batchId, session.date);
+	// Teachers only add someone to a class while it is today's.
+	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
 	const text = search.trim();
 	if (text.length < 2) return [];
 	const left =
@@ -410,7 +527,7 @@ async function applyMark(
 
 		const session = await getSession(tx, op.sessionId);
 		if (!session || session.date !== date) return finish('rejected', 'wrong_session');
-		if (!can(actor, 'attendance.mark', undefined, session.batchId))
+		if (!can(actor, 'attendance.mark', undefined, session.batchId, session.date))
 			return finish('rejected', 'forbidden');
 		await lockTimetable(tx, session.batchId, 'mark');
 		const status = await reconcile(tx, session);
@@ -523,7 +640,7 @@ export async function closeSession(
 ) {
 	const session = await getSession(database.db, sessionId);
 	if (!session) throw new RuleError('not_found');
-	authorize(actor, 'attendance.mark', undefined, session.batchId);
+	authorize(actor, 'attendance.mark', undefined, session.batchId, session.date);
 	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
 	await assertOpen(database.db, session.date);
 
@@ -606,7 +723,7 @@ export type CalendarDay = {
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** One person's month, day by day. Owners see anyone; families only the people granted to them. */
+/** One person's month, day by day, for anyone who may open that person's page. */
 export async function attendanceMonth(
 	db: Db,
 	actor: Actor,

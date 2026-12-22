@@ -10,8 +10,9 @@ import {
 	memberGuardian,
 	memberPrivateNote
 } from '../db/schema';
-import type { StudioDate } from '#lib/domain/calendar.ts';
+import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
 import {
+	ageOn,
 	memberIssues,
 	missingDetails,
 	normalizePhone,
@@ -45,25 +46,17 @@ export type RegisterMemberInput = {
 	reason?: string | null;
 };
 
-/** Whether the actor may see this member: the in-memory twin of visibleMembers. */
-function canSee(actor: Actor, target: { id: string; defaultBatchId: string | null }) {
-	switch (actor.role) {
-		case 'owner':
-			return true;
-		case 'instructor':
-			// Instructors take attendance from the roster; member records are for owners.
-			return false;
-		case 'client':
-			return actor.memberIds.includes(target.id);
-	}
-}
+/** Whether the actor may open this member's page. */
+const canSee = (actor: Actor, target: { id: string; defaultBatchId: string | null }) =>
+	can(actor, 'member.view', { memberId: target.id, defaultBatchId: target.defaultBatchId });
 
-/** SQL condition limiting members to what the actor may see. */
+/** SQL condition limiting members to those whose whole record the actor may see. */
 export function visibleMembers(actor: Actor): SQL | undefined {
 	switch (actor.role) {
 		case 'owner':
 			return undefined;
 		case 'instructor':
+			// Teachers get part of a record: see membersOfTeacher and getMember.
 			return sql`false`;
 		case 'client':
 			return actor.memberIds.length ? inArray(member.id, actor.memberIds) : sql`false`;
@@ -192,7 +185,7 @@ async function writePrivateNote(
 
 export async function registerMember(database: Database, actor: Actor, input: RegisterMemberInput) {
 	authorize(actor, 'member.register');
-	if (input.privateNote?.trim() && !can(actor, 'member.privateNotes')) {
+	if (input.privateNote?.trim() && !can(actor, 'member.edit')) {
 		throw new ForbiddenError('member.privateNotes');
 	}
 	return database.transaction(async (tx) => {
@@ -305,6 +298,33 @@ export async function membersForHome(db: Db, actor: Actor) {
 	);
 }
 
+/** A teacher's own batches, with only what their list shows: no phones, families or fees. */
+export async function membersOfTeacher(
+	db: Db,
+	actor: Actor,
+	filter: { search?: string; status: 'active' | 'inactive' }
+) {
+	authorize(actor, 'member.browse');
+	if (!actor.batchIds.length) return [];
+	const search = filter.search?.trim();
+	const rows = await selectMembers(
+		db,
+		and(
+			inArray(member.defaultBatchId, actor.batchIds),
+			eq(member.status, filter.status),
+			search ? ilike(member.fullName, `%${search}%`) : undefined
+		)
+	);
+	return rows.map(({ id, fullName, category, gender, status, batchName }) => ({
+		id,
+		fullName,
+		category,
+		gender,
+		status,
+		batchName
+	}));
+}
+
 function selectMembers(db: Db, where: SQL | undefined) {
 	return db
 		.select({
@@ -370,9 +390,18 @@ export async function listMissingDetails(
 }
 
 /** One member with family, batch and guardians, or null if missing or out of scope. */
-export async function getMember(db: Db, actor: Actor, id: string) {
+/**
+ * One person's page. Teachers get part of it: name, age, contacts and health notes, never
+ * the person's own phone, email, address, exact birth date or family.
+ */
+export async function getMember(
+	db: Db,
+	actor: Actor,
+	id: string,
+	today: StudioDate = studioToday()
+) {
 	const found = await db.query.member.findFirst({
-		where: and(eq(member.id, id), visibleMembers(actor)),
+		where: eq(member.id, id),
 		with: {
 			family: true,
 			defaultBatch: true,
@@ -393,10 +422,12 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 			}
 		}
 	});
-	if (!found) return null;
+	if (!found || !canSee(actor, found)) return null;
+	const teacher = actor.role === 'instructor';
 
 	// Being linked as a guardian doesn't share that adult's contact details with everyone
-	// who can see the child: only people who can see the guardian themselves get the phone.
+	// who can see the child: only people who can see the guardian themselves get the phone,
+	// and the child's teacher, who may need to call.
 	const guardians = found.guardians.map(({ guardianMember, ...link }) => ({
 		...link,
 		email: can(actor, 'member.edit') ? link.email : null,
@@ -406,20 +437,31 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 			id: guardianMember.id,
 			fullName: guardianMember.fullName,
 			gender: guardianMember.gender,
-			phone: canSee(actor, guardianMember) ? guardianMember.phone : null,
-			email: canSee(actor, guardianMember) ? guardianMember.email : null
+			phone: teacher || canSee(actor, guardianMember) ? guardianMember.phone : null,
+			email: !teacher && canSee(actor, guardianMember) ? guardianMember.email : null
 		}
 	}));
 
 	let privateNote: string | null = null;
-	if (can(actor, 'member.privateNotes')) {
+	if (can(actor, 'member.privateNotes', { memberId: id, defaultBatchId: found.defaultBatchId })) {
 		const [note] = await db
 			.select()
 			.from(memberPrivateNote)
 			.where(eq(memberPrivateNote.memberId, id));
 		privateNote = note?.note ?? null;
 	}
-	return { ...found, guardians, privateNote };
+	const age = found.dateOfBirth ? ageOn(found.dateOfBirth, today) : null;
+	const whole = { ...found, guardians, privateNote, age };
+	if (!teacher) return whole;
+	return {
+		...whole,
+		phone: null,
+		email: null,
+		address: null,
+		dateOfBirth: null,
+		familyId: null,
+		family: null
+	};
 }
 
 /** Families to pick from: all for owners, otherwise only those with someone the actor can see. */

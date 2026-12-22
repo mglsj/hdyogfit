@@ -5,10 +5,12 @@ import { createUserWithRole, resetDatabase, testDatabase } from '../testing/data
 import {
 	applyMarks,
 	attendanceMonth,
+	classesWithMarking,
 	closeSession,
 	correctAttendance,
 	markingOn,
 	openRoster,
+	pastRoster,
 	type MarkOp
 } from './attendance';
 import { lockMonth } from './finance';
@@ -16,7 +18,7 @@ import { openRenewalReviews, resolveRenewal, visitsWithoutPlan } from './billing
 import { createMembership, endMembership, membershipsOf } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
-import { addCalendarException, createBatch } from './schedule';
+import { addCalendarException, createBatch, removeCalendarException } from './schedule';
 import { ForbiddenError, RuleError } from './errors';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -701,6 +703,139 @@ describe('renewal review corrections', () => {
 	});
 });
 
+describe('past classes, to look at only', () => {
+	it('shows a teacher who came to their batch, and creates nothing by looking', async () => {
+		const before = await pastRoster(database.db, instructor, eveningId, MONDAY, TUESDAY);
+		expect(before).toMatchObject({ batchName: 'Evening', finished: false, marks: [] });
+		expect(await database.db.select().from(classSession)).toEqual([]);
+
+		const { session } = await openRoster(database, owner, eveningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		await closeSession(database, owner, session.id, MONDAY);
+		const after = await pastRoster(database.db, instructor, eveningId, MONDAY, TUESDAY);
+		expect(after.finished).toBe(true);
+		expect(after.marks).toEqual([
+			{ memberId: childId, fullName: 'Arjun Mehta', status: 'absent' },
+			{ memberId: parentId, fullName: 'Meera Mehta', status: 'present' }
+		]);
+	});
+
+	it('says when the class was cancelled, or there was none', async () => {
+		await addCalendarException(database, owner, {
+			date: MONDAY,
+			batchId: null,
+			kind: 'holiday',
+			reason: 'Festival'
+		});
+		expect(await pastRoster(database.db, instructor, eveningId, MONDAY, TUESDAY)).toMatchObject({
+			cancelled: true,
+			marks: []
+		});
+		await expect(
+			pastRoster(database.db, instructor, eveningId, '2026-05-31', TUESDAY)
+		).rejects.toEqual(new RuleError('no_class'));
+	});
+
+	it('still lists a finished class after a holiday is added', async () => {
+		const { session } = await openRoster(database, owner, eveningId, MONDAY);
+		await closeSession(database, owner, session.id, MONDAY);
+		await addCalendarException(database, owner, {
+			date: MONDAY,
+			batchId: null,
+			kind: 'holiday',
+			reason: 'Festival'
+		});
+		expect(await classesWithMarking(database.db, MONDAY)).toMatchObject([
+			{ batchName: 'Morning', status: 'cancelled', reason: 'Festival' },
+			{ batchName: 'Evening', status: 'scheduled', reason: null, marking: { finished: true } }
+		]);
+		expect(await pastRoster(database.db, instructor, eveningId, MONDAY, TUESDAY)).toMatchObject({
+			cancelled: false,
+			finished: true
+		});
+	});
+
+	it('keeps a finished special class that was later removed from the calendar', async () => {
+		const SUNDAY = '2026-05-31';
+		const special = await addCalendarException(database, owner, {
+			date: SUNDAY,
+			batchId: eveningId,
+			kind: 'special',
+			startTime: '10:00',
+			endTime: '11:00',
+			reason: null
+		});
+		const { session } = await openRoster(database, owner, eveningId, SUNDAY);
+		await closeSession(database, owner, session.id, SUNDAY);
+		await removeCalendarException(database, owner, special.id);
+		expect(await classesWithMarking(database.db, SUNDAY)).toMatchObject([
+			{ batchName: 'Evening', status: 'scheduled', marking: { finished: true, marked: 1 } }
+		]);
+		expect(
+			(await pastRoster(database.db, instructor, eveningId, SUNDAY, TUESDAY)).marks
+		).toHaveLength(1);
+		// Owners can still open it to correct it.
+		expect((await openRoster(database, owner, eveningId, SUNDAY)).session.id).toBe(session.id);
+	});
+
+	it('keeps a finished class’s own times when a change of time is undone', async () => {
+		const later = await addCalendarException(database, owner, {
+			date: MONDAY,
+			batchId: eveningId,
+			kind: 'rescheduled',
+			startTime: '19:00',
+			endTime: '20:00',
+			reason: null
+		});
+		const { session } = await openRoster(database, owner, eveningId, MONDAY);
+		await closeSession(database, owner, session.id, MONDAY);
+		await removeCalendarException(database, owner, later.id);
+		const evening = (await classesWithMarking(database.db, MONDAY)).find(
+			(c) => c.batchId === eveningId
+		)!;
+		expect([evening.startTime.slice(0, 5), evening.endTime.slice(0, 5)]).toEqual([
+			'19:00',
+			'20:00'
+		]);
+	});
+
+	it('shows a class that was moved here and back as cancelled', async () => {
+		const SUNDAY = '2026-05-31';
+		const special = await addCalendarException(database, owner, {
+			date: SUNDAY,
+			batchId: eveningId,
+			kind: 'special',
+			startTime: '10:00',
+			endTime: '11:00',
+			reason: null
+		});
+		await openRoster(database, owner, eveningId, SUNDAY);
+		await removeCalendarException(database, owner, special.id);
+		expect(await pastRoster(database.db, instructor, eveningId, SUNDAY, TUESDAY)).toMatchObject({
+			cancelled: true,
+			finished: false
+		});
+	});
+
+	it('refuses other batches, families and days to come', async () => {
+		await expect(
+			pastRoster(database.db, instructor, morningId, MONDAY, TUESDAY)
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(
+			pastRoster(
+				database.db,
+				{ ...instructor, role: 'client', memberIds: [childId] },
+				eveningId,
+				MONDAY,
+				TUESDAY
+			)
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(pastRoster(database.db, instructor, eveningId, TUESDAY, MONDAY)).rejects.toEqual(
+			new RuleError('future_day', 'date')
+		);
+	});
+});
+
 describe('attendance calendar', () => {
 	const dayOf = async (actor: Actor, memberId: string, date: string) =>
 		(await attendanceMonth(database.db, actor, memberId, date.slice(0, 7), TUESDAY)).days.find(
@@ -736,7 +871,7 @@ describe('attendance calendar', () => {
 		expect(day.classes.map((c) => c.batchName)).toEqual(['Morning', 'Evening']);
 	});
 
-	it('shows a family only the people granted to them, and keeps teachers out', async () => {
+	it('shows families the people granted to them, and teachers their own batches', async () => {
 		const parent: Actor = { ...owner, role: 'client', memberIds: [childId] };
 		const month = await attendanceMonth(database.db, parent, childId, '2026-06', TUESDAY);
 		expect(month.fullName).toBe('Arjun Mehta');
@@ -744,8 +879,12 @@ describe('attendance calendar', () => {
 		await expect(
 			attendanceMonth(database.db, parent, parentId, '2026-06', TUESDAY)
 		).rejects.toBeInstanceOf(ForbiddenError);
+		const pupil = await attendanceMonth(database.db, instructor, childId, '2026-06', TUESDAY);
+		expect(pupil.fullName).toBe('Arjun Mehta');
+		// Nothing to choose from: only owners change a past day.
+		expect(pupil.days.every((d) => d.classes.length === 0)).toBe(true);
 		await expect(
-			attendanceMonth(database.db, instructor, childId, '2026-06', TUESDAY)
+			attendanceMonth(database.db, instructor, parentId, '2026-06', TUESDAY)
 		).rejects.toBeInstanceOf(ForbiddenError);
 	});
 

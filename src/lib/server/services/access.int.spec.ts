@@ -135,6 +135,7 @@ describe('access service', () => {
 			role: 'instructor',
 			userId,
 			batchIds: [],
+			standIns: [],
 			memberIds: []
 		});
 	});

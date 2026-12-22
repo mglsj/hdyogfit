@@ -25,6 +25,15 @@ export function formatDate(
 	}).format(toUtcDate(date));
 }
 
+/** "June 2026" from "2026-06". */
+export function formatMonth(month: string) {
+	return new Intl.DateTimeFormat(intlLocale(), {
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).format(toUtcDate(`${month}-01`));
+}
+
 /** "1 June" without the year, for birthdays. */
 export function formatDayMonth(date: StudioDate) {
 	return new Intl.DateTimeFormat(intlLocale(), {

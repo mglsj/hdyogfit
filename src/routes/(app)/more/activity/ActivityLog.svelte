@@ -54,6 +54,7 @@
 			'attendance.correct': m.activity_attendance_correct,
 			'attendance.review.apply': m.activity_attendance_review_apply,
 			'attendance.review.dismiss': m.activity_attendance_review_dismiss,
+			'teacher.attendance': m.activity_teacher_attendance,
 			'session.close': m.activity_session_close,
 			'batch.create': m.activity_batch_create,
 			'batch.update': m.activity_batch_update,

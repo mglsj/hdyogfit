@@ -8,6 +8,7 @@ import {
 	listFamilies,
 	listMembers,
 	listMissingDetails,
+	membersOfTeacher,
 	registerMember,
 	setMemberStatus,
 	updateMember,
@@ -217,26 +218,106 @@ describe('members service', () => {
 		expect(fam?.members.map((m) => m.fullName).sort()).toEqual(['Asha Verma', 'Kabir Verma']);
 	});
 
-	it('lets only owners register members; instructors see no member records', async () => {
+	it('lets only owners register members, or list whole records', async () => {
 		await expect(
 			registerMember(database, instructor, senior({ fullName: 'Morning Person' }))
 		).rejects.toBeInstanceOf(ForbiddenError);
 		const { id } = await registerMember(database, owner, senior({ fullName: 'Morning Person' }));
 		expect(await listMembers(database.db, instructor, {})).toEqual([]);
-		expect(await getMember(database.db, instructor, id)).toBeNull();
+		expect(await getMember(database.db, owner, id)).toMatchObject({ phone: '9876543210' });
 		expect((await listMembers(database.db, owner, {})).map((m) => m.fullName)).toEqual([
 			'Morning Person'
 		]);
 	});
 
-	it('keeps health notes away from instructors', async () => {
+	it('shows teachers part of a record from their own batches', async () => {
+		const wife = await registerMember(
+			database,
+			owner,
+			senior({
+				fullName: 'Bela Verma',
+				phone: '9111111111',
+				email: 'bela@example.test',
+				defaultBatchId: eveningId
+			})
+		);
 		const { id } = await registerMember(
 			database,
 			owner,
-			senior({ privateNote: 'Knee surgery 2025' })
+			senior({
+				privateNote: 'Knee surgery 2025',
+				email: 'asha@example.test',
+				address: '12 Hill Road',
+				dateOfBirth: '1990-06-17',
+				gender: 'female',
+				guardians: [
+					{ guardianMemberId: wife.id, relation: 'sister' },
+					{ name: 'Chetan', phone: '9222222222', relation: 'brother' }
+				]
+			})
 		);
-		expect((await getMember(database.db, owner, id))?.privateNote).toBe('Knee surgery 2025');
-		expect(await getMember(database.db, instructor, id)).toBeNull();
+		const seen = await getMember(database.db, instructor, id, '2026-06-16');
+		expect(seen).toMatchObject({
+			fullName: 'Asha Verma',
+			gender: 'female',
+			age: 35,
+			privateNote: 'Knee surgery 2025',
+			phone: null,
+			email: null,
+			address: null,
+			dateOfBirth: null,
+			familyId: null,
+			family: null
+		});
+		// Contacts to call in an emergency, though someone else's batch can't be opened.
+		expect(seen!.guardians).toMatchObject([
+			{ canOpen: false, guardianMember: { phone: '9111111111', email: null } },
+			{ name: 'Chetan', phone: '9222222222' }
+		]);
+		expect(await getMember(database.db, instructor, wife.id)).toBeNull();
+		expect(await getMember(database.db, owner, id)).toMatchObject({
+			address: '12 Hill Road',
+			dateOfBirth: '1990-06-17',
+			privateNote: 'Knee surgery 2025'
+		});
+	});
+
+	it('lists a teacher’s own batches without phones, families or fees', async () => {
+		const { id } = await registerMember(database, owner, senior());
+		await registerMember(database, owner, senior({ fullName: 'Bela', defaultBatchId: eveningId }));
+		const gone = await registerMember(database, owner, senior({ fullName: 'Gone Gita' }));
+		await setMemberStatus(database, owner, gone.id, 'inactive');
+		expect(await membersOfTeacher(database.db, instructor, { status: 'active' })).toEqual([
+			{
+				id,
+				fullName: 'Asha Verma',
+				category: 'senior',
+				gender: null,
+				status: 'active',
+				batchName: 'Morning'
+			}
+		]);
+		const find = (search: string) =>
+			membersOfTeacher(database.db, instructor, { status: 'active', search });
+		expect(await find('ash')).toHaveLength(1);
+		// A phone number finds nobody, so numbers can't be guessed.
+		expect(await find('98765')).toEqual([]);
+		expect(
+			(await membersOfTeacher(database.db, instructor, { status: 'inactive' })).map((m) => m.id)
+		).toEqual([gone.id]);
+		expect(
+			await membersOfTeacher(database.db, { ...instructor, batchIds: [] }, { status: 'active' })
+		).toEqual([]);
+		await expect(
+			membersOfTeacher(
+				database.db,
+				{ ...instructor, role: 'client', memberIds: [id] },
+				{ status: 'active' }
+			)
+		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+
+	it('lets only owners write health notes', async () => {
 		await expect(
 			registerMember(database, instructor, senior({ fullName: 'X', privateNote: 'asthma' }))
 		).rejects.toBeInstanceOf(ForbiddenError);

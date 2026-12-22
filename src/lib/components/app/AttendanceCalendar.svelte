@@ -9,6 +9,7 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
+	import CalendarOff from '@lucide/svelte/icons/calendar-off';
 	import Ban from '@lucide/svelte/icons/ban';
 	import CircleDashed from '@lucide/svelte/icons/circle-dashed';
 	import { parseDate, type DateValue } from '@internationalized/date';
@@ -22,6 +23,7 @@
 	let {
 		month,
 		today,
+		last = today,
 		days,
 		onMonth,
 		onPick
@@ -29,6 +31,8 @@
 		/** YYYY-MM */
 		month: string;
 		today: string;
+		/** The latest day to look at, when that is after today. */
+		last?: string;
 		/** Left out while the month is loading: the calendar shows, its marks follow. */
 		days?: AttendanceDay[];
 		onMonth: (month: string) => void;
@@ -38,7 +42,7 @@
 
 	const byDate = $derived(new Map(days?.map((d) => [d.date, d])));
 	const placeholder = $derived(parseDate(`${month}-01`));
-	const maxValue = $derived(parseDate(today));
+	const maxValue = $derived(parseDate(last));
 
 	type Look = { label: () => string; class: string; icon: typeof Check | null };
 	function look(day: AttendanceDay | undefined): Look {
@@ -50,6 +54,12 @@
 					icon: Check
 				};
 			case 'absent':
+				if (day.date > today)
+					return {
+						label: m.teacher_on_leave,
+						class: 'border border-rose-400 text-rose-950 dark:text-rose-100',
+						icon: CalendarOff
+					};
 				return {
 					label: m.attcal_missed,
 					class: 'bg-rose-100 text-rose-950 dark:bg-rose-950 dark:text-rose-100',
