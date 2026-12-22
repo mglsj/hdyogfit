@@ -104,7 +104,7 @@
 
 <Section title={m.payer_bills()}>
 	{#each [...payer.bills].reverse() as b (b.id)}
-		<Item.Root variant="outline" class="bg-card">
+		<Item.Root variant="outline" class="flex-nowrap bg-card">
 			{#snippet child({ props })}
 				<a href="/finance/bills/{b.id}" {...props}>
 					<Item.Content>
@@ -134,7 +134,7 @@
 
 <Section title={m.payer_payments()}>
 	{#each payer.payments as p (p.id)}
-		<Item.Root variant="outline" class="bg-card {p.voidedAt ? 'opacity-60' : ''}">
+		<Item.Root variant="outline" class="flex-nowrap bg-card {p.voidedAt ? 'opacity-60' : ''}">
 			{#snippet child({ props })}
 				<a href="/finance/receipts/{p.id}" {...props}>
 					<Item.Content>

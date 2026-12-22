@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import { page } from '$app/state';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -7,12 +8,15 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { categoryLabel, setField } from '#lib/components/app/labels.ts';
+	import { coverageOn } from '#lib/domain/billing.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
+	import { addDays, formatDate } from '#lib/format.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getMemberPlans, startPlan } from '../../../billing.remote';
+	import { getMemberPlans, getPlanChange, startPlan } from '../../../billing.remote';
 	import type { PageProps } from './$types';
 
 	let { params }: Pick<PageProps, 'params'> = $props();
@@ -22,6 +26,48 @@
 	const form = $derived(startPlan.for(params.id));
 	const f = $derived(form.fields);
 
+	/** Someone already on a plan gets it replaced, from a day the owner picks. */
+	const old = $derived(plans?.current ?? null);
+	const oldPartner = $derived(old?.members.find((x) => x.memberId !== params.id)?.memberId ?? '');
+	/**
+	 * The day an owner most likely means: the first visit nobody has charged, else the
+	 * start of the month that is running.
+	 */
+	const suggestedStart = $derived.by(() => {
+		if (!plans) return '';
+		const [firstVisit] = plans.unplanned;
+		if (!old) return firstVisit ?? plans.today;
+		if (firstVisit && firstVisit < old.startDate) return firstVisit;
+		const month =
+			old.kind === 'monthly'
+				? (coverageOn(old.periods, plans.today)?.from ?? plans.today)
+				: `${plans.today.slice(0, 7)}-01`;
+		return month > old.startDate ? month : old.startDate;
+	});
+	const rateText = (plan: typeof old) =>
+		plan?.customRatePaise != null ? String(plan.customRatePaise / 100) : '';
+	// Start from what they have now, so only the difference needs choosing.
+	untrack(() => {
+		if (old) f.kind.set(old.kind);
+		f.packageId.set(old?.packageId ?? plans?.self?.category ?? '');
+		f.partnerId.set(oldPartner);
+		f.startDate.set(suggestedStart);
+		f.customRate.set(rateText(old));
+	});
+	const start = $derived(f.startDate.value() ?? '');
+	const previewed = $derived(old && /^\d{4}-\d{2}-\d{2}$/.test(start) ? old.id : null);
+	const effect = $derived(
+		previewed
+			? await getPlanChange({ membershipId: previewed, from: start }).catch(() => null)
+			: null
+	);
+
+	function chooseKind(value: 'per_class' | 'monthly') {
+		setField(f.kind)(value);
+		// A rate agreed per class is not a rate per month.
+		f.customRate.set(old?.kind === value ? rateText(old) : '');
+	}
+
 	const name = (p: { nameEn: string; nameHi: string }) =>
 		getLocale() === 'hi' ? p.nameHi : p.nameEn;
 	const kind = $derived(f.kind.value() ?? 'per_class');
@@ -30,6 +76,8 @@
 			? formatRupees(kind === 'monthly' ? p.current.monthlyPaise : p.current.perClassPaise)
 			: '';
 </script>
+
+<PageHeader title={old ? m.plan_change() : m.plan_set_up()} back="/members/{params.id}" />
 
 {#if isNew}
 	<Alert.Root class="mb-6">
@@ -46,6 +94,7 @@
 {#if plans}
 	<form {...form} class="flex flex-col gap-6" novalidate>
 		<input {...f.memberId.as('hidden', params.id)} />
+		<input {...f.replaces.as('hidden', old?.id ?? '')} />
 
 		<ChoiceCards
 			errors={f.kind.issues()}
@@ -54,7 +103,7 @@
 				{ value: 'per_class', label: m.plan_per_class(), description: m.plan_per_class_hint() },
 				{ value: 'monthly', label: m.plan_monthly(), description: m.plan_monthly_hint() }
 			]}
-			onselect={setField(f.kind)}
+			onselect={chooseKind}
 			radio={(value: 'per_class' | 'monthly') => f.kind.as('radio', value)}
 		/>
 
@@ -66,7 +115,7 @@
 					id="packageId"
 					aria-describedby={f.packageId.issues() ? 'packageId-error' : undefined}
 					class="min-h-12 text-base"
-					{...f.packageId.as('select', plans.self?.category ?? '')}
+					{...f.packageId.as('select')}
 				>
 					{#each plans.packages as p (p.id)}
 						<NativeSelect.Option value={p.id}>{name(p)} · {priceText(p)}</NativeSelect.Option>
@@ -84,7 +133,7 @@
 						? 'partnerId-hint partnerId-error'
 						: 'partnerId-hint'}
 					class="min-h-12 text-base"
-					{...f.partnerId.as('select', '')}
+					{...f.partnerId.as('select')}
 				>
 					<NativeSelect.Option value="">{m.plan_partner_none()}</NativeSelect.Option>
 					{#each plans.partners as p (p.id)}
@@ -103,10 +152,13 @@
 					autocomplete="off"
 					enterkeyhint="done"
 					id="startDate"
-					aria-describedby={f.startDate.issues() ? 'startDate-error' : undefined}
+					aria-describedby={f.startDate.issues()
+						? 'startDate-hint startDate-error'
+						: 'startDate-hint'}
 					class="min-h-12 text-base"
-					{...f.startDate.as('date', plans.today)}
+					{...f.startDate.as('date')}
 				/>
+				<Field.Description id="startDate-hint">{m.plan_start_hint()}</Field.Description>
 				<Field.Error id="startDate-error" errors={f.startDate.issues()} />
 			</Field.Field>
 
@@ -128,6 +180,59 @@
 			</Field.Field>
 		</Field.Group>
 
-		<SaveBar pending={form.pending > 0} issues={f.allIssues()?.filter((i) => !i.path?.length)} />
+		{#if previewed && !effect}
+			<Alert.Root variant="destructive">
+				<Alert.Description class="flex flex-col items-start gap-2 text-base">
+					{m.plan_change_unknown()}
+					<Button
+						variant="outline"
+						size="lg"
+						onclick={() =>
+							void getPlanChange({ membershipId: previewed, from: start })
+								.refresh()
+								.catch(() => {})}
+					>
+						{m.retry()}
+					</Button>
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		{#if effect}
+			<Alert.Root role="status">
+				<Alert.Title class="text-base">{m.plan_change_what()}</Alert.Title>
+				<Alert.Description class="flex flex-col gap-1 text-base">
+					{#each effect.months as month (month.from)}
+						<p>
+							{m.plan_change_month({
+								from: formatDate(month.from, { weekday: undefined }),
+								to: formatDate(addDays(month.to, -1), { weekday: undefined }),
+								amount: formatRupees(month.amountPaise)
+							})}
+						</p>
+					{/each}
+					{#if effect.classCount}
+						<p>
+							{effect.classCount === 1
+								? m.plan_change_class_fee_one({ amount: formatRupees(effect.classPaise) })
+								: m.plan_change_class_fees({
+										count: effect.classCount,
+										amount: formatRupees(effect.classPaise)
+									})}
+						</p>
+					{/if}
+					{#if effect.months.length || effect.classCount}
+						<p>{m.plan_change_paid()}</p>
+					{:else}
+						<p>{m.plan_change_nothing()}</p>
+					{/if}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+
+		<SaveBar
+			disabled={!!old && !effect}
+			pending={form.pending > 0}
+			issues={f.allIssues()?.filter((i) => !i.path?.length)}
+		/>
 	</form>
 {/if}

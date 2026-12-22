@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DocumentSkeleton from '#lib/components/app/skeletons/DocumentSkeleton.svelte';
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 
 	import { m } from '#lib/paraglide/messages.js';
@@ -9,6 +10,9 @@
 	let { params }: PageProps = $props();
 </script>
 
-<PageBoundary shape="cards" title={m.doc_bill()} back="/finance" key={page.url.pathname}>
+<PageBoundary title={m.bill_title()} back="/finance" key={page.url.pathname}>
+	{#snippet skeleton()}
+		<DocumentSkeleton />
+	{/snippet}
 	<FinanceBillsDetail {params} />
 </PageBoundary>

@@ -18,7 +18,7 @@
 		[
 			{
 				title: m.notifications_decide(),
-				items: items.filter((n) => n.kind === 'mark_review' || n.kind === 'expired_visit')
+				items: items.filter((n) => ['mark_review', 'expired_visit', 'no_plan'].includes(n.kind))
 			},
 			{ title: m.notifications_fees(), items: items.filter((n) => n.kind === 'due') },
 			{ title: m.notifications_renewals(), items: items.filter((n) => n.kind === 'renewal') }
@@ -31,6 +31,8 @@
 				return m.notifications_mark_review({ name: n.name, date: formatDate(n.date) });
 			case 'expired_visit':
 				return m.notifications_expired_visit({ name: n.name, date: formatDate(n.date) });
+			case 'no_plan':
+				return m.notifications_no_plan({ name: n.name, date: formatDate(n.date) });
 			case 'due':
 				return m.notifications_due({ name: n.name, amount: formatRupees(n.duePaise) });
 			case 'renewal':
@@ -60,7 +62,7 @@
 		<Section title={group.title}>
 			<Item.Group class="gap-2">
 				{#each group.items as n (n.key)}
-					<Item.Root variant="outline" class="bg-card">
+					<Item.Root variant="outline" class="flex-nowrap bg-card">
 						{#snippet child({ props })}
 							<a href={n.href} {...props}>
 								<Item.Content class="min-w-0">

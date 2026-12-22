@@ -587,7 +587,9 @@ export const payment = pgTable(
 		createdAt: createdAt(),
 		voidedAt: timestamp('voided_at', { withTimezone: true }),
 		voidedBy: uuid('voided_by').references(() => user.id, { onDelete: 'set null' }),
-		voidReason: text('void_reason')
+		voidReason: text('void_reason'),
+		/** The corrected receipt that took this one's place, when the payment was edited. */
+		replacedById: uuid('replaced_by_id')
 	},
 	(t) => [
 		index('payment_party').on(t.party, t.receivedOn),
@@ -709,14 +711,15 @@ export const studioSetting = pgTable('studio_setting', {
 	value: text('value').notNull()
 });
 
-/** Attendance on an expired monthly membership, waiting for an owner's decision. */
+/**
+ * Attendance that no plan pays for, waiting for an owner's decision: a visit on an expired
+ * monthly membership, or (with no membership) by someone who has no plan on that day.
+ */
 export const renewalReview = pgTable(
 	'renewal_review',
 	{
 		id: id(),
-		membershipId: uuid('membership_id')
-			.notNull()
-			.references(() => membership.id, { onDelete: 'cascade' }),
+		membershipId: uuid('membership_id').references(() => membership.id, { onDelete: 'cascade' }),
 		memberId: uuid('member_id')
 			.notNull()
 			.references(() => member.id, { onDelete: 'cascade' }),
@@ -725,14 +728,19 @@ export const renewalReview = pgTable(
 			.default('open')
 			.notNull(),
 		decision: text('decision', {
-			enum: ['renew_from_expiry', 'restart', 'charge_once', 'waive', 'withdrawn']
+			enum: ['renew_from_expiry', 'restart', 'charge_once', 'waive', 'withdrawn', 'planned']
 		}),
 		reason: text('reason'),
 		decidedBy: uuid('decided_by').references(() => user.id, { onDelete: 'set null' }),
 		decidedAt: timestamp('decided_at', { withTimezone: true }),
 		createdAt: createdAt()
 	},
-	(t) => [uniqueIndex('renewal_review_visit').on(t.membershipId, t.memberId, t.date)]
+	(t) => [
+		uniqueIndex('renewal_review_visit').on(t.membershipId, t.memberId, t.date),
+		uniqueIndex('renewal_review_no_plan')
+			.on(t.memberId, t.date)
+			.where(sql`${t.membershipId} is null`)
+	]
 );
 
 // ─── Relations ───────────────────────────────────────────────────────────────

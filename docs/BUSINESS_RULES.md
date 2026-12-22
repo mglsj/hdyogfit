@@ -16,10 +16,22 @@ Owners explicitly select partners for every daily or monthly combo. Never infer 
 
 Prevent overlapping pairs. One attendee incurs their individual rate. When both attend on the same local day, charge the pair price even across batches. Calculate the difference from amounts already billed. A parent who pays ₹50 in the morning leaves ₹20 due when the child arrives. Reverse the difference if attendance is corrected. Keep any overpayment as credit. No payment deadline blocks attendance. Flag per-class members inactive after 30 days without attendance, retaining balances.
 
+## Coming without a plan
+
+Nothing is charged to someone who has no plan on the day they come. The visit is recorded and an owner is asked to set up a plan or let the visits go with a reason. Setting up a plan applies it to the classes they already attended from its start date. Undoing the visit withdraws the question.
+
+## Changing a plan
+
+An owner can change a recorded plan from any date in an open month. From that date the old plan's class fees come off, with every monthly fee whose month runs past it, and the new plan applies, including to classes already attended. Earlier fees stay. Money already paid on fees that come off becomes advance and settles the new plan's bills. The owner sees what will come off before saving. Classes only the removed month had covered are asked about. A replaced plan can't be renewed: those classes are charged singly or let go. A visit an owner let go stays free under any later plan.
+
+## Correcting a payment
+
+An owner can correct a payment's amounts, method, date and note. The old receipt is cancelled and a new number issued in one step, and the old receipt points to the new one. The new payment settles the same bills first, then the oldest. The cancellation is dated the original day, or today if that month is locked. Refuse a correction that no longer covers advance already used.
+
 ## Monthly rates
 
 One subscription, bill and renewal date per individual or pair. Track each attendance independently. No joint attendance requirement. Coverage includes the start date and excludes the next renewal date. Anchor on the original day, clamping only in shorter months. A 31 January start renews 28 or 29 February, then 31 March.
 
 Expiry alone creates no debt. At first attendance after expiry ask an owner to renew from expiry, restart today, charge once or explicitly waive that visit with a reason. A restart establishes a new anchor. A missed month is a lapse, with no freeze or automatic arrears. Flag upcoming renewal within seven days.
 
-Package changes take effect only at renewal. If a sibling leaves, retain existing coverage and suggest the junior rate at renewal. Record the change once for both members. Never infer a renewal from a blank spreadsheet cell.
+If a sibling leaves, existing coverage stays until renewal unless an owner changes the plan from an earlier date. Record the change once for both members. Never infer a renewal from a blank spreadsheet cell.

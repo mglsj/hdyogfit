@@ -9,7 +9,7 @@ import { seedPackages } from './packages';
 import { createBatch } from './schedule';
 import { ForbiddenError, RuleError } from './errors';
 import { balanceOf, creditOf } from './ledger';
-import { payerSummary, recordPayment, refundCredit, voidPayment } from './payments';
+import { correctPayment, payerSummary, recordPayment, refundCredit, voidPayment } from './payments';
 import { lockMonth, reopenMonth } from './finance';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -445,5 +445,72 @@ describe('review fixes', () => {
 			count: 1,
 			payers: [{ party: family, due: 150000, name: 'Mehta family' }]
 		});
+	});
+});
+
+describe('correcting a payment', () => {
+	const correct = (id: string, cash: number, upi = 0, receivedOn = MONDAY) =>
+		correctPayment(
+			database,
+			owner,
+			id,
+			{ opId: crypto.randomUUID(), receivedOn, cashPaise: cash, upiPaise: upi, note: null },
+			'2026-06-20'
+		);
+
+	it('replaces the receipt and settles the same bills with the right amount', async () => {
+		await monthlyBills();
+		const wrong = await pay(50000);
+		const right = await correct(wrong.id, 0, 120000, '2026-06-02');
+		const after = await payerSummary(database.db, owner, family);
+		expect(after.due).toBe(30000);
+		expect(right.receiptNumber).not.toBe(wrong.receiptNumber);
+		const old = after.payments.find((p) => p.id === wrong.id)!;
+		expect(old.voidedAt).not.toBeNull();
+		expect(old.replacedById).toBe(right.id);
+		// The wrong cash is gone from its own day, not from the day it was noticed.
+		expect(await balanceOf(database.db, 'cash', { upTo: MONDAY })).toBe(0);
+		expect(await balanceOf(database.db, 'bank')).toBe(120000);
+		const totals = await ledgerBalances();
+		expect(totals.debit).toBe(totals.credit);
+	});
+
+	it('keeps paying the bill the owner had chosen, not the oldest', async () => {
+		await monthlyBills();
+		const [, second] = (await payerSummary(database.db, owner, family)).bills;
+		const chosen = await pay(100000, 0, { allocations: [{ billId: second.id, amount: 100000 }] });
+		await correct(chosen.id, 0, 100000);
+		const { bills } = await payerSummary(database.db, owner, family);
+		expect(bills.map((b) => b.paid)).toEqual([0, 100000]);
+	});
+
+	it('works when its advance already paid a later bill, as long as the money still covers it', async () => {
+		const advance = await pay(150000);
+		await monthlyBills();
+		await expect(voidPayment(database, owner, advance.id, 'Wrong')).rejects.toEqual(
+			new RuleError('credit_already_used')
+		);
+		await expect(correct(advance.id, 100000)).rejects.toEqual(new RuleError('credit_already_used'));
+		await correct(advance.id, 160000);
+		const after = await payerSummary(database.db, owner, family);
+		expect([after.due, after.credit]).toEqual([0, 10000]);
+	});
+
+	it('returns the same receipt when the save is retried, and refuses a cancelled one', async () => {
+		const wrong = await pay(50000);
+		const input = {
+			opId: crypto.randomUUID(),
+			receivedOn: MONDAY,
+			cashPaise: 60000,
+			upiPaise: 0,
+			note: null
+		};
+		const first = await correctPayment(database, owner, wrong.id, input);
+		const again = await correctPayment(database, owner, wrong.id, input);
+		expect(again.id).toBe(first.id);
+		await expect(correct(wrong.id, 70000)).rejects.toEqual(new RuleError('already_voided'));
+		await expect(
+			correctPayment(database, instructor, first.id, { ...input, opId: crypto.randomUUID() })
+		).rejects.toBeInstanceOf(ForbiddenError);
 	});
 });

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -11,6 +14,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import PaymentAmounts from '#lib/components/app/PaymentAmounts.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { billLabel } from '#lib/components/app/money.ts';
 	import { formatRupees, rupeesToPaise } from '#lib/domain/pricing.ts';
@@ -21,8 +25,8 @@
 	let { party }: { party: string | null } = $props();
 
 	let text = $state('');
-	const found = $derived(party ? [] : await searchPayers(text));
-	const payer = $derived(party ? await getPayer(party) : null);
+	const payerQuery = $derived(party ? getPayer(party) : null);
+	const payer = $derived(payerQuery?.current);
 	const openBills = $derived(payer?.bills.filter((b) => b.due > 0) ?? []);
 
 	// One id per visit: if saving is retried after a lost answer, the same receipt comes back.
@@ -95,46 +99,69 @@
 				bind:value={text}
 			/>
 		</search>
-		{#each found as p (p.party)}
-			<Item.Root variant="outline" class="bg-card">
-				{#snippet child({ props })}
-					<a href="/finance/pay?party={encodeURIComponent(p.party)}" {...props}>
-						<Item.Content>
-							<Item.Title class="text-base">{p.name}</Item.Title>
-							{#if p.members.length > 1 || (p.members.length === 1 && p.members[0] !== p.name)}
-								<Item.Description>{p.members.join(', ')}</Item.Description>
+		<PageBoundary>
+			{#snippet skeleton()}<RowSkeleton count={6} amount />{/snippet}
+			{#each await searchPayers(text) as p (p.party)}
+				<Item.Root variant="outline" class="flex-nowrap bg-card">
+					{#snippet child({ props })}
+						<a href="/finance/pay?party={encodeURIComponent(p.party)}" {...props}>
+							<Item.Content>
+								<Item.Title class="text-base">{p.name}</Item.Title>
+								{#if p.members.length > 1 || (p.members.length === 1 && p.members[0] !== p.name)}
+									<Item.Description>{p.members.join(', ')}</Item.Description>
+								{/if}
+							</Item.Content>
+							{#if p.due}
+								<span
+									class="text-right font-semibold text-amber-700 tabular-nums dark:text-amber-400"
+								>
+									{m.pay_owes({ amount: formatRupees(p.due) })}
+								</span>
 							{/if}
-						</Item.Content>
-						{#if p.due}
-							<span class="font-semibold text-amber-700 tabular-nums dark:text-amber-400">
-								{m.pay_owes({ amount: formatRupees(p.due) })}
-							</span>
-						{/if}
-						<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
-					</a>
-				{/snippet}
-			</Item.Root>
-		{:else}
-			<Empty.Root class="border p-4">
-				<Empty.Header>
-					<Empty.Description class="text-base">
-						{text ? m.pay_no_results() : m.money_nobody_owes()}
-					</Empty.Description>
-				</Empty.Header>
-			</Empty.Root>
-		{/each}
+							<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
+						</a>
+					{/snippet}
+				</Item.Root>
+			{:else}
+				<Empty.Root class="border p-4">
+					<Empty.Header>
+						<Empty.Description class="text-base">
+							{text ? m.pay_no_results() : m.money_nobody_owes()}
+						</Empty.Description>
+					</Empty.Header>
+				</Empty.Root>
+			{/each}
+		</PageBoundary>
 	</Section>
-{:else if payer}
-	<div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
-		<div>
-			<p class="text-lg font-semibold">{payer.name}</p>
-			<p class="text-muted-foreground">
-				{m.pay_due_now()}: <strong class="text-foreground">{formatRupees(payer.due)}</strong>
-				{#if payer.credit > 0}· {m.pay_credit_now()}: {formatRupees(payer.credit)}{/if}
-			</p>
+{:else}
+	<PageBoundary key={party}>
+		{#snippet skeleton()}
+			<div
+				class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+			>
+				<div>
+					<Skeleton class="mb-2 h-6 w-40" />
+					<p class="flex items-center gap-2 text-muted-foreground">
+						{m.pay_due_now()}: <Skeleton class="h-5 w-16" />
+					</p>
+				</div>
+				<Button variant="outline" href="/finance/pay">{m.pay_change()}</Button>
+			</div>
+		{/snippet}
+		{@const payer = await getPayer(party)}
+		<div
+			class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+		>
+			<div>
+				<p class="text-lg font-semibold">{payer.name}</p>
+				<p class="text-muted-foreground">
+					{m.pay_due_now()}: <strong class="text-foreground">{formatRupees(payer.due)}</strong>
+					{#if payer.credit > 0}· {m.pay_credit_now()}: {formatRupees(payer.credit)}{/if}
+				</p>
+			</div>
+			<Button variant="outline" href="/finance/pay">{m.pay_change()}</Button>
 		</div>
-		<Button variant="outline" href="/finance/pay">{m.pay_change()}</Button>
-	</div>
+	</PageBoundary>
 
 	<form
 		class="flex flex-col gap-6"
@@ -143,63 +170,20 @@
 			void save();
 		}}
 	>
-		<Field.Group>
-			<div class="paired-grid grid gap-3">
-				<Field.Field>
-					<Field.Label for="cash">{m.pay_cash()}</Field.Label>
-					<Input
-						name="cash"
-						type="text"
-						enterkeyhint="next"
-						id="cash"
-						aria-invalid={cashPaise === null}
-						aria-describedby={cashPaise === null ? 'amount-error' : undefined}
-						class="min-h-14 text-xl"
-						inputmode="decimal"
-						autocomplete="off"
-						bind:value={cash}
-					/>
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="upi">{m.pay_upi()}</Field.Label>
-					<Input
-						name="upi"
-						type="text"
-						enterkeyhint="next"
-						id="upi"
-						aria-invalid={upiPaise === null}
-						aria-describedby={upiPaise === null ? 'amount-error' : undefined}
-						class="min-h-14 text-xl"
-						inputmode="decimal"
-						autocomplete="off"
-						bind:value={upi}
-					/>
-				</Field.Field>
-			</div>
-			{#if !valid}
-				<Field.Error id="amount-error" aria-live="polite" class="text-base">
-					{m.err_invalid_amount()}
-				</Field.Error>
-			{:else if total > 0 && total > dueNow}
-				<p class="text-muted-foreground">{m.pay_extra({ amount: formatRupees(total - dueNow) })}</p>
-			{:else if total > 0 && total < dueNow}
-				<p class="text-muted-foreground">{m.pay_left({ amount: formatRupees(dueNow - total) })}</p>
-			{/if}
-
-			<Field.Field>
-				<Field.Label for="receivedOn">{m.pay_date()}</Field.Label>
-				<Input
-					name="receivedOn"
-					autocomplete="off"
-					enterkeyhint="next"
-					id="receivedOn"
-					type="date"
-					class="min-h-12 text-base"
-					max={studioToday()}
-					bind:value={receivedOn}
-				/>
-			</Field.Field>
-		</Field.Group>
+		<PaymentAmounts bind:cash bind:upi bind:receivedOn>
+			{#snippet hint()}
+				{#if !payer}<!-- What they owe is still loading. -->
+				{:else if total > 0 && total > dueNow}
+					<p class="text-muted-foreground">
+						{m.pay_extra({ amount: formatRupees(total - dueNow) })}
+					</p>
+				{:else if total > 0 && total < dueNow}
+					<p class="text-muted-foreground">
+						{m.pay_left({ amount: formatRupees(dueNow - total) })}
+					</p>
+				{/if}
+			{/snippet}
+		</PaymentAmounts>
 
 		{#if openBills.length > 1}
 			<Field.Set class="flex flex-col gap-2">
@@ -279,7 +263,7 @@
 				aria-live="polite"
 				size="xl"
 				class="w-full"
-				disabled={busy || !valid || total <= 0 || (choose && chosen.length === 0)}
+				disabled={busy || !payer || !valid || total <= 0 || (choose && chosen.length === 0)}
 			>
 				{#if busy}<Spinner
 						aria-hidden="true"

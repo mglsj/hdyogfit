@@ -6,9 +6,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Section from '#lib/components/app/Section.svelte';
+	import { dayList } from '#lib/components/app/money.ts';
 	import { formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { decideMark, decideRenewal, getAttention } from './billing.remote';
+	import { decideMark, decideRenewal, getAttention, waivePlanless } from './billing.remote';
 
 	const attention = $derived(await getAttention());
 	let waiving = $state<string | null>(null);
@@ -47,14 +48,67 @@
 	};
 </script>
 
+{#snippet waiver(id: string, waive: () => Promise<unknown>)}
+	<Field.Field>
+		<Field.Label for="waiver-{id}">{m.renew_waive_reason()}</Field.Label>
+		<Textarea
+			autocomplete="off"
+			enterkeyhint="done"
+			id="waiver-{id}"
+			name="waiverReason"
+			class="min-h-12 text-base"
+			bind:value={reason}
+		/>
+	</Field.Field>
+	<div class="paired-grid grid gap-2">
+		<Button variant="outline" size="lg" onclick={() => (waiving = null)}>{m.cancel()}</Button>
+		<Button size="lg" disabled={busy || !reason.trim()} onclick={() => act(waive)}>
+			{m.renew_waive()}
+		</Button>
+	</div>
+{/snippet}
+
 {#if attention}
-	{#if attention.renewalReviews.length || attention.markReviews.length}
+	{#if attention.planless.length || attention.renewalReviews.length || attention.markReviews.length}
 		<Section title={m.home_decide()}>
 			{#if problem}
 				<Alert.Root variant="destructive">
 					<Alert.Description>{problem}</Alert.Description>
 				</Alert.Root>
 			{/if}
+			{#each attention.planless as p (p.memberId)}
+				<Card.Root size="sm" class="text-base">
+					<Card.Content class="flex flex-col gap-3">
+						<div>
+							<Button
+								variant="link"
+								href="/members/{p.memberId}"
+								class="min-h-12 px-0 text-lg underline"
+							>
+								{p.fullName}
+							</Button>
+							<p class="text-muted-foreground">
+								{m.home_came_without_plan({ dates: dayList(p.dates) })}
+							</p>
+						</div>
+						{#if waiving === p.memberId}
+							{@render waiver(p.memberId, () => waivePlanless({ memberId: p.memberId, reason }))}
+						{:else}
+							<div class="paired-grid grid gap-2">
+								<Button size="lg" href="/members/{p.memberId}/plan">{m.plan_set_up()}</Button>
+								<Button
+									size="lg"
+									variant="ghost"
+									disabled={busy}
+									onclick={() => (waiving = p.memberId)}
+								>
+									{m.renew_waive()}
+								</Button>
+							</div>
+						{/if}
+					</Card.Content>
+				</Card.Root>
+			{/each}
 			{#each attention.renewalReviews as r (r.id)}
 				<Card.Root size="sm" class="text-base">
 					<Card.Content class="flex flex-col gap-3">
@@ -71,48 +125,30 @@
 							</p>
 						</div>
 						{#if waiving === r.id}
-							<Field.Field>
-								<Field.Label for="waiver-{r.id}">{m.renew_waive_reason()}</Field.Label>
-								<Textarea
-									autocomplete="off"
-									enterkeyhint="done"
-									id="waiver-{r.id}"
-									name="waiverReason"
-									class="min-h-12 text-base"
-									bind:value={reason}
-								/>
-							</Field.Field>
-							<div class="paired-grid grid gap-2">
-								<Button variant="outline" size="lg" onclick={() => (waiving = null)}>
-									{m.cancel()}
-								</Button>
-								<Button
-									size="lg"
-									disabled={busy || !reason.trim()}
-									onclick={() =>
-										act(() => decideRenewal({ reviewId: r.id, decision: 'waive', reason }))}
-								>
-									{m.renew_waive()}
-								</Button>
-							</div>
+							{@render waiver(r.id, () =>
+								decideRenewal({ reviewId: r.id, decision: 'waive', reason })
+							)}
 						{:else}
 							<div class="grid gap-2 @lg:grid-cols-2">
-								<Button
-									size="lg"
-									disabled={busy}
-									onclick={() =>
-										act(() => decideRenewal({ reviewId: r.id, decision: 'renew_from_expiry' }))}
-								>
-									{m.renew_from_expiry()}
-								</Button>
-								<Button
-									size="lg"
-									variant="outline"
-									disabled={busy}
-									onclick={() => act(() => decideRenewal({ reviewId: r.id, decision: 'restart' }))}
-								>
-									{m.renew_restart()}
-								</Button>
+								{#if !r.planEnded}
+									<Button
+										size="lg"
+										disabled={busy}
+										onclick={() =>
+											act(() => decideRenewal({ reviewId: r.id, decision: 'renew_from_expiry' }))}
+									>
+										{m.renew_from_expiry()}
+									</Button>
+									<Button
+										size="lg"
+										variant="outline"
+										disabled={busy}
+										onclick={() =>
+											act(() => decideRenewal({ reviewId: r.id, decision: 'restart' }))}
+									>
+										{m.renew_restart()}
+									</Button>
+								{/if}
 								<Button
 									size="lg"
 									variant="outline"

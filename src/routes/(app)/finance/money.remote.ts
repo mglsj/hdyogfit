@@ -24,6 +24,7 @@ import {
 	saveReminder
 } from '#lib/server/services/finance.ts';
 import {
+	correctPayment,
 	findPayers,
 	partyOfMember,
 	payerSummary,
@@ -165,6 +166,36 @@ export const savePayment = command(
 			})
 		);
 		await getPayer(input.party).refresh();
+		return { id: saved.id };
+	}
+);
+
+/** Corrects a recorded payment: the old receipt is cancelled and a right one replaces it. */
+export const editPayment = command(
+	v.object({
+		opId: uuid,
+		paymentId: uuid,
+		receivedOn: isoDate,
+		cash: v.optional(v.string(), ''),
+		upi: v.optional(v.string(), ''),
+		note: v.optional(v.string(), '')
+	}),
+	async (input) => {
+		const actor = requireActor();
+		const cashPaise = paiseOrZero(input.cash);
+		const upiPaise = paiseOrZero(input.upi);
+		if (cashPaise === null || upiPaise === null) error(400, ruleMessage('invalid_amount'));
+		if (input.receivedOn > studioToday()) error(400, ruleMessage('future_date'));
+		const saved = await guardCall(() =>
+			correctPayment(database, actor, input.paymentId, {
+				opId: input.opId,
+				receivedOn: input.receivedOn,
+				cashPaise,
+				upiPaise,
+				note: input.note
+			})
+		);
+		await Promise.all([getReceipt(input.paymentId).refresh(), getPayer(saved.party).refresh()]);
 		return { id: saved.id };
 	}
 );

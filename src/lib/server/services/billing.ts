@@ -1,11 +1,10 @@
-import { and, asc, eq, gt, inArray, min, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
 	charge,
 	member,
 	membership,
-	membershipMember,
 	membershipPeriod,
 	renewalReview
 } from '../db/schema';
@@ -14,9 +13,9 @@ import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
-import { assertOpen, partyOfMember } from './ledger';
+import { assertOpen } from './ledger';
 import { authorize, RuleError } from './errors';
-import { addPeriod, membershipOn, packagePriceOn } from './memberships';
+import { addPeriod, lockMembers, membershipOn, packagePriceOn } from './memberships';
 
 /** A member's own per-class rate on a date: their category's package price. */
 async function individualRate(db: Db, memberId: string, date: StudioDate) {
@@ -28,43 +27,65 @@ async function individualRate(db: Db, memberId: string, date: StudioDate) {
 }
 
 /**
- * Starts the default per-class membership for someone who attends without one, so the
- * visit is billed at their own category rate. It covers only the gap it fills: from the
- * visit until the next plan already set up for them, if any. Owners can change it later.
+ * Someone came on a day no plan covers. Nothing is charged: an owner is asked to set up a
+ * plan or let the visit go. Undoing the visit withdraws the question.
  */
-async function ensureMembership(tx: Db, actor: Actor, memberId: string, date: StudioDate) {
-	const existing = await membershipOn(tx, memberId, date);
-	if (existing) return existing;
-	// The same lock owners take when setting up plans, so the two can't overlap.
-	const [found] = await tx
-		.select({ category: member.category })
-		.from(member)
-		.where(eq(member.id, memberId))
-		.for('update');
-	const [next] = await tx
-		.select({ startDate: min(membership.startDate) })
-		.from(membership)
-		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
-		.where(and(eq(membershipMember.memberId, memberId), gt(membership.startDate, date)));
-	const [created] = await tx
-		.insert(membership)
-		.values({
-			kind: 'per_class',
-			packageId: found.category,
-			startDate: date,
-			endedOn: next?.startDate ?? null,
-			party: await partyOfMember(tx, memberId),
-			createdBy: actor.userId
-		})
-		.returning({ id: membership.id });
-	await tx.insert(membershipMember).values({ membershipId: created.id, memberId });
-	await audit(tx, actor, {
-		action: 'membership.default',
-		entity: 'membership',
-		entityId: created.id,
-		data: { memberId, packageId: found.category }
-	});
-	return (await membershipOn(tx, memberId, date))!;
+async function askForPlan(tx: Db, memberId: string, date: StudioDate) {
+	const [visit] = await tx
+		.select({ id: attendance.id })
+		.from(attendance)
+		.where(
+			and(
+				eq(attendance.memberId, memberId),
+				eq(attendance.date, date),
+				eq(attendance.status, 'present')
+			)
+		);
+	if (!visit) return closePlanQuestion(tx, memberId, date, 'withdrawn');
+	if ((await waivedOn(tx, [memberId], date)).has(memberId)) return;
+	await tx
+		.insert(renewalReview)
+		.values({ memberId, date })
+		.onConflictDoUpdate({
+			target: [renewalReview.memberId, renewalReview.date],
+			targetWhere: sql`membership_id is null`,
+			set: { status: 'open', decision: null, reason: null, decidedBy: null, decidedAt: null },
+			setWhere: sql`${renewalReview.decision} in ('withdrawn', 'planned')`
+		});
+}
+
+/** Which of these people had their visit on a day let go by an owner. */
+async function waivedOn(tx: Db, memberIds: string[], date: StudioDate) {
+	const rows = await tx
+		.select({ memberId: renewalReview.memberId })
+		.from(renewalReview)
+		.where(
+			and(
+				inArray(renewalReview.memberId, memberIds),
+				eq(renewalReview.date, date),
+				eq(renewalReview.decision, 'waive')
+			)
+		);
+	return new Set(rows.map((r) => r.memberId));
+}
+
+async function closePlanQuestion(
+	tx: Db,
+	memberId: string,
+	date: StudioDate,
+	decision: 'withdrawn' | 'planned'
+) {
+	await tx
+		.update(renewalReview)
+		.set({ status: 'resolved', decision, decidedAt: new Date() })
+		.where(
+			and(
+				isNull(renewalReview.membershipId),
+				eq(renewalReview.memberId, memberId),
+				eq(renewalReview.date, date),
+				eq(renewalReview.status, 'open')
+			)
+		);
 }
 
 /**
@@ -74,9 +95,15 @@ async function ensureMembership(tx: Db, actor: Actor, memberId: string, date: St
  * - Per class: bill the gap between what the day should cost and what was already
  *   billed (so a later arrival or a correction only moves the difference).
  * - Monthly: no charge; a visit outside every paid month asks an owner to decide.
+ * - No plan: no charge; an owner is asked to set one up.
  */
 export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: StudioDate) {
-	const plan = await ensureMembership(tx, actor, memberId, date);
+	// The same lock owners take when setting up or changing plans, so the plan read here is
+	// the one that stands: a change made at this moment either sees this visit or is seen.
+	await lockMembers(tx, [memberId]);
+	const plan = await membershipOn(tx, memberId, date);
+	if (!plan) return askForPlan(tx, memberId, date);
+	await closePlanQuestion(tx, memberId, date, 'planned');
 	// Partners may be marked at the same moment: bill one of them at a time.
 	await tx
 		.select({ id: membership.id })
@@ -94,7 +121,9 @@ export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: St
 				eq(attendance.status, 'present')
 			)
 		);
-	const present = new Set(marks.map((m) => m.memberId));
+	// A visit an owner let go stays free, whatever plan covers it later.
+	const waived = await waivedOn(tx, memberIds, date);
+	const present = new Set(marks.map((m) => m.memberId).filter((id) => !waived.has(id)));
 
 	if (plan.kind === 'per_class') {
 		const isPair = memberIds.length > 1;
@@ -200,15 +229,78 @@ export async function openRenewalReviews(db: Db, actor: Actor) {
 	return db
 		.select({
 			id: renewalReview.id,
+			/** Ended or replaced: only this one class can still be charged or let go. */
+			planEnded: sql<boolean>`${membership.endedOn} is not null`,
 			membershipId: renewalReview.membershipId,
 			memberId: renewalReview.memberId,
 			fullName: member.fullName,
 			date: renewalReview.date
 		})
 		.from(renewalReview)
+		.innerJoin(membership, eq(membership.id, renewalReview.membershipId))
 		.innerJoin(member, eq(member.id, renewalReview.memberId))
-		.where(eq(renewalReview.status, 'open'))
+		.where(and(eq(renewalReview.status, 'open'), isNotNull(renewalReview.membershipId)))
 		.orderBy(asc(renewalReview.date), asc(member.fullName));
+}
+
+/** People who came without any plan, each with the days they came, oldest first. */
+export async function visitsWithoutPlan(db: Db, actor: Actor, memberId?: string) {
+	authorize(actor, 'billing.manage');
+	return db
+		.select({
+			memberId: renewalReview.memberId,
+			fullName: member.fullName,
+			dates: sql<string[]>`json_agg(${renewalReview.date} order by ${renewalReview.date})`
+		})
+		.from(renewalReview)
+		.innerJoin(member, eq(member.id, renewalReview.memberId))
+		.where(
+			and(
+				eq(renewalReview.status, 'open'),
+				isNull(renewalReview.membershipId),
+				memberId ? eq(renewalReview.memberId, memberId) : undefined
+			)
+		)
+		.groupBy(renewalReview.memberId, member.fullName)
+		.orderBy(sql`min(${renewalReview.date})`, asc(member.fullName));
+}
+
+/** Lets a person's visits without a plan go uncharged, with a reason. */
+export async function waiveVisitsWithoutPlan(
+	database: Database,
+	actor: Actor,
+	memberId: string,
+	reason: string
+) {
+	authorize(actor, 'billing.manage');
+	if (!reason.trim()) throw new RuleError('reason_required', 'reason');
+	await database.transaction(async (tx) => {
+		const waived = await tx
+			.update(renewalReview)
+			.set({
+				status: 'resolved',
+				decision: 'waive',
+				reason: reason.trim(),
+				decidedBy: actor.userId,
+				decidedAt: new Date()
+			})
+			.where(
+				and(
+					isNull(renewalReview.membershipId),
+					eq(renewalReview.memberId, memberId),
+					eq(renewalReview.status, 'open')
+				)
+			)
+			.returning({ date: renewalReview.date });
+		if (!waived.length) throw new RuleError('already_resolved');
+		await audit(tx, actor, {
+			action: 'renewal.waive',
+			entity: 'member',
+			entityId: memberId,
+			reason: reason.trim(),
+			data: { dates: waived.map((w) => w.date).sort() }
+		});
+	});
 }
 
 export type RenewalDecision = 'renew_from_expiry' | 'restart' | 'charge_once' | 'waive';
@@ -231,20 +323,29 @@ export async function resolveRenewal(
 	if (answer.decision === 'waive' && !reason) throw new RuleError('reason_required', 'reason');
 
 	await database.transaction(async (tx) => {
+		const [asked] = await tx
+			.select({ membershipId: renewalReview.membershipId })
+			.from(renewalReview)
+			.where(eq(renewalReview.id, reviewId));
+		// Visits without a plan have their own answers: set one up, or let them go.
+		if (!asked?.membershipId) throw new RuleError('not_found');
+		// The plan before the question, in the order billing and plan changes lock them.
+		const [plan] = await tx
+			.select()
+			.from(membership)
+			.where(eq(membership.id, asked.membershipId))
+			.for('update');
 		const [review] = await tx
 			.select()
 			.from(renewalReview)
 			.where(eq(renewalReview.id, reviewId))
 			.for('update');
-		if (!review) throw new RuleError('not_found');
 		if (review.status !== 'open') throw new RuleError('already_resolved');
 		// A locked month's attendance can't change, even when no money moves.
 		await assertOpen(tx, review.date);
-		const [plan] = await tx
-			.select()
-			.from(membership)
-			.where(eq(membership.id, review.membershipId))
-			.for('update');
+		// A month added to a plan that has ended would run into whatever replaced it.
+		const renews = answer.decision === 'renew_from_expiry' || answer.decision === 'restart';
+		if (renews && plan.endedOn) throw new RuleError('plan_replaced', 'decision');
 		const periods = await tx
 			.select()
 			.from(membershipPeriod)

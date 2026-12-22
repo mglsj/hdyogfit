@@ -7,7 +7,9 @@ import {
 	invitation,
 	invitationMember,
 	member,
-	memberGuardian
+	memberGuardian,
+	membership,
+	membershipMember
 } from '../src/lib/server/db/schema';
 import { seedPackages } from '../src/lib/server/services/packages';
 import { seedLedgerAccounts } from '../src/lib/server/services/ledger';
@@ -93,11 +95,11 @@ export async function seedStudio(database: Database) {
 export async function signIn(page: Page, user: string, language: 'English' | 'हिंदी' = 'English') {
 	await page.goto('/login');
 	await page.getByRole('button', { name: /sign in|साइन इन/i }).click();
-	await page.waitForURL(/localhost:5556/);
+	await page.waitForURL(/\/dex\//);
 	await page.locator('input[name=login]').fill(`${user}@hdyogfit.test`);
 	await page.locator('input[name=password]').fill('password');
 	await page.locator('button[type=submit]').click();
-	await page.waitForURL((url) => url.port === '4173' && !url.pathname.startsWith('/api/'));
+	await page.waitForURL((url) => !/^\/(dex|api)\//.test(url.pathname));
 	if (new URL(page.url()).pathname === '/welcome') {
 		await page.getByRole('button', { name: language }).click();
 		await page.waitForURL((url) => url.pathname === '/');
@@ -136,6 +138,16 @@ export async function addMember(fullName: string, batchName: string) {
 		})
 		.returning({ id: member.id });
 	return created.id;
+}
+
+/** Puts someone on a per-class plan, for journeys about what a visit costs. */
+export async function givePerClassPlan(memberId: string, startDate: string) {
+	const database = await e2eDatabase();
+	const [plan] = await database.db
+		.insert(membership)
+		.values({ kind: 'per_class', packageId: 'senior', party: `member:${memberId}`, startDate })
+		.returning({ id: membership.id });
+	await database.db.insert(membershipMember).values({ membershipId: plan.id, memberId });
 }
 
 /** True on Sundays in India, when the seeded batches have no class. */

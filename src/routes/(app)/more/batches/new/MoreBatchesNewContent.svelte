@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { studioToday } from '#lib/domain/calendar.ts';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
@@ -9,7 +11,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { addBatch, getBatches } from '../../schedule.remote';
 
-	const data = $derived(await getBatches());
+	const today = studioToday();
+	const batches = getBatches();
 	const f = addBatch.fields;
 	const MON_SAT = ['1', '2', '3', '4', '5', '6'];
 </script>
@@ -64,7 +67,7 @@
 				enterkeyhint="next"
 				id="activeFrom"
 				aria-describedby={f.activeFrom.issues() ? 'activeFrom-error' : undefined}
-				{...f.activeFrom.as('date', data.today)}
+				{...f.activeFrom.as('date', today)}
 			/>
 			<Field.Error id="activeFrom-error" errors={f.activeFrom.issues()} />
 		</Field.Field>
@@ -86,10 +89,11 @@
 				{...f.instructorUserId.as('select')}
 			>
 				<NativeSelectOption value="">{m.batch_no_instructor()}</NativeSelectOption>
-				{#each data.teachers as teacher (teacher.userId)}
+				{#each batches.current?.teachers ?? [] as teacher (teacher.userId)}
 					<NativeSelectOption value={teacher.userId}>{teacher.displayName}</NativeSelectOption>
 				{/each}
 			</NativeSelect>
+			<LoadProblem of={batches} />
 			<Field.Error id="instructorUserId-error" errors={f.instructorUserId.issues()} />
 		</Field.Field>
 		<Field.Field data-invalid={f.capacity.issues() ? true : undefined}>

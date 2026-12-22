@@ -90,6 +90,12 @@ export async function receiptDocument(db: Db, actor: Actor, paymentId: string) {
 	}
 	if (!found) throw new RuleError('not_found');
 	const snapshot = found.snapshot as ReceiptSnapshot;
+	const [replacement] = found.replacedById
+		? await db
+				.select({ id: payment.id, receiptNumber: payment.receiptNumber })
+				.from(payment)
+				.where(eq(payment.id, found.replacedById))
+		: [];
 	return {
 		id: found.id,
 		receiptNumber: found.receiptNumber,
@@ -98,6 +104,7 @@ export async function receiptDocument(db: Db, actor: Actor, paymentId: string) {
 		total: found.totalPaise,
 		voidedAt: found.voidedAt,
 		voidReason: found.voidReason,
+		replacement: replacement ?? null,
 		snapshot,
 		studio: snapshot.studio ?? (await studioDetails(db))
 	};

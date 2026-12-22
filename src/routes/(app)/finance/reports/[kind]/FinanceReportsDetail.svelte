@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import TableSkeleton from '#lib/components/app/skeletons/TableSkeleton.svelte';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { goto } from '$app/navigation';
@@ -52,22 +55,20 @@
 	const method = $derived(uses.method ? (get('method') as '' | 'cash' | 'upi' | 'bank') : '');
 	const expenseKind = $derived(uses.expenseKind ? get('kind') : '');
 
-	const [options, report] = $derived(
-		await Promise.all([
-			getReportOptions(),
-			getReport({
-				kind,
-				fy,
-				from,
-				to,
-				category: group,
-				batchId,
-				packageId,
-				method,
-				expenseKind
-			})
-		])
-	);
+	const optionsQuery = getReportOptions();
+	const options = $derived(optionsQuery.current ?? { batches: [], packages: [], expenseKinds: [] });
+	const filters = $derived({
+		kind,
+		fy,
+		from,
+		to,
+		category: group,
+		batchId,
+		packageId,
+		method,
+		expenseKind
+	});
+	const reportQuery = $derived(getReport(filters));
 	const named = (x: { nameEn: string; nameHi: string }) =>
 		getLocale() === 'hi' ? x.nameHi : x.nameEn;
 
@@ -89,7 +90,7 @@
 			.filter(Boolean)
 			.join(' · ')
 	);
-	const table = $derived(reportTable(report, subtitle));
+	const table = $derived(reportQuery.current && reportTable(reportQuery.current, subtitle));
 
 	function link(change: Record<string, string>) {
 		const next = new URL(page.url.href);
@@ -243,44 +244,50 @@
 	</div>
 
 	<ExportButtons
-		tables={() => [table]}
+		disabled={!table}
+		tables={() => (table ? [table] : [])}
 		fileName={`${kind}-${kind === 'dues' ? studioToday() : fy}`}
 	/>
 </div>
+<LoadProblem of={optionsQuery} />
 
-{#if table.rows.length}
-	<p class="mb-2 text-sm text-muted-foreground">{m.report_rows({ count: table.rows.length })}</p>
-	<ReportTable {table}>
-		{#snippet cell({ column, row, text }: CellArgs)}
-			{#if kind === 'payments' && column.key === 'receipt'}
-				<Button
-					href="/finance/receipts/{row.id}"
-					variant="link"
-					class="min-h-12 px-0 text-base underline"
-				>
+<PageBoundary key={JSON.stringify(filters)}>
+	{#snippet skeleton()}<TableSkeleton />{/snippet}
+	{@const table = reportTable(await reportQuery, subtitle)}
+	{#if table.rows.length}
+		<p class="mb-2 text-sm text-muted-foreground">{m.report_rows({ count: table.rows.length })}</p>
+		<ReportTable {table}>
+			{#snippet cell({ column, row, text }: CellArgs)}
+				{#if kind === 'payments' && column.key === 'receipt'}
+					<Button
+						href="/finance/receipts/{row.id}"
+						variant="link"
+						class="min-h-12 px-0 text-base underline"
+					>
+						{text}
+					</Button>
+				{:else if kind === 'dues' && column.key === 'payer'}
+					<Button
+						href="/finance/payer/{row.party}"
+						variant="link"
+						class="min-h-12 px-0 text-base underline"
+					>
+						{text}
+					</Button>
+				{:else if kind === 'attendance' && column.key === 'name'}
+					<Button href="/members/{row.id}" variant="link" class="min-h-12 px-0 text-base underline">
+						{text}
+					</Button>
+				{:else}
 					{text}
-				</Button>
-			{:else if kind === 'dues' && column.key === 'payer'}
-				<Button
-					href="/finance/payer/{row.party}"
-					variant="link"
-					class="min-h-12 px-0 text-base underline"
-				>
-					{text}
-				</Button>
-			{:else if kind === 'attendance' && column.key === 'name'}
-				<Button href="/members/{row.id}" variant="link" class="min-h-12 px-0 text-base underline">
-					{text}
-				</Button>
-			{:else}
-				{text}
-			{/if}
-		{/snippet}
-	</ReportTable>
-{:else}
-	<Empty.Root class="border p-4">
-		<Empty.Header>
-			<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
-{/if}
+				{/if}
+			{/snippet}
+		</ReportTable>
+	{:else}
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
+	{/if}
+</PageBoundary>

@@ -70,8 +70,8 @@
 {/each}
 
 <Section title={m.portal_bills()}>
-	{#each fees.bills as b (b.id)}
-		<Item.Root variant="outline" class="bg-card">
+	{#each fees.bills.filter((b) => b.total !== 0) as b (b.id)}
+		<Item.Root variant="outline" class="flex-nowrap bg-card">
 			{#snippet child({ props })}
 				<a href="/my/bills/{b.id}" {...props}>
 					<Item.Content class="min-w-0">
@@ -99,7 +99,7 @@
 
 <Section title={m.portal_receipts()}>
 	{#each fees.receipts as p (p.id)}
-		<Item.Root variant="outline" class="bg-card {p.voidedAt ? 'opacity-60' : ''}">
+		<Item.Root variant="outline" class="flex-nowrap bg-card {p.voidedAt ? 'opacity-60' : ''}">
 			{#snippet child({ props })}
 				<a href="/my/receipts/{p.id}" {...props}>
 					<Item.Content class="min-w-0">

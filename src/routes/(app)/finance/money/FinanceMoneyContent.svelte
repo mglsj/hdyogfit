@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { studioToday } from '#lib/domain/calendar.ts';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { setField } from '#lib/components/app/labels.ts';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -8,7 +11,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { addMovement, getMovementSetup } from '../money.remote';
 
-	const setup = $derived(await getMovementSetup());
+	const today = studioToday();
+	const setup = getMovementSetup();
 	const f = $derived(addMovement.fields);
 	const kind = $derived(f.kind.value());
 	const needsOwner = $derived(kind === 'investment' || kind === 'withdrawal');
@@ -39,10 +43,12 @@
 		<ChoiceCards
 			errors={f.ownerUserId.issues()}
 			legend={m.move_owner()}
-			options={setup.owners.map((o) => ({ value: o.userId, label: o.name }))}
+			options={(setup.current?.owners ?? []).map((o) => ({ value: o.userId, label: o.name }))}
 			onselect={setField(f.ownerUserId)}
 			radio={(value: string) => f.ownerUserId.as('radio', value)}
 		/>
+		<LoadProblem of={setup} />
+		{#if !setup.ready && !setup.error}<Skeleton class="h-14 w-full" />{/if}
 	{/if}
 
 	{#if needsMethod}
@@ -80,8 +86,8 @@
 				id="date"
 				aria-describedby={f.date.issues() ? 'date-error' : undefined}
 				class="min-h-12 text-base"
-				max={setup.today}
-				{...f.date.as('date', setup.today)}
+				max={today}
+				{...f.date.as('date', today)}
 			/>
 			<Field.Error id="date-error" errors={f.date.issues()} />
 		</Field.Field>

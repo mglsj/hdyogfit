@@ -10,13 +10,15 @@ import {
 	needsAttention,
 	resolveAttendanceReview
 } from '#lib/server/services/attention.ts';
-import { openRenewalReviews, resolveRenewal } from '#lib/server/services/billing.ts';
-import { authorize } from '#lib/server/services/errors.ts';
 import {
-	createMembership,
-	endMembership,
-	membershipsOf
-} from '#lib/server/services/memberships.ts';
+	openRenewalReviews,
+	resolveRenewal,
+	visitsWithoutPlan,
+	waiveVisitsWithoutPlan
+} from '#lib/server/services/billing.ts';
+import * as plans from '#lib/server/services/plans.ts';
+import { authorize } from '#lib/server/services/errors.ts';
+import { endMembership, membershipsOf } from '#lib/server/services/memberships.ts';
 import { listPackages } from '#lib/server/services/packages.ts';
 import { partyOfMember } from '#lib/server/services/payments.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
@@ -30,12 +32,13 @@ export const getAttention = query(async () => {
 	const actor = requireActor();
 	if (!can(actor, 'billing.manage')) return null;
 	const today = studioToday();
-	const [follow, renewals, marks] = await Promise.all([
+	const [follow, renewals, marks, planless] = await Promise.all([
 		needsAttention(db, actor, today),
 		openRenewalReviews(db, actor),
-		attendanceReviews(db, actor)
+		attendanceReviews(db, actor),
+		visitsWithoutPlan(db, actor)
 	]);
-	return { ...follow, renewalReviews: renewals, markReviews: marks };
+	return { ...follow, renewalReviews: renewals, markReviews: marks, planless };
 });
 
 export const decideRenewal = command(
@@ -60,12 +63,22 @@ export const decideMark = command(
 	}
 );
 
+/** Lets every visit a person made without a plan go uncharged. */
+export const waivePlanless = command(
+	v.object({ memberId: uuid, reason: v.string() }),
+	async ({ memberId, reason }) => {
+		const actor = requireActor();
+		await guardCall(() => waiveVisitsWithoutPlan(database, actor, memberId, reason));
+		await getAttention().refresh();
+	}
+);
+
 /** A member's plans, and what an owner needs to set up a new one. */
 export const getMemberPlans = query(uuid, async (memberId) => {
 	const actor = requireActor();
 	if (!can(actor, 'billing.manage')) return null;
 	const today = studioToday();
-	const [plans, packages, partners, [self]] = await Promise.all([
+	const [memberships, packages, partners, [self], planless] = await Promise.all([
 		membershipsOf(db, memberId),
 		listPackages(db, today),
 		db
@@ -76,16 +89,19 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 		db
 			.select({ category: member.category, status: member.status })
 			.from(member)
-			.where(eq(member.id, memberId))
+			.where(eq(member.id, memberId)),
+		visitsWithoutPlan(db, actor, memberId)
 	]);
-	const current = plans.find((p) => !p.endedOn || p.endedOn > today) ?? null;
+	const current = memberships.find((p) => !p.endedOn || p.endedOn > today) ?? null;
 	return {
 		today,
 		self,
+		/** Days they came that no plan covers, oldest first. */
+		unplanned: planless[0]?.dates ?? [],
 		// Statements live with whoever pays the current plan (a partner's family may pay).
 		party: current?.party ?? (await partyOfMember(db, memberId)),
 		current,
-		past: plans.filter((p) => p.endedOn && p.endedOn <= today),
+		past: memberships.filter((p) => p.endedOn && p.endedOn <= today),
 		packages,
 		partners
 	};
@@ -93,6 +109,8 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 
 const planForm = v.object({
 	memberId: uuid,
+	/** The plan this one replaces, if they're already on one. */
+	replaces: v.optional(v.string(), ''),
 	kind: v.picklist(['per_class', 'monthly']),
 	packageId: v.pipe(v.string(), v.minLength(1)),
 	partnerId: v.optional(v.string(), ''),
@@ -108,19 +126,34 @@ export const startPlan = form(planForm, async (input, issue) => {
 		customRatePaise = rupeesToPaise(input.customRate);
 		if (customRatePaise === null) invalid(issue.customRate(ruleMessage('invalid_amount')));
 	}
+	const plan = {
+		kind: input.kind,
+		packageId: input.packageId,
+		memberIds: input.partnerId ? [input.memberId, input.partnerId] : [input.memberId],
+		startDate: input.startDate,
+		customRatePaise
+	};
 	await guard(
-		() =>
-			createMembership(database, actor, {
-				kind: input.kind,
-				packageId: input.packageId,
-				memberIds: input.partnerId ? [input.memberId, input.partnerId] : [input.memberId],
-				startDate: input.startDate,
-				customRatePaise
-			}),
+		async () => {
+			const old = input.replaces
+				? (await membershipsOf(db, input.memberId)).find((p) => p.id === input.replaces)
+				: undefined;
+			// A plan already ending by then stays as it is; the new one simply follows it.
+			if (old && (!old.endedOn || old.endedOn > input.startDate)) {
+				await plans.changePlan(database, actor, old.id, plan);
+			} else await plans.startPlan(database, actor, plan);
+		},
 		formIssues(issue, planForm, { memberIds: 'partnerId', customRatePaise: 'customRate' })
 	);
 	redirect(303, `/members/${input.memberId}`);
 });
+
+/** What changing a plan from a day takes off, shown before saving. */
+export const getPlanChange = query(
+	v.object({ membershipId: uuid, from: v.pipe(v.string(), v.isoDate()) }),
+	({ membershipId, from }) =>
+		guardCall(() => plans.planChangeEffect(db, requireActor(), membershipId, from))
+);
 
 export const stopPlan = command(
 	v.object({ membershipId: uuid, memberId: uuid }),

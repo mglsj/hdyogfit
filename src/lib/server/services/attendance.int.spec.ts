@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { attendance, charge, membership, packagePrice, renewalReview } from '../db/schema';
+import { attendance, charge, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	applyMarks,
 	attendanceMonth,
 	closeSession,
 	correctAttendance,
+	markingOn,
 	openRoster,
 	type MarkOp
 } from './attendance';
 import { lockMonth } from './finance';
-import { openRenewalReviews, resolveRenewal } from './billing';
+import { openRenewalReviews, resolveRenewal, visitsWithoutPlan } from './billing';
 import { createMembership, endMembership, membershipsOf } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
@@ -94,7 +95,21 @@ async function dayCharges(memberId: string, date: string) {
 	return rows.map((r) => r.amountPaise);
 }
 
+async function perClassPlan(memberId: string, packageId: string) {
+	await createMembership(database, owner, {
+		kind: 'per_class',
+		packageId,
+		memberIds: [memberId],
+		startDate: '2026-04-01'
+	});
+}
+
 describe('roster', () => {
+	beforeEach(async () => {
+		await perClassPlan(parentId, 'senior');
+		await perClassPlan(childId, 'junior');
+	});
+
 	it('rejects the second mark when a holiday is declared after the first commit', async () => {
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
 		let first = true;
@@ -382,21 +397,6 @@ describe('day rates', () => {
 		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId, 'absent', 1)]);
 		expect(await dayCharges(parentId, MONDAY)).toEqual([5000, 2000, -2000]);
 	});
-
-	it('charges unpaired relatives their own rate', async () => {
-		const neighbour = await registerMember(database, owner, {
-			fullName: 'Neighbour Nair',
-			phone: '9222222222',
-			joiningDate: '2026-04-01',
-			category: 'senior',
-			defaultBatchId: morningId,
-			family: { kind: 'none' },
-			guardians: []
-		});
-		const { session } = await openRoster(database, owner, morningId, MONDAY);
-		await applyMarks(database, owner, MONDAY, [mark(session.id, neighbour.id)]);
-		expect(await dayCharges(neighbour.id, MONDAY)).toEqual([5000]);
-	});
 });
 
 describe('renewal review', () => {
@@ -539,7 +539,13 @@ describe('safety checks on queued marks', () => {
 	it('asks the owner about people who may no longer join the class', async () => {
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
 		await setMemberStatus(database, owner, parentId, 'inactive');
-		const [inactive] = await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		const [inactive] = await applyMarks(
+			database,
+			owner,
+			MONDAY,
+			[mark(session.id, parentId)],
+			MONDAY
+		);
 		expect(inactive).toMatchObject({ result: 'review', detail: 'not_eligible' });
 
 		const kidsId = (
@@ -565,6 +571,7 @@ describe('safety checks on queued marks', () => {
 	});
 
 	it('answers every mark even when one of them fails, and lets the failed one retry', async () => {
+		await perClassPlan(childId, 'junior');
 		const morning = await openRoster(database, owner, morningId, MONDAY);
 		const evening = await openRoster(database, owner, eveningId, MONDAY);
 		await database.db.delete(packagePrice).where(eq(packagePrice.packageId, 'junior'));
@@ -592,22 +599,15 @@ describe('safety checks on queued marks', () => {
 	});
 });
 
-describe('default per-class membership', () => {
-	it('starts on the visit, not overlapping a plan that ended before it', async () => {
+describe('visits no plan covers', () => {
+	it('asks for a plan after the last one ended, and before the next one begins', async () => {
 		const { id } = await createMembership(database, owner, {
 			kind: 'per_class',
 			packageId: 'senior',
 			memberIds: [parentId],
 			startDate: '2026-04-01'
 		});
-		await endMembership(database, owner, id, '2026-05-01');
-		const { session } = await openRoster(database, owner, morningId, MONDAY);
-		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
-		const [latest] = await membershipsOf(database.db, parentId);
-		expect(latest).toMatchObject({ startDate: MONDAY, endedOn: null });
-	});
-
-	it('stops where an already planned membership begins', async () => {
+		await endMembership(database, owner, id, MONDAY);
 		await createMembership(database, owner, {
 			kind: 'monthly',
 			packageId: 'senior',
@@ -616,11 +616,10 @@ describe('default per-class membership', () => {
 		});
 		const { session } = await openRoster(database, owner, morningId, MONDAY);
 		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
-		const plans = await database.db.select().from(membership);
-		expect(plans.find((p) => p.kind === 'per_class')).toMatchObject({
-			startDate: MONDAY,
-			endedOn: '2026-07-01'
-		});
+		expect(await visitsWithoutPlan(database.db, owner)).toMatchObject([
+			{ memberId: parentId, dates: [MONDAY] }
+		]);
+		expect(await membershipsOf(database.db, parentId)).toHaveLength(2);
 	});
 });
 
@@ -853,5 +852,28 @@ describe('attendance calendar', () => {
 		expect((await attendanceMonth(database.db, owner, parentId, '2026-05', TUESDAY)).locked).toBe(
 			true
 		);
+	});
+});
+
+describe('which classes are marked', () => {
+	it('tells apart classes not marked, partly marked and finished', async () => {
+		expect(await markingOn(database.db, MONDAY)).toEqual(new Map());
+
+		// Only looking at a class marks nobody.
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		expect((await markingOn(database.db, MONDAY)).get(eveningId)).toEqual({
+			finished: false,
+			present: 0,
+			marked: 0
+		});
+
+		await applyMarks(database, owner, MONDAY, [mark(evening.session.id, childId)]);
+		await closeSession(database, owner, morning.session.id);
+		const marking = await markingOn(database.db, MONDAY);
+		expect(marking.get(eveningId)).toEqual({ finished: false, present: 1, marked: 1 });
+		expect(marking.get(morningId)).toEqual({ finished: true, present: 0, marked: 1 });
+
+		expect(await markingOn(database.db, TUESDAY)).toEqual(new Map());
 	});
 });

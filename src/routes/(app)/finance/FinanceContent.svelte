@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -25,8 +28,8 @@
 		const asked = page.url.searchParams.get('month');
 		return asked && MONTH.test(asked) ? asked : studioToday().slice(0, 7);
 	});
-	const data = $derived(await getMoneyMonth(month));
-	const s = $derived(data.summary);
+	const monthQuery = $derived(getMoneyMonth(month));
+	type Summary = Awaited<ReturnType<typeof getMoneyMonth>>['summary'];
 
 	function shift(by: number) {
 		const [y, mo] = month.split('-').map(Number);
@@ -64,6 +67,48 @@
 		getLocale() === 'hi' ? c.nameHi : c.nameEn;
 </script>
 
+{#snippet tiles(s?: Summary)}
+	<div class="paired-grid mb-6 grid gap-2">
+		{#snippet tile(label: string, amount: number | undefined, hint?: string | null, tone = '')}
+			<div class="flex flex-col gap-1 rounded-xl border bg-card p-3">
+				<span class="text-sm text-muted-foreground">{label}</span>
+				{#if amount === undefined}<Skeleton class="my-1 h-6 w-24" />{:else}
+					<span class="text-2xl font-semibold tabular-nums {tone}">{formatRupees(amount)}</span>
+				{/if}
+				{#if hint}<span class="text-xs text-muted-foreground">{hint}</span>
+				{:else if hint === null}<Skeleton class="h-4 w-32" />{/if}
+			</div>
+		{/snippet}
+		{@render tile(
+			m.money_collected(),
+			s?.collected,
+			s
+				? m.money_collected_split({
+						cash: formatRupees(s.collectedCash),
+						upi: formatRupees(s.collectedUpi)
+					})
+				: null
+		)}
+		{@render tile(m.money_earned(), s?.revenue)}
+		{@render tile(m.money_expenses(), s?.expenses)}
+		{@render tile(
+			m.money_profit(),
+			s?.profit,
+			undefined,
+			s && s.profit < 0 ? 'text-destructive' : ''
+		)}
+		{@render tile(m.money_cash(), s?.cash)}
+		{@render tile(m.money_bank(), s?.bank)}
+		{@render tile(
+			m.money_dues(),
+			s?.dues,
+			undefined,
+			s && s.dues > 0 ? 'text-amber-700 dark:text-amber-400' : ''
+		)}
+		{@render tile(m.money_credit(), s?.credit)}
+	</div>
+{/snippet}
+
 <div class="mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-1">
 	<Button
 		variant="ghost"
@@ -74,7 +119,10 @@
 		<ChevronLeft aria-hidden="true" class="size-6" />
 	</Button>
 	<span class="flex flex-wrap items-center gap-2 text-lg font-semibold wrap-anywhere">
-		{#if data.locked}<Lock aria-hidden="true" class="size-4 text-muted-foreground" />{/if}
+		{#if monthQuery.current?.locked}<Lock
+				aria-hidden="true"
+				class="size-4 text-muted-foreground"
+			/>{/if}
 		{monthName}
 	</span>
 	{#if isFuture}
@@ -107,123 +155,132 @@
 	</Button>
 </div>
 
-<div class="paired-grid mb-6 grid gap-2">
-	{#snippet tile(label: string, amount: number, hint?: string, tone = '')}
-		<div class="flex flex-col gap-1 rounded-xl border bg-card p-3">
-			<span class="text-sm text-muted-foreground">{label}</span>
-			<span class="text-2xl font-semibold tabular-nums {tone}">{formatRupees(amount)}</span>
-			{#if hint}<span class="text-xs text-muted-foreground">{hint}</span>{/if}
-		</div>
+<PageBoundary key={month}>
+	{#snippet skeleton()}
+		{@render tiles()}
+		<Section title={m.money_who_owes()}><RowSkeleton detail={false} amount /></Section>
+		<Section title={m.money_expenses_list()}><RowSkeleton amount /></Section>
 	{/snippet}
-	{@render tile(
-		m.money_collected(),
-		s.collected,
-		m.money_collected_split({
-			cash: formatRupees(s.collectedCash),
-			upi: formatRupees(s.collectedUpi)
-		})
-	)}
-	{@render tile(m.money_earned(), s.revenue)}
-	{@render tile(m.money_expenses(), s.expenses)}
-	{@render tile(m.money_profit(), s.profit, undefined, s.profit < 0 ? 'text-destructive' : '')}
-	{@render tile(m.money_cash(), s.cash)}
-	{@render tile(m.money_bank(), s.bank)}
-	{@render tile(
-		m.money_dues(),
-		s.dues,
-		undefined,
-		s.dues > 0 ? 'text-amber-700 dark:text-amber-400' : ''
-	)}
-	{@render tile(m.money_credit(), s.credit)}
-</div>
+	{@const data = await monthQuery}
+	{@const s = data.summary}
 
-{#if data.reminders.length}
-	<Section title={m.money_reminders()}>
-		{#each data.reminders as r (r.id)}
-			<Item.Root variant="outline" class="bg-card">
+	{@render tiles(s)}
+
+	{#if data.reminders.length}
+		<Section title={m.money_reminders()}>
+			{#each data.reminders as r (r.id)}
+				<Item.Root variant="outline" class="bg-card">
+					<Item.Content>
+						<Item.Title class="text-base">{r.title}</Item.Title>
+						<Item.Description>
+							{m.money_reminder_line({ day: r.dayOfMonth })}
+							{#if r.amountPaise}· {formatRupees(r.amountPaise)}{/if}
+						</Item.Description>
+					</Item.Content>
+					<Button variant="outline" href="/finance/expense?reminder={r.id}">
+						{m.money_reminder_record()}
+					</Button>
+				</Item.Root>
+			{/each}
+		</Section>
+	{/if}
+
+	<Section title={m.money_who_owes()}>
+		{#each data.owing as o (o.party)}
+			<Item.Root variant="outline" class="flex-nowrap bg-card">
+				{#snippet child({ props })}
+					<a href="/finance/payer/{encodeURIComponent(o.party)}" {...props}>
+						<Item.Content>
+							<Item.Title class="text-base">{o.name}</Item.Title>
+						</Item.Content>
+						<span class="font-semibold text-amber-700 tabular-nums dark:text-amber-400">
+							{formatRupees(o.due)}
+						</span>
+						<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
+					</a>
+				{/snippet}
+			</Item.Root>
+		{:else}
+			<p class="text-muted-foreground">{m.money_nobody_owes()}</p>
+		{/each}
+		{#if data.owingCount > data.owing.length}
+			<Button variant="ghost" href="/finance/pay" class="self-start">
+				{m.money_more_owing({ count: data.owingCount - data.owing.length })}
+			</Button>
+		{/if}
+	</Section>
+
+	<Section title={m.money_expenses_list()}>
+		{#each data.expenses as e (e.id)}
+			<Item.Root variant="outline" class="bg-card {e.reversedAt ? 'opacity-60' : ''}">
 				<Item.Content>
-					<Item.Title class="text-base">{r.title}</Item.Title>
+					<Item.Title class="text-base {e.reversedAt ? 'line-through' : ''}">
+						{categoryName(e)}{e.payee ? ` · ${e.payee}` : ''}
+					</Item.Title>
 					<Item.Description>
-						{m.money_reminder_line({ day: r.dayOfMonth })}
-						{#if r.amountPaise}· {formatRupees(r.amountPaise)}{/if}
+						{formatDate(e.spentOn)} · {e.method === 'cash' ? m.method_cash() : m.method_bank()}
+						{#if e.reversedAt}· {m.money_undone()}{/if}
 					</Item.Description>
 				</Item.Content>
-				<Button variant="outline" href="/finance/expense?reminder={r.id}">
-					{m.money_reminder_record()}
-				</Button>
+				<div class="ml-auto flex items-center gap-2">
+					<span class="font-semibold tabular-nums">{formatRupees(e.amountPaise)}</span>
+					{#if !e.reversedAt && !data.locked}
+						<Button variant="ghost" size="sm" onclick={() => ((undoing = e.id), (undoOpen = true))}>
+							{m.money_undo()}
+						</Button>
+					{/if}
+				</div>
 			</Item.Root>
+		{:else}
+			<Empty.Root class="border p-4">
+				<Empty.Header>
+					<Empty.Description class="text-base">{m.money_no_expenses()}</Empty.Description>
+				</Empty.Header>
+			</Empty.Root>
 		{/each}
 	</Section>
-{/if}
 
-<Section title={m.money_who_owes()}>
-	{#each data.owing as o (o.party)}
-		<Item.Root variant="outline" class="bg-card">
-			{#snippet child({ props })}
-				<a href="/finance/payer/{encodeURIComponent(o.party)}" {...props}>
-					<Item.Content>
-						<Item.Title class="text-base">{o.name}</Item.Title>
-					</Item.Content>
-					<span class="font-semibold text-amber-700 tabular-nums dark:text-amber-400">
-						{formatRupees(o.due)}
-					</span>
-					<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
-				</a>
-			{/snippet}
-		</Item.Root>
-	{:else}
-		<p class="text-muted-foreground">{m.money_nobody_owes()}</p>
-	{/each}
-	{#if data.owingCount > data.owing.length}
-		<Button variant="ghost" href="/finance/pay" class="self-start">
-			{m.money_more_owing({ count: data.owingCount - data.owing.length })}
-		</Button>
+	{#if s.owners.length}
+		<Section title={m.money_owners()}>
+			{#each s.owners as o (o.userId)}
+				<div class="rounded-xl border bg-card p-3">
+					<p class="font-medium">{o.name}</p>
+					<p class="text-muted-foreground">
+						{m.money_owner_line({
+							invested: formatRupees(o.invested),
+							withdrawn: formatRupees(o.withdrawn)
+						})}
+					</p>
+				</div>
+			{/each}
+		</Section>
 	{/if}
-</Section>
 
-<Section title={m.money_expenses_list()}>
-	{#each data.expenses as e (e.id)}
-		<Item.Root variant="outline" class="bg-card {e.reversedAt ? 'opacity-60' : ''}">
-			<Item.Content>
-				<Item.Title class="text-base {e.reversedAt ? 'line-through' : ''}">
-					{categoryName(e)}{e.payee ? ` · ${e.payee}` : ''}
-				</Item.Title>
-				<Item.Description>
-					{formatDate(e.spentOn)} · {e.method === 'cash' ? m.method_cash() : m.method_bank()}
-					{#if e.reversedAt}· {m.money_undone()}{/if}
-				</Item.Description>
-			</Item.Content>
-			<span class="font-semibold tabular-nums">{formatRupees(e.amountPaise)}</span>
-			{#if !e.reversedAt && !data.locked}
-				<Button variant="ghost" size="sm" onclick={() => ((undoing = e.id), (undoOpen = true))}>
-					{m.money_undo()}
+	{#if data.locked}
+		<Alert.Root class="mb-6">
+			<Lock aria-hidden="true" />
+			<Alert.Title>{m.money_locked()}</Alert.Title>
+			<Alert.Description class="flex flex-col gap-3">
+				<p>{m.money_locked_hint()}</p>
+				<Button variant="outline" class="self-start" onclick={() => (reopening = true)}>
+					{m.money_reopen()}
 				</Button>
+			</Alert.Description>
+		</Alert.Root>
+	{:else if month < studioToday().slice(0, 7)}
+		<div class="mb-6 flex flex-col gap-2 rounded-xl border bg-card p-4">
+			<p class="text-muted-foreground">{m.money_lock_hint()}</p>
+			{#if lockProblem}
+				<Alert.Root variant="destructive">
+					<Alert.Description>{lockProblem}</Alert.Description>
+				</Alert.Root>
 			{/if}
-		</Item.Root>
-	{:else}
-		<Empty.Root class="border p-4">
-			<Empty.Header>
-				<Empty.Description class="text-base">{m.money_no_expenses()}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
-	{/each}
-</Section>
-
-{#if s.owners.length}
-	<Section title={m.money_owners()}>
-		{#each s.owners as o (o.userId)}
-			<div class="rounded-xl border bg-card p-3">
-				<p class="font-medium">{o.name}</p>
-				<p class="text-muted-foreground">
-					{m.money_owner_line({
-						invested: formatRupees(o.invested),
-						withdrawn: formatRupees(o.withdrawn)
-					})}
-				</p>
-			</div>
-		{/each}
-	</Section>
-{/if}
+			<Button variant="outline" size="lg" class="self-start" disabled={lockBusy} onclick={lock}>
+				<Lock aria-hidden="true" data-icon="inline-start" />{m.money_lock()}
+			</Button>
+		</div>
+	{/if}
+</PageBoundary>
 
 <Section title={m.money_tools()}>
 	<div class="grid gap-2">
@@ -235,31 +292,6 @@
 		</Button>
 	</div>
 </Section>
-
-{#if data.locked}
-	<Alert.Root class="mb-6">
-		<Lock aria-hidden="true" />
-		<Alert.Title>{m.money_locked()}</Alert.Title>
-		<Alert.Description class="flex flex-col gap-3">
-			<p>{m.money_locked_hint()}</p>
-			<Button variant="outline" class="self-start" onclick={() => (reopening = true)}>
-				{m.money_reopen()}
-			</Button>
-		</Alert.Description>
-	</Alert.Root>
-{:else if month < studioToday().slice(0, 7)}
-	<div class="mb-6 flex flex-col gap-2 rounded-xl border bg-card p-4">
-		<p class="text-muted-foreground">{m.money_lock_hint()}</p>
-		{#if lockProblem}
-			<Alert.Root variant="destructive">
-				<Alert.Description>{lockProblem}</Alert.Description>
-			</Alert.Root>
-		{/if}
-		<Button variant="outline" size="lg" class="self-start" disabled={lockBusy} onclick={lock}>
-			<Lock aria-hidden="true" data-icon="inline-start" />{m.money_lock()}
-		</Button>
-	</div>
-{/if}
 
 <ReasonDialog
 	bind:open={reopening}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
+	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -8,7 +10,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getInviteOptions, invite } from '../access.remote';
 
-	const members = $derived(await getInviteOptions());
+	const members = getInviteOptions();
 	const f = invite.fields;
 	const isClient = $derived((f.role.value() ?? 'client') === 'client');
 </script>
@@ -58,7 +60,9 @@
 		<Field.Set aria-describedby="members-hint" class="flex flex-col gap-2">
 			<Field.Legend class="mb-1 text-sm font-medium">{m.access_members()}</Field.Legend>
 			<p id="members-hint" class="mb-1 text-sm text-muted-foreground">{m.access_members_hint()}</p>
-			{#each members as member (member.id)}
+			<LoadProblem of={members} />
+			{#if !members.ready && !members.error}<RowSkeleton count={4} detail={false} />{/if}
+			{#each members.current ?? [] as member (member.id)}
 				<Field.Label
 					for="invite-{member.id}"
 					class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl border-2 bg-card px-3 text-base has-data-checked:border-primary has-data-checked:bg-accent"

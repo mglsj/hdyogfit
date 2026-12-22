@@ -13,12 +13,15 @@
 	let {
 		tables,
 		pdf: printable,
-		fileName
+		fileName,
+		disabled = false
 	}: {
 		tables: () => Table[];
 		/** What the PDF prints, when a page needs a narrower layout than the Excel sheets. */
 		pdf?: () => Table;
 		fileName: string;
+		/** While the report is still loading. */
+		disabled?: boolean;
 	} = $props();
 
 	let busy = $state<'xlsx' | 'pdf' | null>(null);
@@ -58,14 +61,14 @@
 <p class="sr-only" role="status">{busy ? m.loading() : ''}</p>
 
 <div class="paired-grid grid gap-2">
-	<Button size="lg" variant="outline" disabled={busy !== null} onclick={excel}>
+	<Button size="lg" variant="outline" disabled={disabled || busy !== null} onclick={excel}>
 		{#if busy === 'xlsx'}<Spinner
 				aria-hidden="true"
 				data-icon="inline-start"
 			/>{:else}<FileSpreadsheet aria-hidden="true" data-icon="inline-start" />{/if}
 		{m.export_excel()}
 	</Button>
-	<Button size="lg" variant="outline" disabled={busy !== null} onclick={pdf}>
+	<Button size="lg" variant="outline" disabled={disabled || busy !== null} onclick={pdf}>
 		{#if busy === 'pdf'}<Spinner aria-hidden="true" data-icon="inline-start" />{:else}<FileText
 				aria-hidden="true"
 				data-icon="inline-start"

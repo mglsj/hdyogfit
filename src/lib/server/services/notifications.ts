@@ -5,7 +5,7 @@ import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Party } from './ledger';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { attendanceReviews, upcomingRenewals } from './attention';
-import { openRenewalReviews } from './billing';
+import { openRenewalReviews, visitsWithoutPlan } from './billing';
 import { authorize } from './errors';
 import { partyLabels } from './parties';
 
@@ -18,6 +18,7 @@ export type Notification = Base &
 	(
 		| { kind: 'mark_review'; name: string; date: StudioDate; intended: 'present' | 'absent' }
 		| { kind: 'expired_visit'; name: string; date: StudioDate }
+		| { kind: 'no_plan'; name: string; date: StudioDate; count: number }
 		| { kind: 'due'; name: string; duePaise: number; since: StudioDate }
 		| { kind: 'renewal'; name: string; renewsOn: StudioDate }
 	);
@@ -49,9 +50,10 @@ async function feesDue(db: Db, today: StudioDate) {
  */
 export async function listNotifications(db: Db, actor: Actor, today: StudioDate) {
 	authorize(actor, 'billing.manage');
-	const [marks, visits, dues, renewals] = await Promise.all([
+	const [marks, visits, planless, dues, renewals] = await Promise.all([
 		attendanceReviews(db, actor),
 		openRenewalReviews(db, actor),
+		visitsWithoutPlan(db, actor),
 		feesDue(db, today),
 		upcomingRenewals(db, today, RENEWAL_NOTICE_DAYS)
 	]);
@@ -75,6 +77,15 @@ export async function listNotifications(db: Db, actor: Actor, today: StudioDate)
 			href: '/?view=studio',
 			name: r.fullName,
 			date: r.date
+		})),
+		...planless.map((r) => ({
+			kind: 'no_plan' as const,
+			// One notice per person until it's sorted out, not one for every class they come to.
+			key: `no_plan:${r.memberId}:${r.dates[0]}`,
+			href: `/members/${r.memberId}/plan`,
+			name: r.fullName,
+			date: r.dates[0],
+			count: r.dates.length
 		})),
 		...dues.map((d) => ({
 			kind: 'due' as const,

@@ -162,6 +162,12 @@ export async function billTotals(db: Db, billIds: string[]) {
 	return result;
 }
 
+/** How a bill stands. One whose fee was taken off altogether is cancelled, not paid. */
+export function billState(t: { total: number; paid: number; due: number }) {
+	if (t.total === 0) return 'cancelled' as const;
+	return t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const);
+}
+
 /** Keeps a bill and the payer's credit in step (see postCharge). */
 export async function settleBill(db: Db, actor: Actor, billId: string, date: StudioDate) {
 	const [target] = await db.select().from(bill).where(eq(bill.id, billId));

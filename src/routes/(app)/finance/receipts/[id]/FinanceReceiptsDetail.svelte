@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DocumentView from '#lib/components/app/DocumentView.svelte';
@@ -27,14 +28,29 @@
 
 {#if receipt.voidedAt}
 	<Alert.Root variant="destructive" class="mb-4">
-		<Alert.Description>{m.doc_voided({ reason: receipt.voidReason ?? '' })}</Alert.Description>
+		<Alert.Description class="text-base">
+			{#if receipt.replacement}
+				{m.doc_corrected({ number: receipt.replacement.receiptNumber })}
+				<Button
+					href="/finance/receipts/{receipt.replacement.id}"
+					variant="outline"
+					size="lg"
+					class="mt-2"
+				>
+					{m.doc_open_correct()}
+				</Button>
+			{:else}{m.doc_voided({ reason: receipt.voidReason ?? '' })}{/if}
+		</Alert.Description>
 	</Alert.Root>
 {/if}
 
 <DocumentView {doc} fileName={pdfName(receipt.receiptNumber)} />
 
 {#if !receipt.voidedAt}
-	<div class="mt-4">
+	<div class="mt-4 flex flex-col gap-2">
+		<Button href="/finance/receipts/{params.id}/edit" variant="outline" size="xl">
+			<Pencil aria-hidden="true" data-icon="inline-start" />{m.pay_edit()}
+		</Button>
 		<WhatsAppShare
 			phone={receipt.phone}
 			build={(locale: 'en' | 'hi') =>

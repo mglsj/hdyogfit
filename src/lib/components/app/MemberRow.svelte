@@ -28,7 +28,7 @@
 	const inactive = $derived(member.status === 'inactive');
 </script>
 
-<Item.Root variant="outline" class={['bg-card', inactive && 'opacity-60']}>
+<Item.Root variant="outline" class={['flex-nowrap bg-card', inactive && 'opacity-60']}>
 	{#snippet child({ props })}
 		<a href="/members/{member.id}" {...props}>
 			<Item.Media>
@@ -40,15 +40,18 @@
 					</Avatar.Fallback>
 				</Avatar.Root>
 			</Item.Media>
-			<Item.Content class="min-w-0">
-				<Item.Title class="text-base">{member.fullName}</Item.Title>
-				<Item.Description class="wrap-anywhere">
-					{[category, gender, inactive ? m.status_inactive() : null, detail]
-						.filter(Boolean)
-						.join(' · ')}
-				</Item.Description>
-			</Item.Content>
-			{@render trailing?.()}
+			<!-- On a phone the badge goes under the text; the arrow always stays at the end. -->
+			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5">
+				<Item.Content class="min-w-0 basis-40">
+					<Item.Title class="text-base">{member.fullName}</Item.Title>
+					<Item.Description class="wrap-anywhere">
+						{[category, gender, inactive ? m.status_inactive() : null, detail]
+							.filter(Boolean)
+							.join(' · ')}
+					</Item.Description>
+				</Item.Content>
+				{@render trailing?.()}
+			</div>
 			<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
 		</a>
 	{/snippet}

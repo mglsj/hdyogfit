@@ -1,12 +1,13 @@
 <script lang="ts">
+	import { studioToday } from '#lib/domain/calendar.ts';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { addNotice, getNotices } from '../notices.remote';
+	import { addNotice } from '../notices.remote';
 
-	const { today } = $derived(await getNotices());
+	const today = studioToday();
 	const f = addNotice.fields;
 </script>
 

@@ -4,16 +4,16 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
-	import type { SkeletonShape } from './page-skeleton.ts';
 	import PageHeader from './PageHeader.svelte';
-	import PageSkeleton from './PageSkeleton.svelte';
 
-	// A new resource gets a new pending state. Search and filter changes reuse the
-	// resolved boundary, so Svelte keeps the previous results during refresh.
+	// Wrap only what waits for data: headings, filters and buttons belong outside, or in
+	// the skeleton as themselves. A new `key` (another day, month or filter) shows the
+	// skeleton again straight away; without one Svelte keeps the previous results on
+	// screen until the new ones arrive, which suits typing in a search box.
 	let {
 		children,
 		clientOnly = false,
-		shape,
+		skeleton,
 		key,
 		title,
 		back
@@ -21,7 +21,8 @@
 		children: Snippet;
 		/** The offline roster shell must never embed personal records. */
 		clientOnly?: boolean;
-		shape: SkeletonShape;
+		/** This page's own layout, with placeholders only where data goes. */
+		skeleton: Snippet;
 		key?: string;
 		/** Only needed when the real header depends on the query. */
 		title?: string;
@@ -46,7 +47,10 @@
 
 {#snippet loading()}
 	{#if title}<PageHeader {title} {back} />{/if}
-	<PageSkeleton {shape} />
+	<div class="contents" data-page-pending>
+		<span role="status" class="sr-only">{m.loading()}</span>
+		{@render skeleton()}
+	</div>
 {/snippet}
 
 {#snippet failure(error: unknown, reset: () => void)}

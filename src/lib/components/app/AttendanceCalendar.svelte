@@ -29,13 +29,14 @@
 		/** YYYY-MM */
 		month: string;
 		today: string;
-		days: AttendanceDay[];
+		/** Left out while the month is loading: the calendar shows, its marks follow. */
+		days?: AttendanceDay[];
 		onMonth: (month: string) => void;
 		/** Owners: called with a past day to change it. Leave out for a read-only calendar. */
 		onPick?: (date: string) => void;
 	} = $props();
 
-	const byDate = $derived(new Map(days.map((d) => [d.date, d])));
+	const byDate = $derived(new Map(days?.map((d) => [d.date, d])));
 	const placeholder = $derived(parseDate(`${month}-01`));
 	const maxValue = $derived(parseDate(today));
 
@@ -111,7 +112,7 @@
 			{@const style = look(info)}
 			{@const label = m.attcal_day({
 				date: formatDate(iso, { year: undefined }),
-				status: style.label()
+				status: days ? style.label() : m.loading()
 			})}
 			<CalendarPrimitive.Day
 				class={cn(
@@ -123,6 +124,7 @@
 						!outsideMonth &&
 						'cursor-pointer hover:ring-2 hover:ring-ring/40',
 					iso === today && 'font-bold underline underline-offset-2',
+					!days && 'text-muted-foreground motion-safe:animate-pulse',
 					outsideMonth ? 'invisible' : style.class
 				)}
 			>

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { and, eq } from 'drizzle-orm';
 import { attendance, charge, membershipMember } from '../src/lib/server/db/schema';
-import { addMember, e2eDatabase, isStudioSunday, signIn } from './fixtures';
+import { addMember, e2eDatabase, givePerClassPlan, isStudioSunday, signIn } from './fixtures';
 
 test.skip(isStudioSunday(), 'The seeded batches have no class on Sundays.');
 
@@ -42,6 +42,7 @@ test('two phones ticking the same person keep one mark and one charge', async ({
 }, info) => {
 	const name = `Twice Tanvi ${info.project.name}`;
 	const memberId = await addMember(name, 'Morning');
+	await givePerClassPlan(memberId, '2026-04-01');
 	const first = await (await browser.newContext()).newPage();
 	const second = await (await browser.newContext()).newPage();
 	await signIn(first, 'owner');
@@ -142,4 +143,146 @@ test('an owner fixes a day on a member’s attendance calendar', async ({ page }
 	const database = await e2eDatabase();
 	const rows = await database.db.select().from(attendance).where(eq(attendance.memberId, id));
 	expect(rows.map((r) => r.status)).toEqual(['present']);
+});
+
+test('an owner opens an earlier day, finishes it and still corrects it', async ({ page }, info) => {
+	const name = `Earlier Esha ${info.project.name}`;
+	await addMember(name, 'Morning');
+	// The same weekday some weeks ago: a class day, and a different one for each viewport.
+	const day = new Date(Date.now() - (info.project.name === 'phone' ? 14 : 21) * 86_400_000)
+		.toISOString()
+		.slice(0, 10);
+	await signIn(page, 'owner');
+	await page.goto('/attendance');
+	await expect(page.getByRole('button', { name: 'Next day' })).toBeDisabled();
+	await page.getByLabel('Day', { exact: true }).fill(day);
+	await page.getByLabel('Day', { exact: true }).press('Enter');
+	await expect(page).toHaveURL(new RegExp(`date=${day}`));
+	await page.getByRole('link', { name: /Morning/ }).click();
+	await expect(tick(page, name)).toHaveAttribute('aria-pressed', 'false');
+
+	const finish = page.getByRole('button', { name: 'Finish class' });
+	await finish.click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Finish class' }).click();
+	await expect(page.getByText('You can still tap a name to correct it.')).toBeVisible();
+
+	await tick(page, name).click();
+	await expect(page.getByText('All saved')).toBeVisible();
+	await page.reload();
+	await expect(tick(page, name)).toHaveAttribute('aria-pressed', 'true');
+
+	// Back returns to that day's classes, not today's, and shows this one as marked.
+	await page.getByRole('link', { name: 'Back' }).click();
+	await expect(page).toHaveURL(new RegExp(`/attendance\\?date=${day}`));
+	await expect(
+		page.getByRole('link', { name: /Morning.*Marked · \d+ of \d+ came.*Edit/s })
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: /Evening.*To be marked/s })).toBeVisible();
+});
+
+test('coming without a plan asks for one, and the plan can be changed afterwards', async ({
+	page
+}, info) => {
+	const name = `Planless Pia ${info.project.name}`;
+	const memberId = await addMember(name, 'Morning');
+	await signIn(page, 'owner');
+	await openMorning(page);
+	await tick(page, name).click();
+	await expect(page.getByText('All saved')).toBeVisible();
+
+	await page.goto('/');
+	const card = page.locator('[data-slot=card]').filter({ hasText: name });
+	await expect(card.getByText(/without a plan. Nothing has been charged/)).toBeVisible();
+	await card.getByRole('link', { name: 'Set up plan' }).click();
+	await page.getByRole('radio', { name: 'Pay per class' }).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Senior · Pay per class')).toBeVisible();
+
+	await page.getByRole('link', { name: 'Change plan' }).click();
+	await expect(page.getByRole('radio', { name: 'Pay per class' })).toBeChecked();
+	await expect(page.getByText('1 class fee comes off: ₹50')).toBeVisible();
+	await page.getByRole('radio', { name: 'Monthly' }).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Senior · Monthly')).toBeVisible();
+
+	await page.goto(`/finance/payer/member:${memberId}`);
+	await expect(page.getByText('₹1,000').first()).toBeVisible();
+	await expect(page.getByText('Taken off')).toBeVisible();
+	await page.goto('/');
+	await expect(page.locator('[data-slot=card]').filter({ hasText: name })).toHaveCount(0);
+});
+
+test('a class on Home opens its attendance', async ({ page }) => {
+	await signIn(page, 'owner');
+	await page.goto('/');
+	await page.getByRole('link', { name: /Morning.*(marked|Marked)/s }).click();
+	await expect(page).toHaveURL(/\/attendance\/[0-9a-f-]+$/);
+	await expect(page.getByRole('heading', { name: 'Morning' })).toBeVisible();
+});
+
+test('changing the day keeps the page and only the class list waits', async ({ page }) => {
+	await signIn(page, 'owner');
+	await page.goto('/attendance');
+	await expect(page.getByRole('link', { name: /Morning/ })).toBeVisible();
+	const day = page.getByLabel('Day', { exact: true });
+	const before = await day.inputValue();
+	const picker = await day.elementHandle();
+
+	// Hold every data request until the page has been checked without it.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/_app/remote/**', async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await page.getByRole('button', { name: 'Previous day' }).click();
+	await expect(day).not.toHaveValue(before);
+	await expect(page.locator('[data-page-pending]')).toBeAttached();
+	await expect(page.getByRole('link', { name: /Morning/ })).toHaveCount(0);
+	expect(await picker!.evaluate((node) => node.isConnected)).toBe(true);
+
+	// The buttons still answer while that day is loading.
+	await page.getByRole('button', { name: 'Next day' }).click();
+	await expect(day).toHaveValue(before);
+	release();
+	await expect(page.getByRole('link', { name: /Morning/ })).toBeVisible();
+	await expect(page.locator('[data-page-pending]')).toHaveCount(0);
+});
+
+test('moving to another month keeps the money page and the calendar in place', async ({
+	page
+}, info) => {
+	const id = await addMember(`Calendar Cara ${info.project.name}`, 'Morning');
+	await signIn(page, 'owner');
+	let release = () => {};
+	let held = Promise.resolve();
+	const hold = () => (held = new Promise<void>((resolve) => (release = resolve)));
+	await page.route('**/_app/remote/**', async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await page.goto('/finance');
+	await expect(page.locator('[data-page-pending]')).toHaveCount(0);
+	hold();
+	await page.getByRole('link', { name: 'Previous month' }).click();
+	await expect(page.locator('[data-page-pending]').first()).toBeAttached();
+	await expect(page.getByRole('link', { name: 'Record a payment' })).toBeVisible();
+	await expect(page.getByText('Money received', { exact: true })).toBeVisible();
+	release();
+	await expect(page.locator('[data-page-pending]')).toHaveCount(0);
+
+	await page.goto(`/members/${id}/attendance`);
+	await expect(page.locator('[data-page-pending]')).toHaveCount(0);
+	const calendar = page.getByRole('application');
+	const name = (await calendar.getAttribute('aria-label')) ?? '';
+	expect(name).not.toBe('');
+	hold();
+	await calendar.getByRole('button', { name: 'Previous' }).click();
+	await expect(calendar).not.toHaveAttribute('aria-label', name);
+	await expect(page.locator('[data-page-pending]').first()).toBeAttached();
+	await expect(page.getByRole('heading', { name: /Calendar Cara/ })).toBeVisible();
+	release();
+	await expect(page.locator('[data-page-pending]')).toHaveCount(0);
 });

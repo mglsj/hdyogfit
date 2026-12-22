@@ -38,6 +38,32 @@ test('an owner records a cash and UPI payment and downloads its receipt PDF', as
 	await expect(page.getByText('₹1,000').first()).toBeVisible();
 });
 
+test('an owner corrects a payment that was entered wrong', async ({ page }, info) => {
+	const name = `Wrong Wasim ${info.project.name}`;
+	const memberId = await addMember(name, 'Morning');
+	await signIn(page, 'owner');
+	await page.goto(`/finance/pay?party=member:${memberId}`);
+	await page.getByLabel('Cash (₹)').fill('700');
+	await page.getByRole('button', { name: 'Save ₹700' }).click();
+	const heading = page.getByRole('heading', { name: /^HYF\/\d{4}-\d{2}\/\d{4,}$/ });
+	await expect(heading).toBeVisible();
+	const wrong = { number: await heading.innerText(), url: page.url() };
+
+	await page.getByRole('link', { name: 'Edit payment' }).click();
+	await expect(page.getByLabel('Cash (₹)')).toHaveValue('700');
+	await page.getByLabel('Cash (₹)').fill('');
+	await page.getByLabel('UPI (₹)').fill('800');
+	await page.getByRole('button', { name: 'Save as ₹800' }).click();
+	await expect(heading).toBeVisible();
+	await expect(heading).not.toHaveText(wrong.number);
+	const right = await heading.innerText();
+
+	await page.goto(wrong.url);
+	await expect(page.getByRole('alert').getByText(`The right receipt is ${right}.`)).toBeVisible();
+	await page.getByRole('link', { name: 'Open the right receipt' }).click();
+	await expect(heading).toHaveText(right);
+});
+
 test('an owner locks a past month and reopens it with a reason', async ({ page }) => {
 	await signIn(page, 'owner');
 	await page.goto('/finance?month=2026-01');

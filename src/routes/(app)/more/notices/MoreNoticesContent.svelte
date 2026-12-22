@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
+	import { studioToday } from '#lib/domain/calendar.ts';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -12,15 +15,15 @@
 
 	type Notice = { startsOn: string; endsOn: string | null };
 
-	const data = $derived(await getNotices());
 	let removing = $state<string | null>(null);
 	let busy = $state(false);
 
 	const plain = (date: string) => formatDate(date, { weekday: undefined });
 
+	const today = studioToday();
 	function when(n: Notice) {
-		if (n.startsOn > data.today) return m.notices_starts({ date: plain(n.startsOn) });
-		if (n.endsOn && n.endsOn < data.today) return m.notices_ended();
+		if (n.startsOn > today) return m.notices_starts({ date: plain(n.startsOn) });
+		if (n.endsOn && n.endsOn < today) return m.notices_ended();
 		return m.notices_showing();
 	}
 
@@ -43,41 +46,48 @@
 	{m.notices_add()}
 </Button>
 
-<div class="flex flex-col gap-2">
-	{#each data.notices as notice (notice.id)}
-		<Item.Root variant="outline" class="bg-card">
-			<Item.Content class="min-w-0">
-				<Item.Title class="text-base">{notice.title}</Item.Title>
-				{#if notice.body}
-					<Item.Description class="text-foreground">{notice.body}</Item.Description>
-				{/if}
-				<Item.Description class="flex flex-wrap items-center gap-2">
-					<Badge variant={when(notice) === m.notices_showing() ? 'default' : 'secondary'}>
-						{when(notice)}
-					</Badge>
-					{plain(notice.startsOn)}
-					{#if notice.endsOn}– {plain(notice.endsOn)}{/if}
-				</Item.Description>
-			</Item.Content>
-			<Item.Actions>
-				<Button
-					variant="destructive"
-					size="icon-lg"
-					aria-label={m.notices_remove()}
-					onclick={() => (removing = notice.id)}
-				>
-					<Trash aria-hidden="true" />
-				</Button>
-			</Item.Actions>
-		</Item.Root>
-	{:else}
-		<Empty.Root class="border p-4">
-			<Empty.Header>
-				<Empty.Description class="text-base">{m.notices_empty()}</Empty.Description>
-			</Empty.Header>
-		</Empty.Root>
-	{/each}
-</div>
+<PageBoundary>
+	{#snippet skeleton()}
+		<div class="flex flex-col gap-2"><RowSkeleton count={2} action /></div>
+	{/snippet}
+	{@const data = await getNotices()}
+
+	<div class="flex flex-col gap-2">
+		{#each data.notices as notice (notice.id)}
+			<Item.Root variant="outline" class="bg-card">
+				<Item.Content class="min-w-0">
+					<Item.Title class="text-base">{notice.title}</Item.Title>
+					{#if notice.body}
+						<Item.Description class="text-foreground">{notice.body}</Item.Description>
+					{/if}
+					<Item.Description class="flex flex-wrap items-center gap-2">
+						<Badge variant={when(notice) === m.notices_showing() ? 'default' : 'secondary'}>
+							{when(notice)}
+						</Badge>
+						{plain(notice.startsOn)}
+						{#if notice.endsOn}– {plain(notice.endsOn)}{/if}
+					</Item.Description>
+				</Item.Content>
+				<Item.Actions>
+					<Button
+						variant="destructive"
+						size="icon-lg"
+						aria-label={m.notices_remove()}
+						onclick={() => (removing = notice.id)}
+					>
+						<Trash aria-hidden="true" />
+					</Button>
+				</Item.Actions>
+			</Item.Root>
+		{:else}
+			<Empty.Root class="border p-4">
+				<Empty.Header>
+					<Empty.Description class="text-base">{m.notices_empty()}</Empty.Description>
+				</Empty.Header>
+			</Empty.Root>
+		{/each}
+	</div>
+</PageBoundary>
 
 <AlertDialog.Root
 	open={removing !== null}

@@ -50,6 +50,28 @@ export async function packagePriceOn(db: Db, packageId: string, date: StudioDate
 
 export async function createMembership(database: Database, actor: Actor, input: MembershipInput) {
 	authorize(actor, 'billing.manage');
+	return database.transaction((tx) => insertMembership(tx, actor, input));
+}
+
+/** Locks people in a fixed order, so two plans made at once can't share someone. */
+export async function lockMembers(tx: Db, memberIds: string[]) {
+	await tx
+		.select({ id: member.id })
+		.from(member)
+		.where(inArray(member.id, memberIds))
+		.orderBy(asc(member.id))
+		// Not a plain update lock: saving attendance already holds a light lock on its member.
+		.for('no key update');
+}
+
+/** Checks and writes a new membership inside the caller's transaction. */
+export async function insertMembership(
+	tx: Db,
+	actor: Actor,
+	input: MembershipInput,
+	/** Who pays, when a plan being replaced already settled that. */
+	keepParty?: string
+) {
 	const memberIds = [...new Set(input.memberIds)];
 	if (memberIds.length === 0 || memberIds.length > 2) {
 		throw new RuleError('required', 'memberIds');
@@ -57,79 +79,72 @@ export async function createMembership(database: Database, actor: Actor, input: 
 	if (input.customRatePaise != null && input.customRatePaise < 0) {
 		throw new RuleError('invalid_amount', 'customRatePaise');
 	}
+	await lockMembers(tx, memberIds);
+	const [chosen] = await tx.select().from(pkg).where(eq(pkg.id, input.packageId));
+	if (!chosen) throw new RuleError('not_found', 'packageId');
+	// The package's make-up must match the people: a pair package needs exactly the pair.
+	const people = await tx
+		.select({ id: member.id, category: member.category })
+		.from(member)
+		.where(inArray(member.id, memberIds));
+	if (people.length !== memberIds.length) throw new RuleError('not_found', 'memberIds');
+	if (chosen.composition.length !== memberIds.length) {
+		throw new RuleError('package_needs_pair', 'packageId');
+	}
+	const sorted = (list: readonly string[]) => [...list].sort().join(',');
+	if (sorted(chosen.composition) !== sorted(people.map((p) => p.category))) {
+		throw new RuleError('package_category_mismatch', 'packageId');
+	}
 
-	return database.transaction(async (tx) => {
-		// Lock the people first, in a fixed order, so two plans made at once can't share someone.
-		await tx
-			.select({ id: member.id })
-			.from(member)
-			.where(inArray(member.id, memberIds))
-			.orderBy(asc(member.id))
-			.for('update');
-		const [chosen] = await tx.select().from(pkg).where(eq(pkg.id, input.packageId));
-		if (!chosen) throw new RuleError('not_found', 'packageId');
-		// The package's make-up must match the people: a pair package needs exactly the pair.
-		const people = await tx
-			.select({ id: member.id, category: member.category })
-			.from(member)
-			.where(inArray(member.id, memberIds));
-		if (people.length !== memberIds.length) throw new RuleError('not_found', 'memberIds');
-		if (chosen.composition.length !== memberIds.length) {
-			throw new RuleError('package_needs_pair', 'packageId');
-		}
-		const sorted = (list: readonly string[]) => [...list].sort().join(',');
-		if (sorted(chosen.composition) !== sorted(people.map((p) => p.category))) {
-			throw new RuleError('package_category_mismatch', 'packageId');
-		}
-
-		// Never two memberships at once for anyone: no overlapping pairs.
-		const [overlap] = await tx
-			.select({ id: membership.id })
-			.from(membership)
-			.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
-			.where(
-				and(
-					inArray(membershipMember.memberId, memberIds),
-					or(isNull(membership.endedOn), gt(membership.endedOn, input.startDate))
-				)
+	// Never two memberships at once for anyone: no overlapping pairs.
+	const [overlap] = await tx
+		.select({ id: membership.id })
+		.from(membership)
+		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
+		.where(
+			and(
+				inArray(membershipMember.memberId, memberIds),
+				or(isNull(membership.endedOn), gt(membership.endedOn, input.startDate)),
+				// A plan replaced from its very first day never ran.
+				or(isNull(membership.endedOn), gt(membership.endedOn, membership.startDate))
 			)
-			.limit(1);
-		if (overlap) throw new RuleError('already_has_membership', 'memberIds');
+		)
+		.limit(1);
+	if (overlap) throw new RuleError('already_has_membership', 'memberIds');
 
-		const [created] = await tx
-			.insert(membership)
-			.values({
-				kind: input.kind,
-				packageId: input.packageId,
-				customRatePaise: input.customRatePaise ?? null,
-				anchorDate: input.kind === 'monthly' ? input.startDate : null,
-				startDate: input.startDate,
-				// The person the plan is set up for pays; a partner from another family doesn't.
-				party: await partyOfMember(tx, memberIds[0]),
-				createdBy: actor.userId
-			})
-			.returning({ id: membership.id });
-		await tx
-			.insert(membershipMember)
-			.values(memberIds.map((memberId) => ({ membershipId: created.id, memberId })));
+	const [created] = await tx
+		.insert(membership)
+		.values({
+			kind: input.kind,
+			packageId: input.packageId,
+			customRatePaise: input.customRatePaise ?? null,
+			anchorDate: input.kind === 'monthly' ? input.startDate : null,
+			startDate: input.startDate,
+			// The person the plan is set up for pays; a partner from another family doesn't.
+			party: keepParty ?? (await partyOfMember(tx, memberIds[0])),
+			createdBy: actor.userId
+		})
+		.returning({ id: membership.id });
+	await tx
+		.insert(membershipMember)
+		.values(memberIds.map((memberId) => ({ membershipId: created.id, memberId })));
 
-		if (input.kind === 'monthly') {
-			await addPeriod(tx, actor, {
-				membershipId: created.id,
-				packageId: input.packageId,
-				customRatePaise: input.customRatePaise ?? null,
-				anchor: input.startDate,
-				from: input.startDate
-			});
-		}
-		await audit(tx, actor, {
-			action: 'membership.create',
-			entity: 'membership',
-			entityId: created.id,
-			data: { ...input, memberIds }
+	if (input.kind === 'monthly') {
+		await addPeriod(tx, actor, {
+			membershipId: created.id,
+			packageId: input.packageId,
+			customRatePaise: input.customRatePaise ?? null,
+			anchor: input.startDate,
+			from: input.startDate
 		});
-		return created;
+	}
+	await audit(tx, actor, {
+		action: 'membership.create',
+		entity: 'membership',
+		entityId: created.id,
+		data: { ...input, memberIds }
 	});
+	return created;
 }
 
 /** Adds one paid month from `from` to the next anchored renewal, with its charge. */

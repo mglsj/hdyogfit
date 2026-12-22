@@ -17,7 +17,7 @@ import { addDays } from '#lib/format.ts';
 import { activeAnnouncements } from './announcements';
 import { upcomingRenewals } from './attention';
 import { ForbiddenError } from './errors';
-import { billTotals } from './bills';
+import { billState, billTotals } from './bills';
 import { runningOn } from './memberships';
 import { summaryOf, summariesOf } from './payments';
 import { studioDetails } from './studio';
@@ -230,7 +230,7 @@ export async function portalFees(db: Db, actor: Actor) {
 				serviceTo: b.serviceTo,
 				members: ((b.snapshot as BillSnapshot).members ?? []).map((m) => m.fullName),
 				...t,
-				state: t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const)
+				state: billState(t)
 			};
 		})
 		.sort((a, b) => b.serviceFrom.localeCompare(a.serviceFrom) || b.number.localeCompare(a.number));

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -58,10 +61,12 @@
 		})
 	);
 	const batchesQuery = getMemberBatches();
-	const [members, batches] = $derived(await Promise.all([membersQuery, batchesQuery]));
+	const batches = $derived(batchesQuery.current ?? []);
 	const batch = $derived(batches.find((b) => b.id === batchId));
-	const count = $derived(
-		members.length === 1 ? m.members_one() : m.members_count({ count: members.length })
+	const count = (n: number) => (n === 1 ? m.members_one() : m.members_count({ count: n }));
+	// Tapping a filter answers at once with a fresh outline; typing keeps the last list.
+	const filters = $derived(
+		[status, batchId, category?.value, gender?.value, due].map(String).join(' ')
 	);
 	let open = $state(false);
 
@@ -77,7 +82,7 @@
 	const canAdd = $derived(data.role === 'owner');
 </script>
 
-<search class="relative mb-4" aria-busy={$effect.pending() > 0}>
+<search class="relative mb-4" aria-busy={membersQuery.loading}>
 	<Search
 		aria-hidden="true"
 		class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
@@ -120,7 +125,7 @@
 			{#each options as option (option.value)}
 				<ToggleGroup.Item
 					value={option.value}
-					class="h-auto min-h-12 max-w-full min-w-12 rounded-full px-4 wrap-anywhere whitespace-normal"
+					class="h-auto min-h-12 max-w-full min-w-12 rounded-full px-3 wrap-anywhere whitespace-normal"
 				>
 					{#if value === option.value}<Check aria-hidden="true" />{/if}
 					{option.label}
@@ -133,7 +138,7 @@
 {#snippet dueChip()}
 	<Toggle
 		variant="outline"
-		class="min-h-12 shrink-0 rounded-full px-4"
+		class="min-h-12 shrink-0 rounded-full px-3"
 		pressed={due}
 		onPressedChange={(pressed) => update({ due: pressed ? '1' : '' })}
 	>
@@ -145,7 +150,7 @@
 	<Sheet.Root bind:open>
 		<Sheet.Trigger>
 			{#snippet child({ props })}
-				<Button {...props} variant="outline" class="min-h-12 rounded-full">
+				<Button {...props} variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
 					<SlidersHorizontal aria-hidden="true" data-icon="inline-start" />{m.members_filters()}
 				</Button>
 			{/snippet}
@@ -153,11 +158,13 @@
 		<Sheet.Content side="bottom" showCloseButton={false} class="max-h-[90dvh] rounded-t-xl">
 			<Sheet.Header>
 				<Sheet.Title>{m.members_filters()}</Sheet.Title>
-				<Sheet.Description aria-live="polite">{count}</Sheet.Description>
+				<Sheet.Description aria-live="polite">
+					{membersQuery.current ? count(membersQuery.current.length) : m.loading()}
+				</Sheet.Description>
 			</Sheet.Header>
 			<div class="flex flex-col items-start gap-5 overflow-y-auto px-4 py-1">
 				{@render choices('status', m.col_status(), status, statuses)}
-				{@render choices('batch', m.col_batch(), batch?.id ?? '', [
+				{@render choices('batch', m.col_batch(), batchId ?? '', [
 					{ value: '', label: m.filter_all() },
 					...batches.map((b) => ({ value: b.id, label: b.name }))
 				])}
@@ -183,14 +190,17 @@
 			</Sheet.Footer>
 		</Sheet.Content>
 	</Sheet.Root>
-	<div class="flex gap-2 overflow-x-auto p-1">
+	<!-- One row to swipe; it runs to the screen edge so the cut-off chip shows there is more. -->
+	<div
+		class="no-scrollbar flex min-w-0 gap-2 overflow-x-auto p-1 max-md:-mr-[min(4vw,1rem)] max-md:pr-[min(4vw,1rem)]"
+	>
 		{@render choices('status', m.col_status(), status, statuses, true)}
 		{#each [{ key: 'batch', label: batch?.name }, { key: 'category', label: category?.label }, { key: 'gender', label: gender?.label }] as chip (chip.key)}
 			{#if chip.label}
 				<Toggle
 					variant="outline"
 					pressed
-					class="min-h-12 shrink-0 rounded-full px-4"
+					class="min-h-12 shrink-0 rounded-full px-3"
 					onPressedChange={() => update({ [chip.key]: '' })}
 				>
 					<Check aria-hidden="true" />{chip.label}
@@ -200,19 +210,28 @@
 		{@render dueChip()}
 	</div>
 </div>
-<p aria-live="polite" class="my-3 text-sm text-muted-foreground">{count}</p>
+<LoadProblem of={batchesQuery} />
 
-<div class="flex flex-col gap-2 pb-20 md:pb-0">
-	{#each members as member (member.id)}
-		<MemberRow {member} detail={member.batchName} />
-	{:else}
-		<Empty.Root class="border">
-			<Empty.Header>
-				<Empty.Title>{m.members_no_match()}</Empty.Title>
-			</Empty.Header>
-		</Empty.Root>
-	{/each}
-</div>
+<PageBoundary key={filters}>
+	{#snippet skeleton()}
+		<p class="my-3 text-sm text-muted-foreground">{m.loading()}</p>
+		<div class="flex flex-col gap-2 pb-20 md:pb-0"><RowSkeleton count={8} avatar /></div>
+	{/snippet}
+	{@const members = await membersQuery}
+	<p aria-live="polite" class="my-3 text-sm text-muted-foreground">{count(members.length)}</p>
+
+	<div class="flex flex-col gap-2 pb-20 md:pb-0">
+		{#each members as member (member.id)}
+			<MemberRow {member} detail={member.batchName} />
+		{:else}
+			<Empty.Root class="border">
+				<Empty.Header>
+					<Empty.Title>{m.members_no_match()}</Empty.Title>
+				</Empty.Header>
+			</Empty.Root>
+		{/each}
+	</div>
+</PageBoundary>
 
 {#if canAdd}
 	<!-- Phones: always-visible add button, above the bottom bar -->

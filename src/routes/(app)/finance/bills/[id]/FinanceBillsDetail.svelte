@@ -36,7 +36,7 @@
 {#if bill.settlements.length}
 	<Section title={m.doc_payments()}>
 		{#each bill.settlements as s, i (i)}
-			<Item.Root variant="outline" class="bg-card">
+			<Item.Root variant="outline" class="flex-nowrap bg-card">
 				{#snippet child({ props })}
 					{#if s.id && s.source !== 'credit' && s.source !== 'release'}
 						<a href="/finance/receipts/{s.id}" {...props}>

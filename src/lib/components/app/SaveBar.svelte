@@ -8,8 +8,14 @@
 	let {
 		pending,
 		issues,
-		label = m.save()
-	}: { pending: boolean; issues?: { message: string }[]; label?: string } = $props();
+		label = m.save(),
+		disabled = false
+	}: {
+		pending: boolean;
+		disabled?: boolean;
+		issues?: { message: string }[];
+		label?: string;
+	} = $props();
 
 	let bar: HTMLDivElement;
 	// Only move focus after a submission, never as someone types.
@@ -37,7 +43,7 @@
 	bind:this={bar}
 	class="save-bar sticky bottom-(--nav-space) z-30 bg-gradient-to-t from-background via-background to-transparent px-4 pt-4 pb-2 md:bottom-0"
 >
-	<Button aria-live="polite" type="submit" size="xl" class="w-full" disabled={pending}>
+	<Button aria-live="polite" type="submit" size="xl" class="w-full" disabled={pending || disabled}>
 		{#if pending}<Spinner
 				aria-hidden="true"
 				data-icon="inline-start"

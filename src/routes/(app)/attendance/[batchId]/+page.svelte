@@ -1,20 +1,54 @@
 <script lang="ts">
+	import { browser } from '$app/env';
 	import { page } from '$app/state';
+	import DayPicker from '#lib/components/app/DayPicker.svelte';
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { studioToday } from '#lib/domain/calendar.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import RosterContent from './RosterContent.svelte';
+	import SyncStatus from './SyncStatus.svelte';
 	import type { PageProps } from './$types';
+
 	let { data, params }: PageProps = $props();
-	// Another day is another roster: start it fresh (skeleton) so nobody ticks the
-	// previous day's list while the new one loads.
+
+	const today = studioToday();
+	/** Owners may open an earlier day's class to correct it; everyone else takes today's. */
+	const day = $derived.by(() => {
+		const asked = page.url.searchParams.get('date');
+		return data.role === 'owner' && asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today
+			? asked
+			: undefined;
+	});
+	// Stays put while another day's roster loads.
+	let batchName = $state<string>();
 </script>
 
-<PageBoundary
-	shape="roster"
-	title={m.attendance_title()}
-	back="/attendance"
-	key={`${params.batchId}:${page.url.searchParams.get('date') ?? ''}`}
-	clientOnly
->
-	<RosterContent {data} {params} />
+<PageHeader
+	title={batchName ?? m.attendance_title()}
+	back="/attendance{day ? `?date=${day}` : ''}"
+/>
+
+{#if data.role === 'owner'}<DayPicker day={day ?? today} {today} />{/if}
+{#if browser}<SyncStatus userId={data.userId} />{/if}
+
+<!-- Another day is another roster: start it fresh (skeleton) so nobody ticks the
+     previous day's list while the new one loads. -->
+<PageBoundary key={`${params.batchId}:${day ?? ''}`} clientOnly>
+	{#snippet skeleton()}
+		<div aria-hidden="true">
+			<Skeleton class="mb-4 h-5 w-48" />
+			<Skeleton class="mb-3 h-6 w-32" />
+			<div class="flex flex-col gap-2">
+				{#each { length: 8 }, i (i)}
+					<div class="flex min-h-16 items-center gap-3 rounded-xl border-2 bg-card px-4 py-3">
+						<div class="flex-1"><Skeleton class={i % 2 ? 'h-5 w-2/5' : 'h-5 w-3/5'} /></div>
+						<div class="size-11 rounded-full border-2 border-muted-foreground/40"></div>
+					</div>
+				{/each}
+			</div>
+		</div>
+	{/snippet}
+	<RosterContent {data} {params} {day} onname={(name: string) => (batchName = name)} />
 </PageBoundary>

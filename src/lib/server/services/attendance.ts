@@ -174,6 +174,42 @@ export async function openRoster(
 	return { session, entries };
 }
 
+/** How far a class's attendance has got. */
+export type ClassMarking = { finished: boolean; present: number; marked: number };
+
+/**
+ * How far each batch's attendance has got on a date. A batch nobody has opened yet is left
+ * out; one that was only opened has nobody marked.
+ */
+export async function markingOn(db: Db, date: StudioDate): Promise<Map<string, ClassMarking>> {
+	const rows = await db
+		.select({
+			batchId: classSession.batchId,
+			status: classSession.status,
+			present: sql<number>`count(*) filter (where ${attendance.status} = 'present')::int`,
+			marked: sql<number>`count(${attendance.memberId})::int`
+		})
+		.from(classSession)
+		.leftJoin(attendance, eq(attendance.sessionId, classSession.id))
+		.where(eq(classSession.date, date))
+		.groupBy(classSession.id);
+	return new Map(
+		rows.map(({ batchId, status, present, marked }) => [
+			batchId,
+			{ finished: status === 'closed', present, marked }
+		])
+	);
+}
+
+/** The day's classes, each with how far its attendance has got. */
+export async function classesWithMarking(db: Db, date: StudioDate) {
+	const [classes, marking] = await Promise.all([classesOn(db, date), markingOn(db, date)]);
+	return classes.map((c) => ({
+		...c,
+		marking: marking.get(c.batchId) ?? { finished: false, present: 0, marked: 0 }
+	}));
+}
+
 /** The class session for a batch on a date, created on first use and kept in step with the calendar. */
 async function ensureSession(db: Db, batchId: string, date: StudioDate) {
 	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
@@ -198,22 +234,23 @@ async function ensureSession(db: Db, batchId: string, date: StudioDate) {
 
 /**
  * A gentle reminder for staff, for everyone on a roster at once: the monthly membership
- * has run out, or renews within a week.
+ * has run out, or renews within a week, or they have no plan at all.
  */
 async function renewalFlags(db: Db, memberIds: string[], date: StudioDate) {
-	const flags = new Map<string, 'expired' | 'soon'>();
+	const flags = new Map<string, 'expired' | 'soon' | 'no_plan'>();
 	if (memberIds.length === 0) return flags;
-	const plans = await db
-		.select({ memberId: membershipMember.memberId, membershipId: membership.id })
+	const running = await db
+		.select({
+			memberId: membershipMember.memberId,
+			membershipId: membership.id,
+			kind: membership.kind
+		})
 		.from(membershipMember)
 		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
-		.where(
-			and(
-				inArray(membershipMember.memberId, memberIds),
-				eq(membership.kind, 'monthly'),
-				runningOn(date)
-			)
-		);
+		.where(and(inArray(membershipMember.memberId, memberIds), runningOn(date)));
+	const planned = new Set(running.map((p) => p.memberId));
+	for (const id of memberIds) if (!planned.has(id)) flags.set(id, 'no_plan');
+	const plans = running.filter((p) => p.kind === 'monthly');
 	if (plans.length === 0) return flags;
 	const periods = await db
 		.select()
@@ -235,13 +272,21 @@ async function renewalFlags(db: Db, memberIds: string[], date: StudioDate) {
 	return flags;
 }
 
-/** Active members from other batches who may join this class (eligibility allowing). */
-export async function findVisitors(db: Db, actor: Actor, sessionId: string, search: string) {
+/** Members who aren't on this class's list but may join it (eligibility allowing). */
+export async function findVisitors(
+	db: Db,
+	actor: Actor,
+	sessionId: string,
+	search: string,
+	today: StudioDate = studioToday()
+) {
 	const session = await getSession(db, sessionId);
 	if (!session) throw new RuleError('not_found');
 	authorize(actor, 'attendance.mark', undefined, session.batchId);
 	const text = search.trim();
 	if (text.length < 2) return [];
+	const left =
+		actor.role === 'owner' && session.date < today ? eq(member.status, 'inactive') : sql`false`;
 	return db
 		.select({
 			id: member.id,
@@ -258,8 +303,8 @@ export async function findVisitors(db: Db, actor: Actor, sessionId: string, sear
 		)
 		.where(
 			and(
-				eq(member.status, 'active'),
-				ne(member.defaultBatchId, session.batchId),
+				// Correcting a past day, an owner may also add someone who has stopped coming since.
+				or(and(eq(member.status, 'active'), ne(member.defaultBatchId, session.batchId)), left),
 				ilike(member.fullName, `%${text}%`),
 				session.eligibility === 'all' ? undefined : eq(member.category, session.eligibility)
 			)
@@ -388,7 +433,7 @@ async function applyMark(
 			return finish('review', 'present_in_another_class');
 		}
 		const eligible =
-			person.status === 'active' &&
+			(person.status === 'active' || (actor.role === 'owner' && date < today)) &&
 			(session.eligibility === 'all' || session.eligibility === person.category);
 		if (op.intended === 'present' && !eligible) return finish('review', 'not_eligible');
 

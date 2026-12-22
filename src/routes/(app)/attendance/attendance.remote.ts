@@ -5,25 +5,27 @@ import { database, db } from '#lib/server/db/index.ts';
 import { guardCall, requireActor } from '#lib/server/guard.ts';
 import {
 	applyMarks,
+	classesWithMarking,
 	closeSession,
 	findVisitors,
 	openRoster
 } from '#lib/server/services/attendance.ts';
-import { classesOn } from '#lib/server/services/schedule.ts';
 import { can } from '#lib/domain/permissions.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 
 const uuid = v.pipe(v.string(), v.uuid());
 const date = v.pipe(v.string(), v.isoDate());
 
-/** Today's classes this person may take attendance for. */
-export const getTodayClasses = query(async () => {
+/** The classes this person may take attendance for today, or on an earlier day for owners. */
+export const getTodayClasses = query(v.optional(date), async (asked) => {
 	const actor = requireActor();
 	const today = studioToday();
-	const classes = (await classesOn(db, today)).filter((c) =>
+	if (asked && asked !== today && (actor.role !== 'owner' || asked > today)) error(403);
+	const day = asked ?? today;
+	const classes = (await classesWithMarking(db, day)).filter((c) =>
 		can(actor, 'attendance.mark', undefined, c.batchId)
 	);
-	return { today, classes };
+	return { today, day, canChooseDay: actor.role === 'owner', classes };
 });
 
 /** The roster for one batch today (or another date for owners correcting records). */

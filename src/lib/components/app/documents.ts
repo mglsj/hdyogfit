@@ -97,7 +97,13 @@ export function receiptModel(receipt: ReceiptDoc): DocumentModel {
 			: { text: m.doc_stamp_paid(), tone: 'paid' },
 		notes: [
 			...(s.note ? [s.note] : []),
-			...(receipt.voidedAt ? [m.doc_voided({ reason: receipt.voidReason ?? '' })] : [])
+			...(receipt.voidedAt
+				? [
+						receipt.replacement
+							? m.doc_corrected({ number: receipt.replacement.receiptNumber })
+							: m.doc_voided({ reason: receipt.voidReason ?? '' })
+					]
+				: [])
 		],
 		footer: m.doc_footer(),
 		pageLabel: (page: number, total: number) => m.doc_page({ page, total })

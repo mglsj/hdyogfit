@@ -6,12 +6,12 @@ import type { StudioDate } from '#lib/domain/calendar.ts';
 import { monthOf } from '#lib/domain/ledger.ts';
 import { categoryReviewDue, daysUntilBirthday } from '#lib/domain/members.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
+import { classesWithMarking } from './attendance';
 import { upcomingRenewals } from './attention';
 import { authorize } from './errors';
 import { moneySummary } from './finance';
 import { listMembers } from './members';
 import { cashByMonth } from './reports';
-import { classesOn } from './schedule';
 
 /** A month or more without coming, then back this week. */
 const AWAY_DAYS = 30;
@@ -27,7 +27,7 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 	const weekAgo = addDays(today, -WEEK);
 	const weekAhead = addDays(today, WEEK);
 	const [classes, members, changes] = await Promise.all([
-		classesOn(db, today),
+		classesWithMarking(db, today),
 		listMembers(db, actor, {}),
 		db
 			.select({

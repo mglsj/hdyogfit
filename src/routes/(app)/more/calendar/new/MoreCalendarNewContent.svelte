@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { studioToday } from '#lib/domain/calendar.ts';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -9,7 +11,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { addException, getCalendar } from '../../schedule.remote';
 
-	const data = $derived(await getCalendar());
+	const today = studioToday();
+	const calendar = getCalendar();
 	const f = addException.fields;
 	const kind = $derived(f.kind.value() ?? 'holiday');
 	const needsBatch = $derived(kind !== 'holiday');
@@ -34,8 +37,8 @@
 				enterkeyhint="done"
 				id="date"
 				aria-describedby={f.date.issues() ? 'date-error' : undefined}
-				min={data.today}
-				{...f.date.as('date', data.today)}
+				min={today}
+				{...f.date.as('date', today)}
 			/>
 			<Field.Error id="date-error" errors={f.date.issues()} />
 		</Field.Field>
@@ -51,10 +54,11 @@
 					{...f.batchId.as('select')}
 				>
 					<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-					{#each data.batches as batch (batch.id)}
+					{#each calendar.current?.batches ?? [] as batch (batch.id)}
 						<NativeSelectOption value={batch.id}>{batch.name}</NativeSelectOption>
 					{/each}
 				</NativeSelect>
+				<LoadProblem of={calendar} />
 				<Field.Error id="batchId-error" errors={f.batchId.issues()} />
 			</Field.Field>
 		{/if}

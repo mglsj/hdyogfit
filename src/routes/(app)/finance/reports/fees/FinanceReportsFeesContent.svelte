@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import TableSkeleton from '#lib/components/app/skeletons/TableSkeleton.svelte';
+	import LoadProblem from '#lib/components/app/LoadProblem.svelte';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { goto } from '$app/navigation';
@@ -34,9 +37,12 @@
 	const batchId = $derived(params.get('batch') ?? '');
 	const packageId = $derived(params.get('package') ?? '');
 
-	const [options, matrix] = $derived(
-		await Promise.all([getReportOptions(), getMatrix({ fy, category: group, batchId, packageId })])
-	);
+	type Matrix = Awaited<ReturnType<typeof getMatrix>>;
+	const optionsQuery = getReportOptions();
+	const options = $derived(optionsQuery.current ?? { batches: [], packages: [] });
+	const filters = $derived({ fy, category: group, batchId, packageId });
+	const matrixQuery = $derived(getMatrix(filters));
+	const loaded = $derived(matrixQuery.current);
 
 	const subtitle = $derived(
 		[
@@ -51,9 +57,6 @@
 			.filter(Boolean)
 			.join(' · ')
 	);
-	const table = $derived(matrixTable(matrix, subtitle));
-	const totals = $derived(matrixTotalsTable(matrix));
-	const screen = $derived(matrixScreenTable(matrix));
 
 	function link(change: Record<string, string>) {
 		const next = new URL(page.url.href);
@@ -78,9 +81,9 @@
 	let picked = $state<{
 		name: string;
 		month: string;
-		bills: (typeof matrix.rows)[number]['cells'][number]['bills'];
+		bills: Matrix['rows'][number]['cells'][number]['bills'];
 	} | null>(null);
-	const cellOf = (memberId: unknown, month: string) =>
+	const cellOf = (matrix: Matrix, memberId: unknown, month: string) =>
 		matrix.rows.find((r) => r.memberId === memberId)?.cells.find((c) => c.month === month);
 </script>
 
@@ -142,56 +145,62 @@
 	</div>
 
 	<ExportButtons
-		tables={() => [table, totals]}
-		pdf={() => matrixPrintTable(matrix, subtitle)}
+		disabled={!loaded}
+		tables={() => (loaded ? [matrixTable(loaded, subtitle), matrixTotalsTable(loaded)] : [])}
+		pdf={loaded && (() => matrixPrintTable(loaded, subtitle))}
 		fileName={`fee-sheet-${fy}${group ? `-${group}` : ''}`}
 	/>
 </div>
+<LoadProblem of={optionsQuery} />
 
-{#if matrix.rows.length}
-	<ReportTable table={screen}>
-		{#snippet cell({ column, row, text }: CellArgs)}
-			{#if column.key.endsWith(':state') && text}
-				{@const month = column.key.slice(0, 7)}
-				{@const c = cellOf(row.id, month)}
-				{#if c?.bills.length === 1}
-					<Button
-						variant="link"
-						href="/finance/bills/{c.bills[0].id}"
-						class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
-					>
-						{text}
-					</Button>
-				{:else if c && c.bills.length > 1}
-					<Button
-						variant="link"
-						type="button"
-						class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
-						onclick={() => (picked = { name: String(row.name), month, bills: c.bills })}
-					>
-						{text} ({c.bills.length})
-					</Button>
+<PageBoundary key={JSON.stringify(filters)}>
+	{#snippet skeleton()}<TableSkeleton />{/snippet}
+	{@const matrix = await matrixQuery}
+	{#if matrix.rows.length}
+		<ReportTable table={matrixScreenTable(matrix)}>
+			{#snippet cell({ column, row, text }: CellArgs)}
+				{#if column.key.endsWith(':state') && text}
+					{@const month = column.key.slice(0, 7)}
+					{@const c = cellOf(matrix, row.id, month)}
+					{#if c?.bills.length === 1}
+						<Button
+							variant="link"
+							href="/finance/bills/{c.bills[0].id}"
+							class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
+						>
+							{text}
+						</Button>
+					{:else if c && c.bills.length > 1}
+						<Button
+							variant="link"
+							type="button"
+							class="min-h-12 px-0 text-base underline underline-offset-4 {tone[c.state ?? '']}"
+							onclick={() => (picked = { name: String(row.name), month, bills: c.bills })}
+						>
+							{text} ({c.bills.length})
+						</Button>
+					{:else}
+						<span class={tone[c?.state ?? '']}>{text}</span>
+					{/if}
+					{#if c?.date}
+						<span class="block text-xs text-muted-foreground">{formatDayMonth(c.date)}</span>
+					{/if}
 				{:else}
-					<span class={tone[c?.state ?? '']}>{text}</span>
+					{text}
 				{/if}
-				{#if c?.date}
-					<span class="block text-xs text-muted-foreground">{formatDayMonth(c.date)}</span>
-				{/if}
-			{:else}
-				{text}
-			{/if}
-		{/snippet}
-	</ReportTable>
+			{/snippet}
+		</ReportTable>
 
-	<h2 class="mt-6 mb-2 text-lg font-semibold">{m.row_totals()}</h2>
-	<ReportTable table={totals} />
-{:else}
-	<Empty.Root class="border p-4">
-		<Empty.Header>
-			<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
-{/if}
+		<h2 class="mt-6 mb-2 text-lg font-semibold">{m.row_totals()}</h2>
+		<ReportTable table={matrixTotalsTable(matrix)} />
+	{:else}
+		<Empty.Root class="border p-4">
+			<Empty.Header>
+				<Empty.Description class="text-base">{m.report_empty()}</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
+	{/if}
+</PageBoundary>
 
 <Drawer.Root open={picked !== null} onOpenChange={(open) => !open && (picked = null)}>
 	<Drawer.Content>

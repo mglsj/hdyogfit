@@ -4,23 +4,17 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import { getAbortSignal, onMount } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
-	import CloudOff from '@lucide/svelte/icons/cloud-off';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
 	import { applyOutcomes } from '#lib/attendance/roster.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
-	import { formatDate, formatTime } from '#lib/format.ts';
+	import { formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { closeClass, getRoster, searchVisitors } from '../attendance.remote';
@@ -31,25 +25,22 @@
 	type Entry = Roster['entries'][number];
 	type Visitor = Awaited<ReturnType<typeof searchVisitors>>[number];
 
-	let { data, params }: PageProps = $props();
+	let {
+		data,
+		params,
+		day,
+		onname
+	}: PageProps & {
+		/** An earlier day being corrected; left out for today. */
+		day: string | undefined;
+		/** Tells the page which class this is, once known. */
+		onname: (name: string) => void;
+	} = $props();
 
 	// The roster is fetched in the browser only, so the page itself holds no member data
 	// and can be kept for opening offline.
 	const sync = $derived(attendanceSync(data.userId));
 	const today = studioToday();
-	/** Owners may open an earlier day's class to correct it; everyone else takes today's. */
-	const day = $derived.by(() => {
-		const asked = page.url.searchParams.get('date');
-		return data.role === 'owner' && asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today
-			? asked
-			: undefined;
-	});
-
-	function openDay(event: Event) {
-		const value = (event.currentTarget as HTMLInputElement).value;
-		if (!value || value > today) return;
-		void goto(value === today ? '?' : `?date=${value}`, { replace: true, reset: false });
-	}
 
 	const query = $derived(getRoster({ batchId: params.batchId, date: day }));
 	const result = $derived(await readRoster(query, params.batchId, day, getAbortSignal()));
@@ -132,6 +123,10 @@
 		if (next.roster && resource === query) roster = next.roster;
 	}
 
+	$effect(() => {
+		if (roster) onname(roster.session.batchName);
+	});
+
 	onMount(() => {
 		if (roster && !fromCopy) keepPageForOffline();
 		const unsubscribe = sync.onSynced((marks, outcomes) => {
@@ -175,6 +170,8 @@
 	);
 
 	const open = $derived(roster?.session.status === 'open');
+	/** Owners can still correct a class after it was finished. */
+	const correcting = $derived(data.role === 'owner' && roster?.session.status === 'closed');
 	const presentCount = $derived(
 		(roster?.entries.filter((e) => shown(e) === 'present').length ?? 0) + queuedVisitors.length
 	);
@@ -249,102 +246,19 @@
 			finishing = false;
 		}
 	}
-
-	const savedAt = $derived(
-		sync.lastSync
-			? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(
-					sync.lastSync
-				)
-			: null
-	);
 </script>
 
-<PageHeader title={roster?.session.batchName ?? m.attendance_title()} back="/attendance" />
-
 {#if roster}
-	<p class="-mt-3 mb-3 text-muted-foreground">
-		{#if day}<span class="font-medium text-foreground">{formatDate(day)}</span> ·{/if}
+	<p class="mb-3 text-muted-foreground">
 		{formatTime(roster.session.startTime)} – {formatTime(roster.session.endTime)}
 		· {open ? m.attendance_open() : m.attendance_done()}
 	</p>
 {/if}
 
-{#if data.role === 'owner'}
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<Label for="roster-day" class="text-base">{m.roster_other_day()}</Label>
-		<Input
-			name="roster-day"
-			autocomplete="off"
-			enterkeyhint="done"
-			id="roster-day"
-			type="date"
-			class="min-h-11 w-auto text-base"
-			max={today}
-			value={day ?? today}
-			onchange={openDay}
-		/>
-	</div>
-{/if}
-
-<!-- Is everything saved? Always visible, in plain words. -->
-<div
-	class={cn(
-		'roster-status sticky top-(--page-header-h) z-20 mb-4 flex flex-wrap items-center gap-3 border-b px-4 py-3 md:mx-0 md:rounded-xl md:border',
-		pending.size || !sync.online ? 'bg-amber-50 dark:bg-amber-950' : 'bg-background'
-	)}
-	role="status"
-	aria-live="polite"
->
-	{#if !sync.online}<CloudOff aria-hidden="true" class="size-5 shrink-0" />{/if}
-	<div class="flex-1 text-base">
-		{#if sync.queue.length}
-			<p class="font-medium">
-				{sync.queue.length === 1
-					? m.attendance_waiting_one()
-					: m.attendance_waiting({ count: sync.queue.length })}
-			</p>
-		{:else}
-			<p class="font-medium">{m.attendance_all_saved()}</p>
-		{/if}
-		{#if savedAt}<p class="text-sm text-muted-foreground">
-				{m.attendance_saved_at({ time: savedAt })}
-			</p>{/if}
-	</div>
-	{#if sync.queue.length}
-		<Button variant="outline" size="lg" onclick={() => sync.flush()} disabled={sync.sending}>
-			<RefreshCw
-				aria-hidden="true"
-				class={cn(sync.sending && 'animate-spin')}
-				data-icon="inline-start"
-			/>
-			{m.attendance_send_now()}
-		</Button>
-	{/if}
-</div>
-
 {#if !sync.online}
 	<Alert.Root class="mb-4">
 		<Alert.Description class="text-base">
 			{fromCopy ? m.attendance_offline_copy() : m.attendance_offline()}
-		</Alert.Description>
-	</Alert.Root>
-{/if}
-
-{#if sync.problems.length}
-	<Alert.Root variant="destructive" class="mb-4">
-		<Alert.Description class="flex flex-col gap-2 text-base">
-			{#each sync.problems as p (p.opId)}
-				<p>
-					{p.result === 'review'
-						? m.attendance_review({ name: p.fullName ?? '' })
-						: p.detail === 'month_locked'
-							? m.attendance_locked({ name: p.fullName ?? '' })
-							: m.attendance_rejected({ name: p.fullName ?? '' })}
-				</p>
-			{/each}
-			<Button variant="outline" class="self-start" onclick={() => sync.dismissProblems()}>
-				{m.attendance_ok()}
-			</Button>
 		</Alert.Description>
 	</Alert.Root>
 {/if}
@@ -399,6 +313,11 @@
 									{#if entry.renewal === 'expired'}<Badge variant="destructive">
 											{m.attendance_renewal_expired()}
 										</Badge>{/if}
+									{#if entry.renewal === 'no_plan' && data.role === 'owner'}<Badge
+											variant="destructive"
+										>
+											{m.attendance_no_plan()}
+										</Badge>{/if}
 									{#if state === 'absent'}<span class="text-sm text-muted-foreground">
 											{m.attendance_absent()}
 										</span>{/if}
@@ -447,14 +366,14 @@
 			{/each}
 		</Item.Group>
 
-		{#if open && !fromCopy}
+		{#if (open || correcting) && !fromCopy}
 			<section class="mt-6 rounded-xl border p-4">
 				<Field.Label
 					for="visitor-search"
 					class="mb-2 flex items-center gap-2 text-base font-medium"
 				>
 					<UserPlus aria-hidden="true" class="size-5" />
-					{m.attendance_visitor_title()}
+					{day || correcting ? m.attendance_add_title() : m.attendance_visitor_title()}
 				</Field.Label>
 				<Input
 					name="visitor-search"
@@ -512,7 +431,9 @@
 				</Button>
 			</div>
 		{:else if roster.session.status === 'closed'}
-			<p class="mt-6 text-muted-foreground">{m.attendance_finished()}</p>
+			<p class="mt-6 text-muted-foreground">
+				{correcting ? m.attendance_finished_owner() : m.attendance_finished()}
+			</p>
 		{/if}
 	{/if}
 {/if}

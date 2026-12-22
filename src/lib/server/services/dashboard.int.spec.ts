@@ -89,6 +89,14 @@ describe('studio dashboard', () => {
 		expect((await studioOverview(database.db, owner, TODAY)).returning).toEqual([]);
 	});
 
+	it('shows how far the attendance of each class today has got', async () => {
+		const marking = async () =>
+			(await studioOverview(database.db, owner, TODAY)).classes[0].marking;
+		expect(await marking()).toEqual({ finished: false, present: 0, marked: 0 });
+		await present(TODAY);
+		expect(await marking()).toEqual({ finished: false, present: 1, marked: 1 });
+	});
+
 	it('shows holidays and class changes for the coming week', async () => {
 		await addCalendarException(database, owner, {
 			date: '2026-06-18',

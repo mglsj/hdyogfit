@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import Lock from '@lucide/svelte/icons/lock';
 	import { goto } from '$app/navigation';
@@ -21,12 +23,17 @@
 		const asked = page.url.searchParams.get('month');
 		return asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= thisMonth ? asked : thisMonth;
 	});
-	const record = $derived(await getMemberAttendance({ memberId: params.id, month }));
+	const recordQuery = $derived(getMemberAttendance({ memberId: params.id, month }));
+	const record = $derived(recordQuery.current);
+	// The name comes with any month; this one stays put while others load.
+	const fullName = $derived(
+		getMemberAttendance({ memberId: params.id, month: thisMonth }).current?.fullName
+	);
 
 	let picked = $state<string | null>(null);
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
-	const pickedDay = $derived(picked ? record.days.find((d) => d.date === picked) : undefined);
+	const pickedDay = $derived(picked ? record?.days.find((d) => d.date === picked) : undefined);
 
 	function showMonth(next: string) {
 		void goto(`?month=${next}`, { replace: true, reset: false });
@@ -55,27 +62,31 @@
 	}
 </script>
 
-<PageHeader title={record.fullName} back="/members/{params.id}" />
+<PageHeader title={fullName ?? m.role_client_short()} back="/members/{params.id}" />
 
 <h2 class="mb-1 text-lg font-semibold">{m.attcal_title()}</h2>
-<p class="mb-4 text-base text-muted-foreground">
-	{m.portal_month_summary({ present: record.present, absent: record.absent })}
-	{#if !record.locked}· {m.attcal_tap_hint()}{/if}
-</p>
+<PageBoundary key={month}>
+	{#snippet skeleton()}<Skeleton class="mb-4 h-6 w-64" />{/snippet}
+	{@const record = await recordQuery}
+	<p class="mb-4 text-base text-muted-foreground">
+		{m.portal_month_summary({ present: record.present, absent: record.absent })}
+		{#if !record.locked}· {m.attcal_tap_hint()}{/if}
+	</p>
 
-{#if record.locked}
-	<Alert.Root class="mb-4">
-		<Lock aria-hidden="true" />
-		<Alert.Description>{m.attcal_fix_locked()}</Alert.Description>
-	</Alert.Root>
-{/if}
+	{#if record.locked}
+		<Alert.Root class="mb-4">
+			<Lock aria-hidden="true" />
+			<Alert.Description>{m.attcal_fix_locked()}</Alert.Description>
+		</Alert.Root>
+	{/if}
+</PageBoundary>
 
 <AttendanceCalendar
 	{month}
-	today={record.today}
-	days={record.days}
+	today={studioToday()}
+	days={record?.days}
 	onMonth={showMonth}
-	onPick={record.locked
+	onPick={!record || record.locked
 		? undefined
 		: (date: string) => {
 				problem = null;

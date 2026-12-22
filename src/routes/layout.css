@@ -227,9 +227,6 @@
 	flex-wrap: wrap;
 	max-width: 100%;
 }
-:where([data-slot='toggle-group-item']) {
-	flex-basis: 4rem;
-}
 :where([data-slot='native-select-wrapper']) {
 	width: 100%;
 	max-width: 100%;

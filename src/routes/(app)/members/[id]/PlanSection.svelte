@@ -7,6 +7,7 @@
 	import { coverageOn } from '#lib/domain/billing.ts';
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { formatDate } from '#lib/format.ts';
+	import { dayList } from '#lib/components/app/money.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { type getMemberPlans, stopPlan } from '../../billing.remote';
@@ -24,6 +25,13 @@
 {#if plans}
 	<Section title={m.plan_title()}>
 		<div class="flex flex-col gap-2 rounded-xl border bg-card p-4 text-base">
+			{#if plans.unplanned.length}
+				<Alert.Root role="note" variant="destructive">
+					<Alert.Description class="text-base">
+						{m.home_came_without_plan({ dates: dayList(plans.unplanned) })}
+					</Alert.Description>
+				</Alert.Root>
+			{/if}
 			{#if plan}
 				<p class="text-lg font-medium">
 					{getLocale() === 'hi' ? plan.package.nameHi : plan.package.nameEn}
@@ -43,10 +51,13 @@
 						</Alert.Root>
 					{/if}
 				{/if}
+				<Button href="/members/{memberId}/plan" variant="outline" size="lg" class="mt-2">
+					{m.plan_change()}
+				</Button>
 				{#if plan.endedOn}
 					<p>{m.plan_ends_on({ date: formatDate(plan.endedOn) })}</p>
 				{:else}
-					<Button variant="outline" size="lg" class="mt-2" onclick={() => (confirmEnd = true)}>
+					<Button variant="ghost" size="lg" onclick={() => (confirmEnd = true)}>
 						{m.plan_end()}
 					</Button>
 				{/if}
