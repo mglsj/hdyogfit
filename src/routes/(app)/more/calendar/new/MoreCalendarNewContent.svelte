@@ -16,7 +16,8 @@
 	const f = addException.fields;
 	const kind = $derived(f.kind.value() ?? 'holiday');
 	const needsBatch = $derived(kind !== 'holiday');
-	const needsTimes = $derived(kind === 'rescheduled' || kind === 'special');
+	const moving = $derived(kind === 'moved');
+	const needsTimes = $derived(kind === 'rescheduled' || kind === 'special' || moving);
 </script>
 
 <form {...addException} class="flex flex-col gap-6" novalidate>
@@ -31,17 +32,32 @@
 
 	<Field.Group>
 		<Field.Field data-invalid={f.date.issues() ? true : undefined}>
-			<Field.Label for="date">{m.calendar_date()}</Field.Label>
+			<Field.Label for="date">{moving ? m.calendar_move_from() : m.calendar_date()}</Field.Label>
 			<Input
 				autocomplete="off"
 				enterkeyhint="done"
 				id="date"
 				aria-describedby={f.date.issues() ? 'date-error' : undefined}
-				min={today}
+				min={moving ? undefined : today}
 				{...f.date.as('date', today)}
 			/>
 			<Field.Error id="date-error" errors={f.date.issues()} />
 		</Field.Field>
+
+		{#if moving}
+			<Field.Field data-invalid={f.toDate.issues() ? true : undefined}>
+				<Field.Label for="toDate">{m.calendar_move_to()}</Field.Label>
+				<Input
+					autocomplete="off"
+					enterkeyhint="done"
+					id="toDate"
+					aria-describedby={f.toDate.issues() ? 'toDate-error' : undefined}
+					min={today}
+					{...f.toDate.as('date')}
+				/>
+				<Field.Error id="toDate-error" errors={f.toDate.issues()} />
+			</Field.Field>
+		{/if}
 
 		{#if needsBatch}
 			<Field.Field data-invalid={f.batchId.issues() ? true : undefined}>
@@ -88,6 +104,7 @@
 					<Field.Error id="endTime-error" errors={f.endTime.issues()} />
 				</Field.Field>
 			</div>
+			{#if moving}<Field.Description>{m.calendar_move_time()}</Field.Description>{/if}
 		{/if}
 
 		<Field.Field>

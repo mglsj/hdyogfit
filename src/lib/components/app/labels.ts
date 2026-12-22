@@ -26,10 +26,12 @@ export const eligibilityLabel: Labels<Eligibility> = {
 	senior: m.eligibility_senior
 };
 
-export type ExceptionKind = 'holiday' | 'cancelled' | 'rescheduled' | 'special';
+/** What an owner can add to the calendar; `moved` is saved as one class off and one on. */
+export type ExceptionKind = 'holiday' | 'cancelled' | 'moved' | 'rescheduled' | 'special';
 export const kindLabel: Labels<ExceptionKind> = {
 	holiday: m.kind_holiday,
 	cancelled: m.kind_cancelled,
+	moved: m.kind_moved,
 	rescheduled: m.kind_rescheduled,
 	special: m.kind_special
 };

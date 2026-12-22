@@ -59,6 +59,7 @@
 			'batch.update': m.activity_batch_update,
 			'batch.schedule': m.activity_batch_schedule,
 			'calendar.add': m.activity_calendar_add,
+			'calendar.move': m.activity_calendar_move,
 			'calendar.remove': m.activity_calendar_remove,
 			'access.invite': m.activity_access_invite,
 			'access.revoke_invite': m.activity_access_revoke_invite,

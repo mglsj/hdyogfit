@@ -30,6 +30,30 @@ test('an owner closes the studio for a holiday and removes it again', async ({
 	await expect(page.getByText(reason)).toHaveCount(0);
 });
 
+test('an owner moves one class to another day, and undoes it', async ({ page }, testInfo) => {
+	// A Saturday at least two weeks away, and the Sunday after it (batches rest on Sundays).
+	const first = new Date(`${futureDate(testInfo.project.name === 'phone' ? 14 : 21)}T00:00:00Z`);
+	first.setUTCDate(first.getUTCDate() + ((6 - first.getUTCDay() + 7) % 7));
+	const saturday = first.toISOString().slice(0, 10);
+	const sunday = new Date(first.getTime() + 86_400_000).toISOString().slice(0, 10);
+	const reason = `Moved ${testInfo.project.name}`;
+	await page.goto('/more/calendar/new');
+	await page.getByLabel('Move one class to another day').check();
+	await page.getByLabel('Which day’s class?').fill(saturday);
+	await page.getByLabel('Which batch').selectOption({ label: 'Evening' });
+	await page.getByLabel('Reason (members will see this)').fill(reason);
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Choose the new day')).toBeVisible();
+	await page.getByLabel('Move it to').fill(sunday);
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	const row = page.locator('[data-slot=item]').filter({ hasText: reason });
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText('Class moved · Evening · 5:00');
+	await row.getByRole('button', { name: 'Remove' }).click();
+	await expect(page.getByText(reason)).toHaveCount(0);
+});
+
 test('an owner schedules a new price without changing today’s price', async ({
 	page
 }, testInfo) => {

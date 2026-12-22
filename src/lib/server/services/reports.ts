@@ -474,7 +474,7 @@ export async function attendanceRegister(db: Db, actor: Actor, f: ReportFilters)
 			category: member.category,
 			batchName: batch.name,
 			present: sql<number>`count(*) filter (where ${attendance.status} = 'present')::int`,
-			absent: sql<number>`count(*) filter (where ${attendance.status} = 'absent')::int`,
+			absent: sql<number>`count(*) filter (where ${attendance.status} = 'absent' and ${classSession.status} <> 'cancelled')::int`,
 			lastPresent: sql<
 				string | null
 			>`max(${attendance.date}) filter (where ${attendance.status} = 'present')`

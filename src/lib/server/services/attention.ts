@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -14,6 +14,7 @@ import { coverageOn } from '#lib/domain/billing.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { addDays } from '#lib/format.ts';
+import { assertClassHeld } from './attendance';
 import { audit } from './audit';
 import { rebillDay } from './billing';
 import { authorize, RuleError } from './errors';
@@ -56,10 +57,13 @@ export async function needsAttention(db: Db, actor: Actor, today: StudioDate) {
 		db
 			.select({ memberId: attendance.memberId, status: attendance.status, date: attendance.date })
 			.from(attendance)
+			.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
 			.where(
 				and(
 					inArray(attendance.memberId, ids),
-					gte(attendance.date, addDays(today, -ABSENT_STREAK * 3))
+					gte(attendance.date, addDays(today, -ABSENT_STREAK * 3)),
+					// Nobody missed a class that wasn't held.
+					or(eq(attendance.status, 'present'), ne(classSession.status, 'cancelled'))
 				)
 			)
 			.orderBy(desc(attendance.date))
@@ -179,6 +183,7 @@ export async function resolveAttendanceReview(
 		await assertOpen(tx, review.date);
 
 		if (decision === 'apply') {
+			await assertClassHeld(tx, review.sessionId);
 			const [current] = await tx
 				.select()
 				.from(attendance)

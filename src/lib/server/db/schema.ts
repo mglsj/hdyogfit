@@ -255,6 +255,8 @@ export const calendarException = pgTable(
 		kind: text('kind', { enum: ['holiday', 'cancelled', 'rescheduled', 'special'] }).notNull(),
 		startTime: text('start_time'),
 		endTime: text('end_time'),
+		/** A class moved to another day is two rows, no class and extra class, each naming the other's day. */
+		otherDate: studioDate('other_date'),
 		reason: text('reason'),
 		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
 		createdAt: createdAt()

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { attendance, charge, packagePrice, renewalReview } from '../db/schema';
+import { attendance, charge, classSession, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	applyMarks,
@@ -139,6 +139,29 @@ describe('roster', () => {
 			{ result: 'rejected', detail: 'class_cancelled', status: null }
 		]);
 		expect(await database.db.select().from(charge).where(eq(charge.date, MONDAY))).toHaveLength(1);
+	});
+
+	it('keeps a class finished when it is opened at that moment with a new time', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await addCalendarException(database, owner, {
+			date: MONDAY,
+			batchId: morningId,
+			kind: 'rescheduled',
+			startTime: '07:00',
+			endTime: '08:00',
+			reason: null
+		});
+		let opening: ReturnType<typeof openRoster>;
+		await database.transaction(async (tx) => {
+			await tx
+				.update(classSession)
+				.set({ status: 'closed' })
+				.where(eq(classSession.id, session.id));
+			// Reads the class as still open, then has to wait for this change to be saved.
+			opening = openRoster(database, owner, morningId, MONDAY);
+			await new Promise((done) => setTimeout(done, 500));
+		});
+		expect((await opening!).session.status).toBe('closed');
 	});
 
 	it('returns each successive version in one upload', async () => {

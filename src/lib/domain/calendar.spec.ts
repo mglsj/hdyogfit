@@ -107,6 +107,25 @@ describe('sessionsOn', () => {
 		]);
 	});
 
+	it('keeps a moved class at its time when the timetable later gains that weekday', () => {
+		const daily = {
+			...morning,
+			schedules: morning.schedules.map((v) => ({ ...v, weekdays: [1, 2, 3, 4, 5, 6, 7] }))
+		};
+		const moved: CalendarException = {
+			date: '2026-06-21',
+			batchId: morning.id,
+			kind: 'special',
+			startTime: '10:00',
+			endTime: '11:00',
+			otherDate: '2026-06-20',
+			reason: null
+		};
+		expect(sessionsOn('2026-06-21', [daily], [moved])).toMatchObject([
+			{ status: 'special', startTime: '10:00', endTime: '11:00' }
+		]);
+	});
+
 	it('adds a special class even on a Sunday', () => {
 		const special: CalendarException = {
 			date: '2026-06-21',

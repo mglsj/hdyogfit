@@ -153,6 +153,7 @@ export async function portalHome(db: Db, actor: Actor, today: StudioDate) {
 				batchName: batch.name,
 				startTime: calendarException.startTime,
 				endTime: calendarException.endTime,
+				otherDate: calendarException.otherDate,
 				reason: calendarException.reason
 			})
 			.from(calendarException)

@@ -20,7 +20,7 @@ import { rebillDay } from './billing';
 import { authorize, ForbiddenError, RuleError } from './errors';
 import { assertOpen, isLocked } from './ledger';
 import { runningOn } from './memberships';
-import { classesOn, classesOnDates } from './schedule';
+import { classesOn, classesOnDates, lockTimetable } from './schedule';
 
 /** One mark or undo, as a device queued it. */
 export type MarkOp = {
@@ -71,16 +71,33 @@ type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 
 /**
  * Keeps a class session in step with the calendar: a holiday or cancellation declared after
- * the roster was opened cancels it, and lifting one reopens it.
+ * the roster was opened cancels it, lifting one reopens it, and a new time reaches it.
  */
 async function reconcile(db: Db, session: Session): Promise<Session['status']> {
 	if (session.status === 'closed') return 'closed';
 	const planned = (await classesOn(db, session.date)).find((c) => c.batchId === session.batchId);
 	const status = !planned || planned.status === 'cancelled' ? 'cancelled' : 'open';
-	if (status !== session.status) {
-		await db.update(classSession).set({ status }).where(eq(classSession.id, session.id));
+	// Whether a class was held decides if its absences count, which is settled in a locked month.
+	if (status !== session.status && (await isLocked(db, session.date))) return session.status;
+	const { startTime, endTime } = planned ?? session;
+	if (status !== session.status || startTime !== session.startTime || endTime !== session.endTime) {
+		// Someone may have finished the class since it was read; that stands.
+		const [updated] = await db
+			.update(classSession)
+			.set({ status, startTime, endTime })
+			.where(and(eq(classSession.id, session.id), ne(classSession.status, 'closed')))
+			.returning({ id: classSession.id });
+		if (!updated) return 'closed';
 	}
 	return status;
+}
+
+/** Refuses to go on if this class isn't held after all, and keeps it so until the end of `tx`. */
+export async function assertClassHeld(tx: Db, sessionId: string) {
+	const session = await getSession(tx, sessionId);
+	if (!session) throw new RuleError('not_found');
+	await lockTimetable(tx, session.batchId, 'mark');
+	if ((await reconcile(tx, session)) === 'cancelled') throw new RuleError('class_cancelled');
 }
 
 /**
@@ -228,8 +245,8 @@ async function ensureSession(db: Db, batchId: string, date: StudioDate) {
 		.select({ id: classSession.id })
 		.from(classSession)
 		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
-	const found = await getSession(db, id);
-	return { ...found, status: await reconcile(db, found) };
+	await reconcile(db, await getSession(db, id));
+	return getSession(db, id);
 }
 
 /**
@@ -395,6 +412,7 @@ async function applyMark(
 		if (!session || session.date !== date) return finish('rejected', 'wrong_session');
 		if (!can(actor, 'attendance.mark', undefined, session.batchId))
 			return finish('rejected', 'forbidden');
+		await lockTimetable(tx, session.batchId, 'mark');
 		const status = await reconcile(tx, session);
 		if (status === 'cancelled') return finish('rejected', 'class_cancelled');
 		const [person] = await tx
@@ -507,10 +525,11 @@ export async function closeSession(
 	if (!session) throw new RuleError('not_found');
 	authorize(actor, 'attendance.mark', undefined, session.batchId);
 	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
-	if ((await reconcile(database.db, session)) !== 'open') throw new RuleError('class_not_open');
 	await assertOpen(database.db, session.date);
 
 	await database.transaction(async (tx) => {
+		await lockTimetable(tx, session.batchId, 'mark');
+		if ((await reconcile(tx, session)) !== 'open') throw new RuleError('class_not_open');
 		const expected = await tx
 			.select({ id: member.id })
 			.from(member)
@@ -534,7 +553,26 @@ export async function closeSession(
 						updatedBy: actor.userId
 					}))
 				)
-				.onConflictDoNothing();
+				// Marks from other classes stay, except an undone one in a class that wasn't held.
+				.onConflictDoUpdate({
+					target: [attendance.memberId, attendance.date],
+					set: {
+						sessionId,
+						version: sql`${attendance.version} + 1`,
+						updatedBy: actor.userId,
+						updatedAt: new Date()
+					},
+					setWhere: and(
+						eq(attendance.status, 'absent'),
+						inArray(
+							attendance.sessionId,
+							tx
+								.select({ id: classSession.id })
+								.from(classSession)
+								.where(eq(classSession.status, 'cancelled'))
+						)
+					)
+				});
 		}
 		await tx
 			.update(classSession)
@@ -603,7 +641,8 @@ export async function attendanceMonth(
 				date: attendance.date,
 				status: attendance.status,
 				version: attendance.version,
-				batchName: batch.name
+				batchName: batch.name,
+				sessionStatus: classSession.status
 			})
 			.from(attendance)
 			.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
@@ -621,7 +660,9 @@ export async function attendanceMonth(
 	const days: CalendarDay[] = dates.map((date) => {
 		const classes = schedule.get(date) ?? [];
 		const own = classes.find((c) => c.batchId === person.defaultBatchId);
-		const marked = marks.find((m) => m.date === date);
+		const mark = marks.find((m) => m.date === date);
+		// Nobody missed a class that wasn't held.
+		const marked = mark?.status === 'absent' && mark.sessionStatus === 'cancelled' ? null : mark;
 		const status: CalendarStatus = marked
 			? marked.status
 			: !own || date < person.joiningDate
@@ -646,7 +687,7 @@ export async function attendanceMonth(
 			status,
 			batchName: marked?.batchName ?? own?.batchName ?? null,
 			classes: choices,
-			version: marked?.version ?? 0
+			version: mark?.version ?? 0
 		};
 	});
 	return {
@@ -693,6 +734,7 @@ export async function correctAttendance(
 			.where(eq(member.id, input.memberId));
 		if (!person) throw new RuleError('not_found');
 		if (input.date < person.joiningDate) throw new RuleError('before_joining');
+		await lockTimetable(tx, input.batchId, 'mark');
 		const session = await ensureSession(tx, input.batchId, input.date);
 		if (session.status === 'cancelled') throw new RuleError('class_cancelled');
 		if (

@@ -38,6 +38,8 @@ export type CalendarException = {
 	kind: 'holiday' | 'cancelled' | 'rescheduled' | 'special';
 	startTime?: string | null;
 	endTime?: string | null;
+	/** Set when a class was moved: on its new day (`special`) the day it came from, and back. */
+	otherDate?: StudioDate | null;
 	reason: string | null;
 };
 
@@ -98,7 +100,8 @@ export function sessionsOn(
 		const schedule = scheduleOn(batch, date);
 		const regular = schedule?.weekdays.includes(weekday) ? schedule : undefined;
 
-		if (special && !regular) {
+		// A class moved here keeps its time even if the timetable later gains this weekday.
+		if (special && (!regular || special.otherDate)) {
 			sessions.push({
 				batchId: batch.id,
 				date,

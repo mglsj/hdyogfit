@@ -51,7 +51,14 @@ const actions = {
 		'attendance.review.dismiss',
 		'session.close'
 	],
-	schedule: ['batch.create', 'batch.update', 'batch.schedule', 'calendar.add', 'calendar.remove'],
+	schedule: [
+		'batch.create',
+		'batch.update',
+		'batch.schedule',
+		'calendar.add',
+		'calendar.move',
+		'calendar.remove'
+	],
 	access: [
 		'access.invite',
 		'access.revoke_invite',

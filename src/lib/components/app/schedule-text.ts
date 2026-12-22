@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import { formatTime } from '#lib/format.ts';
+import { formatDate, formatTime } from '#lib/format.ts';
 
 const names = [
 	m.weekday_1,
@@ -26,7 +26,13 @@ export function timingText(s: { weekdays: number[]; startTime: string; endTime: 
 
 /** What a calendar change means for that class: "Studio closed", "New time 7:00–8:00 am". */
 export function changeText(
-	c: { kind: string; startTime: string | null; endTime: string | null },
+	c: {
+		kind: string;
+		startTime: string | null;
+		endTime: string | null;
+		/** The other day of a moved class. */
+		otherDate?: string | null;
+	},
 	locale?: 'en' | 'hi'
 ) {
 	const o = locale ? { locale } : undefined;
@@ -34,8 +40,11 @@ export function changeText(
 		c.startTime && c.endTime
 			? `${formatTime(c.startTime, locale)}–${formatTime(c.endTime, locale)}`
 			: '';
+	const day = c.otherDate ? formatDate(c.otherDate, { year: undefined }, locale) : null;
 	if (c.kind === 'holiday') return m.change_closed({}, o);
+	if (c.kind === 'cancelled' && day) return m.change_moved_to({ day }, o);
 	if (c.kind === 'cancelled') return m.class_cancelled({}, o);
 	if (c.kind === 'rescheduled') return m.change_moved({ time }, o);
+	if (day) return m.change_moved_from({ day, time }, o);
 	return m.change_extra({ time }, o);
 }

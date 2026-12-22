@@ -1,0 +1,1 @@
+ALTER TABLE "calendar_exception" ADD COLUMN "other_date" date;

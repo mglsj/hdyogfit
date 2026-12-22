@@ -6,6 +6,7 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
 	import { kindLabel } from '#lib/components/app/labels.ts';
@@ -18,12 +19,41 @@
 	type Batches = Awaited<ReturnType<typeof getCalendar>>['batches'];
 	const batchName = (batches: Batches, id: string | null) =>
 		id ? (batches.find((b) => b.id === id)?.name ?? '') : m.all_batches();
+	type Change = Awaited<ReturnType<typeof getCalendar>>['exceptions'][number];
+	/** A moved class is saved on both of its days, but shown once: on its new day if still to come. */
+	const shown = (all: Change[]) =>
+		all.filter(
+			(c) =>
+				!(c.kind === 'cancelled' && c.otherDate) ||
+				!all.some(
+					(x) =>
+						x.kind === 'special' &&
+						x.batchId === c.batchId &&
+						x.date === c.otherDate &&
+						x.otherDate === c.date
+				)
+		);
+	/** The days a moved class goes from and to. */
+	const move = (c: Change) =>
+		c.otherDate
+			? c.kind === 'special'
+				? { from: c.otherDate, to: c.date }
+				: { from: c.date, to: c.otherDate }
+			: null;
+
 	let removing = $state<string | null>(null);
+	let problem = $state<{ id: string; text: string } | null>(null);
 
 	async function remove(id: string) {
 		removing = id;
+		problem = null;
 		try {
 			await deleteException(id);
+		} catch (e) {
+			problem = {
+				id,
+				text: (e as { body?: { message?: string } }).body?.message ?? m.something_wrong()
+			};
 		} finally {
 			removing = null;
 		}
@@ -43,13 +73,24 @@
 	{@const data = await getCalendar()}
 
 	<Section title={m.calendar_upcoming()}>
-		{#each data.exceptions as exception (exception.id)}
+		{#each shown(data.exceptions) as exception (exception.id)}
+			{@const moved = move(exception)}
 			<div class="flex flex-col gap-2">
 				<Item.Root variant="outline" class="bg-card">
 					<Item.Content>
-						<Item.Title class="text-base">{formatDate(exception.date)}</Item.Title>
+						<Item.Title class="text-base">
+							{moved
+								? m.calendar_moved_days({
+										from: formatDate(moved.from, { year: undefined }),
+										to: formatDate(moved.to, { year: undefined })
+									})
+								: formatDate(exception.date)}
+						</Item.Title>
 						<Item.Description class="text-foreground">
-							{kindLabel[exception.kind]()} · {batchName(data.batches, exception.batchId)}
+							{moved ? m.calendar_moved() : kindLabel[exception.kind]()} · {batchName(
+								data.batches,
+								exception.batchId
+							)}
 							{#if exception.startTime && exception.endTime}
 								· {formatTime(exception.startTime)} – {formatTime(exception.endTime)}
 							{/if}
@@ -68,15 +109,23 @@
 						</Button>
 					</Item.Actions>
 				</Item.Root>
+				{#if problem?.id === exception.id}<Field.Error>{problem.text}</Field.Error>{/if}
 				<WhatsAppShare
 					label={m.wa_button()}
 					build={(locale: 'en' | 'hi') => {
 						const details = {
-							date: formatDate(exception.date, { year: undefined }, locale),
+							date: formatDate(moved?.from ?? exception.date, { year: undefined }, locale),
 							batch: exception.batchId
 								? batchName(data.batches, exception.batchId)
 								: m.home_whole_studio({}, { locale }),
-							change: changeText(exception, locale),
+							change: moved
+								? [
+										changeText({ ...exception, kind: 'cancelled', otherDate: moved.to }, locale),
+										exception.startTime && formatTime(exception.startTime, locale)
+									]
+										.filter(Boolean)
+										.join(', ')
+								: changeText(exception, locale),
 							studio: data.studioName
 						};
 						return exception.reason

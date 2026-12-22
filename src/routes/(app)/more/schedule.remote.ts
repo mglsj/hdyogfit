@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import { error, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
 import { database, db } from '#lib/server/db/index.ts';
-import { guard, requireActor } from '#lib/server/guard.ts';
+import { guard, guardCall, requireActor } from '#lib/server/guard.ts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { userProfile } from '#lib/server/db/schema.ts';
 import { authorize } from '#lib/server/services/errors.ts';
@@ -14,6 +14,7 @@ import {
 	getBatch,
 	listBatches,
 	listCalendarExceptions,
+	moveClass,
 	removeCalendarException,
 	setBatchSchedule,
 	updateBatch
@@ -149,8 +150,10 @@ export const getCalendar = query(async () => {
 
 export const addException = form(
 	v.object({
-		kind: v.picklist(['holiday', 'cancelled', 'rescheduled', 'special']),
+		kind: v.picklist(['holiday', 'cancelled', 'moved', 'rescheduled', 'special']),
 		date,
+		/** The new day of a moved class. */
+		toDate: v.optional(v.union([v.literal(''), date]), ''),
 		batchId: v.optional(v.string(), ''),
 		startTime: v.optional(v.string(), ''),
 		endTime: v.optional(v.string(), ''),
@@ -158,16 +161,19 @@ export const addException = form(
 	}),
 	async (data, issue) => {
 		const actor = await requireScheduleManager();
+		const { kind, toDate } = data;
+		const change = {
+			date: data.date,
+			batchId: kind === 'holiday' ? null : data.batchId || null,
+			startTime: data.startTime || null,
+			endTime: data.endTime || null,
+			reason: data.reason
+		};
 		await guard(
 			() =>
-				addCalendarException(database, actor, {
-					kind: data.kind,
-					date: data.date,
-					batchId: data.kind === 'holiday' ? null : data.batchId || null,
-					startTime: data.startTime || null,
-					endTime: data.endTime || null,
-					reason: data.reason
-				}),
+				kind === 'moved'
+					? moveClass(database, actor, { ...change, toDate: toDate || null })
+					: addCalendarException(database, actor, { ...change, kind }),
 			issue
 		);
 		redirect(303, '/more/calendar');
@@ -176,6 +182,6 @@ export const addException = form(
 
 export const deleteException = command(uuid, async (id) => {
 	const actor = await requireScheduleManager();
-	await guard(() => removeCalendarException(database, actor, id));
+	await guardCall(() => removeCalendarException(database, actor, id));
 	void getCalendar().refresh();
 });

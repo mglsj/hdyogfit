@@ -71,6 +71,13 @@
       "when": 1797929361331,
       "tag": "0009_edit_plans_and_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797938730802,
+      "tag": "0010_move_classes",
+      "breakpoints": true
     }
   ]
 }

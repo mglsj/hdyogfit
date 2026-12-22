@@ -35,3 +35,5 @@ One subscription, bill and renewal date per individual or pair. Track each atten
 Expiry alone creates no debt. At first attendance after expiry ask an owner to renew from expiry, restart today, charge once or explicitly waive that visit with a reason. A restart establishes a new anchor. A missed month is a lapse, with no freeze or automatic arrears. Flag upcoming renewal within seven days.
 
 If a sibling leaves, existing coverage stays until renewal unless an owner changes the plan from an earlier date. Record the change once for both members. Never infer a renewal from a blank spreadsheet cell.
+
+An owner can hold one class of a batch on another day. The old day shows no class and the new day an extra one, at the usual time unless changed. Refuse a day the batch already has a class, and a class whose attendance was taken (it was finished, or someone is marked present). Removing the change undoes both days, unless attendance was taken on the new one. A day that holds a moved class can't become a holiday until the move is removed.
