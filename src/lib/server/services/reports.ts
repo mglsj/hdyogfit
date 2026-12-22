@@ -25,7 +25,8 @@ import { monthOf } from '#lib/domain/ledger.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { fyBounds, fyMonths, matrixCell, type CellState } from '#lib/domain/reports.ts';
 import { addDays } from '#lib/format.ts';
-import { billTotals } from './bills';
+import { billState, billTotals } from './bills';
+import { everRan } from './memberships';
 import { authorize } from './errors';
 import { partyLabels } from './parties';
 import { payersWithDues } from './payments';
@@ -121,7 +122,8 @@ export async function annualMatrix(
 					and(
 						inArray(membershipMember.memberId, ids),
 						eq(membership.kind, 'monthly'),
-						sql`(${membership.endedOn} is null or ${membership.endedOn} > ${today})`
+						sql`(${membership.endedOn} is null or ${membership.endedOn} > ${today})`,
+						everRan()
 					)
 				)
 		: [];
@@ -155,7 +157,10 @@ export async function annualMatrix(
 	const rows = listed.map((p) => {
 		const own = billsOf.get(p.id) ?? [];
 		const cells: MatrixCell[] = months.map((month) => {
-			const inMonth = own.filter((b) => monthOf(b.serviceFrom) === month);
+			// A bill whose fee was taken off is cancelled: it says nothing about the month.
+			const inMonth = own.filter(
+				(b) => monthOf(b.serviceFrom) === month && billState(totals.get(b.id)!) !== 'cancelled'
+			);
 			let billed = 0;
 			let paid = 0;
 			for (const b of inMonth) {
@@ -172,7 +177,6 @@ export async function annualMatrix(
 					joinedMonth: monthOf(p.joiningDate),
 					billed,
 					paid,
-					hasBills: inMonth.length > 0,
 					onMonthlyPlan: runsInto(p.id, month),
 					active: p.status === 'active'
 				}),
@@ -511,6 +515,7 @@ export async function membershipRegister(db: Db, actor: Actor, f: ReportFilters)
 			and(
 				f.packageId ? eq(membership.packageId, f.packageId) : undefined,
 				// Plans that ran at some point in the period.
+				everRan(),
 				f.to ? lte(membership.startDate, f.to) : undefined,
 				f.from
 					? sql`(${membership.endedOn} is null or ${membership.endedOn} > ${f.from})`

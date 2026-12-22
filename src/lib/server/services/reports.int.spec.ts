@@ -11,6 +11,7 @@ import { createBatch } from './schedule';
 import { ForbiddenError } from './errors';
 
 import { recordPayment } from './payments';
+import { changePlan, startPlan } from './plans';
 import { recordExpense, recordMoneyMovement } from './finance';
 import {
 	annualMatrix,
@@ -375,5 +376,29 @@ describe('review fixes', () => {
 		const matrix = await annualMatrix(database.db, owner, { fy: '2026-27' }, '2026-05-20');
 		const meera = matrix.rows.find((r) => r.fullName === 'Meera Mehta')!;
 		expect(meera.cells.slice(1, 4).map((c) => c.state)).toEqual(['due', 'upcoming', null]);
+	});
+
+	it('leaves out fees and plans that were taken back by a plan change', async () => {
+		const monthly = (memberId: string, packageId: string, startDate: string) => ({
+			kind: 'monthly' as const,
+			packageId,
+			memberIds: [memberId],
+			startDate
+		});
+		const may = await startPlan(database, owner, monthly(parentId, 'senior', '2026-05-10'));
+		await changePlan(database, owner, may.id, monthly(parentId, 'senior', '2026-06-05'));
+		const later = await startPlan(database, owner, monthly(childId, 'junior', '2026-09-10'));
+		await changePlan(database, owner, later.id, {
+			...monthly(childId, 'junior', '2026-08-10'),
+			kind: 'per_class'
+		});
+		const { rows } = await annualMatrix(database.db, owner, { fy: '2026-27' }, TODAY);
+		const cells = (name: string) => rows.find((r) => r.fullName === name)!.cells;
+		// May's fee was taken off, so May isn't paid; June has the new one.
+		expect(cells('Meera Mehta')[1]).toMatchObject({ state: 'break', date: null, bills: [] });
+		expect(cells('Meera Mehta')[2].state).toBe('due');
+		expect(cells('Arjun Mehta')[5].state).toBe(null);
+		const plans = await membershipRegister(database.db, owner, { category: 'junior' });
+		expect(plans.map((p) => p.startDate)).toEqual(['2026-08-10']);
 	});
 });

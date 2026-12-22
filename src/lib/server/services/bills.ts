@@ -22,6 +22,8 @@ export type ChargeInput = {
 	/** Visit bills: whose single class this is. */
 	memberId?: string;
 	note?: string | null;
+	/** When the money side is entered, if not on `date` (its month may be locked by now). */
+	postOn?: StudioDate;
 };
 
 /** Serializes money changes for one payer: bills, payments and credit. */
@@ -99,8 +101,9 @@ export async function postCharge(db: Db, actor: Actor, input: ChargeInput) {
 	const target = await billFor(db, input);
 	await lockParty(db, target.party);
 	const amount = input.amountPaise;
+	const postOn = input.postOn ?? input.date;
 	await postJournal(db, actor, {
-		date: input.date,
+		date: postOn,
 		kind: amount > 0 ? 'fee' : 'fee_correction',
 		sourceType: 'bill',
 		sourceId: target.id,
@@ -125,7 +128,7 @@ export async function postCharge(db: Db, actor: Actor, input: ChargeInput) {
 		note: input.note ?? null,
 		createdBy: actor.userId
 	});
-	await settleBill(db, actor, target.id, input.date);
+	await settleBill(db, actor, target.id, postOn);
 }
 
 /** What a bill comes to, what has been settled on it, and what is still due. */

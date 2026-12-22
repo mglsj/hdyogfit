@@ -30,11 +30,10 @@ export function matrixCell(c: {
 	joinedMonth: string;
 	billed: number;
 	paid: number;
-	hasBills?: boolean;
 	onMonthlyPlan: boolean;
 	active: boolean;
 }): CellState | null {
-	if (c.billed > 0 || c.hasBills) {
+	if (c.billed > 0) {
 		if (c.paid >= c.billed) return 'paid';
 		return c.paid > 0 ? 'partial' : 'due';
 	}

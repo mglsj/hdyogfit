@@ -484,6 +484,32 @@ describe('correcting a payment', () => {
 		expect(bills.map((b) => b.paid)).toEqual([0, 100000]);
 	});
 
+	it('keeps how the owner had split it between bills', async () => {
+		await monthlyBills();
+		const { bills } = await payerSummary(database.db, owner, family);
+		const split = await pay(10000, 0, {
+			allocations: bills.map((b) => ({ billId: b.id, amount: 5000 }))
+		});
+		const paid = async () =>
+			(await payerSummary(database.db, owner, family)).bills.map((b) => b.paid);
+		const upi = await correct(split.id, 0, 10000);
+		expect(await paid()).toEqual([5000, 5000]);
+		// More money tops up the same bills, oldest first; less comes off the newest.
+		const more = await correct(upi.id, 12000);
+		expect(await paid()).toEqual([7000, 5000]);
+		await correct(more.id, 8000);
+		expect(await paid()).toEqual([7000, 1000]);
+	});
+
+	it('keeps what the owner had left as advance', async () => {
+		await monthlyBills();
+		const [first] = (await payerSummary(database.db, owner, family)).bills;
+		const part = await pay(10000, 0, { allocations: [{ billId: first.id, amount: 4000 }] });
+		await correct(part.id, 0, 10000);
+		const after = await payerSummary(database.db, owner, family);
+		expect([after.bills.map((b) => b.paid), after.credit]).toEqual([[4000, 0], 6000]);
+	});
+
 	it('works when its advance already paid a later bill, as long as the money still covers it', async () => {
 		const advance = await pay(150000);
 		await monthlyBills();

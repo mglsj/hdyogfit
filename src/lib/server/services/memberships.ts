@@ -106,7 +106,7 @@ export async function insertMembership(
 				inArray(membershipMember.memberId, memberIds),
 				or(isNull(membership.endedOn), gt(membership.endedOn, input.startDate)),
 				// A plan replaced from its very first day never ran.
-				or(isNull(membership.endedOn), gt(membership.endedOn, membership.startDate))
+				everRan()
 			)
 		)
 		.limit(1);
@@ -211,6 +211,22 @@ export async function endMembership(
 			data: { endedOn: paidUntil }
 		});
 	});
+}
+
+/** Leaves out plans replaced or ended on their first day or before it: they never ran. */
+export const everRan = () =>
+	or(isNull(membership.endedOn), gt(membership.endedOn, membership.startDate));
+
+/** A member's plan now (or the next one, if it is still to start) and the ones before it. */
+export function splitPlans<T extends { startDate: StudioDate; endedOn: StudioDate | null }>(
+	plans: T[],
+	today: StudioDate
+) {
+	const ran = plans.filter((p) => !p.endedOn || p.endedOn > p.startDate);
+	return {
+		current: ran.find((p) => !p.endedOn || p.endedOn > today) ?? null,
+		past: ran.filter((p) => p.endedOn && p.endedOn <= today)
+	};
 }
 
 /** A member's memberships, newest first, with partners, package and paid months. */

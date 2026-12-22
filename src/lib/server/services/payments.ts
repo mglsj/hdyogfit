@@ -55,8 +55,11 @@ export async function recordPayment(database: Database, actor: Actor, input: Pay
 	});
 }
 
+/** How a payment being corrected was used: what each bill got, and what stayed as advance. */
+type EarlierUse = { bills: Allocation[]; advance: number };
+
 /** Writes a payment, its receipt and what it settles. The payer must be locked. */
-async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, first: string[] = []) {
+async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?: EarlierUse) {
 	const { total, legs } = tender(input.cashPaise, input.upiPaise);
 	await assertOpen(tx, input.receivedOn);
 
@@ -89,19 +92,32 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, first: s
 		// Money to fill a gap in the payer's advance first goes there, not to bills.
 		const gap = Math.max(0, -(await creditOf(tx, input.party)));
 		if (gap > total) throw new RuleError('credit_already_used');
-		// Bills a corrected payment had settled come first, then the oldest.
-		const kept = open.filter((b) => first.includes(b.id));
-		const rest = open.filter((b) => !first.includes(b.id));
-		chosen = [];
+		const given = new Map<string, number>();
 		let left = total - gap;
-		for (const group of [kept, rest]) {
+		/** Gives money to these bills, oldest first, up to a limit for each. */
+		const give = (bills: typeof open, limit: (b: (typeof open)[number]) => number) => {
 			const { allocations } = allocateOldestFirst(
-				group.map((b) => ({ id: b.id, outstanding: b.due, date: b.serviceFrom })),
+				bills.map((b) => ({ id: b.id, outstanding: limit(b), date: b.serviceFrom })),
 				left
 			);
-			chosen.push(...allocations);
-			left -= allocations.reduce((sum, a) => sum + a.amount, 0);
+			for (const a of allocations) {
+				given.set(a.billId, (given.get(a.billId) ?? 0) + a.amount);
+				left -= a.amount;
+			}
+		};
+		const stillDue = (b: (typeof open)[number]) => b.due - (given.get(b.id) ?? 0);
+		if (earlier) {
+			// A corrected payment keeps the owner's split: the same amounts to the same bills
+			// and the same advance. Only money beyond that goes further, to those bills first.
+			const had = new Map(earlier.bills.map((a) => [a.billId, a.amount]));
+			const same = open.filter((b) => had.has(b.id));
+			give(same, (b) => Math.min(b.due, had.get(b.id)!));
+			const advance = Math.min(left, Math.max(0, earlier.advance - gap));
+			left -= advance;
+			give(same, stillDue);
 		}
+		give(open, stillDue);
+		chosen = [...given].map(([billId, amount]) => ({ billId, amount }));
 	}
 	const allocated = chosen.reduce((s, a) => s + a.amount, 0);
 	const excess = total - allocated;
@@ -193,7 +209,7 @@ export type PaymentCorrection = Pick<
 
 /**
  * Corrects a payment that was entered wrong: the old receipt is cancelled and a new one
- * takes its place in the same step, settling the same bills first.
+ * takes its place in the same step, split between bills and advance as before.
  */
 export async function correctPayment(
 	database: Database,
@@ -212,8 +228,8 @@ export async function correctPayment(
 		const found = await lockPayment(tx, paymentId);
 		// Undone on its own day, so that day's cash is right; today when its month is locked.
 		const on = (await isLocked(tx, found.receivedOn)) ? today : found.receivedOn;
-		const { billIds } = await undoPayment(tx, actor, found, 'Corrected', on);
-		const saved = await insertPayment(tx, actor, { ...input, party: found.party }, billIds);
+		const { use } = await undoPayment(tx, actor, found, 'Corrected', on);
+		const saved = await insertPayment(tx, actor, { ...input, party: found.party }, use);
 		await tx.update(payment).set({ replacedById: saved.id }).where(eq(payment.id, paymentId));
 		await audit(tx, actor, {
 			action: 'payment.correct',
@@ -242,7 +258,7 @@ async function lockPayment(tx: Db, paymentId: string) {
 }
 
 /**
- * Reverses a payment's entries on a day. Answers with the bills it had settled and the
+ * Reverses a payment's entries on a day. Answers with how it had been used and the payer's
  * advance left, which is below zero when some of this payment's advance was already used:
  * the caller must refuse that, or make it up in the same step.
  */
@@ -306,7 +322,7 @@ async function undoPayment(
 		.set({ voidedAt: new Date(), voidedBy: actor.userId, voidReason: reason })
 		.where(eq(payment.id, paymentId));
 	return {
-		billIds: settled.map((a) => a.billId),
+		use: { bills: voided, advance: fromCredit } satisfies EarlierUse,
 		credit: await creditOf(tx, found.party)
 	};
 }

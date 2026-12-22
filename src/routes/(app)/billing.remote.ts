@@ -18,7 +18,7 @@ import {
 } from '#lib/server/services/billing.ts';
 import * as plans from '#lib/server/services/plans.ts';
 import { authorize } from '#lib/server/services/errors.ts';
-import { endMembership, membershipsOf } from '#lib/server/services/memberships.ts';
+import { endMembership, membershipsOf, splitPlans } from '#lib/server/services/memberships.ts';
 import { listPackages } from '#lib/server/services/packages.ts';
 import { partyOfMember } from '#lib/server/services/payments.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
@@ -92,7 +92,7 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 			.where(eq(member.id, memberId)),
 		visitsWithoutPlan(db, actor, memberId)
 	]);
-	const current = memberships.find((p) => !p.endedOn || p.endedOn > today) ?? null;
+	const { current, past } = splitPlans(memberships, today);
 	return {
 		today,
 		self,
@@ -101,7 +101,7 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 		// Statements live with whoever pays the current plan (a partner's family may pay).
 		party: current?.party ?? (await partyOfMember(db, memberId)),
 		current,
-		past: memberships.filter((p) => p.endedOn && p.endedOn <= today),
+		past,
 		packages,
 		partners
 	};

@@ -11,7 +11,8 @@ import {
 } from './billing';
 import { ForbiddenError, RuleError } from './errors';
 import { lockMonth } from './finance';
-import { membershipsOf } from './memberships';
+import { balanceOf } from './ledger';
+import { membershipsOf, splitPlans } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
 import { listNotifications } from './notifications';
 import { seedPackages } from './packages';
@@ -350,6 +351,27 @@ describe('changing a plan around earlier decisions', () => {
 			new RuleError('month_locked', 'startDate')
 		);
 		expect(await membershipsOf(database.db, kidId)).toHaveLength(1);
+	});
+
+	it('changes a month that began in a locked month, correcting it in the open one', async () => {
+		const { id } = await startPlan(database, owner, monthly('2026-05-20'));
+		await lockMonth(database, owner, '2026-05');
+		await changePlan(database, owner, id, monthly('2026-06-05'));
+		expect(await live()).toEqual([['2026-06-05', 'month', 80000]]);
+		// May's income stays as it was locked; June takes it off and adds the new month.
+		expect(await balanceOf(database.db, 'fee_income', { upTo: '2026-05-31' })).toBe(-80000);
+		expect(await balanceOf(database.db, 'fee_income')).toBe(-80000);
+		await booksBalance();
+	});
+
+	it('forgets a plan that was replaced before it ever ran', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-08-10'));
+		const moved = await changePlan(database, owner, id, perClass('2026-08-01'));
+		const { current, past } = splitPlans(await membershipsOf(database.db, kidId), '2026-06-15');
+		expect(current?.id).toBe(moved.id);
+		expect(past).toEqual([]);
+		// So the plan can be changed again.
+		await changePlan(database, owner, current!.id, monthly('2026-08-05'));
 	});
 
 	it('charges a class marked during the change to whichever plan ends up covering it', async () => {

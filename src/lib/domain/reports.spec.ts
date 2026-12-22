@@ -34,8 +34,6 @@ describe('fee matrix cells', () => {
 		expect(matrixCell({ ...base, billed: 1000, paid: 1000 })).toBe('paid');
 		expect(matrixCell({ ...base, billed: 1000, paid: 400 })).toBe('partial');
 		expect(matrixCell({ ...base, billed: 1000, paid: 0 })).toBe('due');
-		// A bill corrected to nothing after a payment still counts as settled.
-		expect(matrixCell({ ...base, billed: 0, paid: 0, hasBills: true })).toBe('paid');
 	});
 
 	it('marks a month with no fees as a break once they had joined, blank before', () => {

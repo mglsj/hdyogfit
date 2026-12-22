@@ -16,7 +16,7 @@ import { rebillDay } from './billing';
 import { postCharge } from './bills';
 import { authorize, RuleError } from './errors';
 import { isLocked, partyOfMember } from './ledger';
-import { insertMembership, lockMembers, type MembershipInput } from './memberships';
+import { everRan, insertMembership, lockMembers, type MembershipInput } from './memberships';
 
 /**
  * Sets up a plan and brings the classes already attended since its first day under it: a
@@ -63,10 +63,14 @@ export async function changePlan(
 
 		const { months, classes } = await feesFrom(tx, replaced, from);
 		for (const month of months) {
+			// A paid month that began in a locked month is taken off in the open month of
+			// the change, so the locked books stay as they were.
+			const locked = await isLocked(tx, month.from);
 			await postCharge(tx, actor, {
 				membershipId: month.membershipId,
 				kind: 'month',
 				date: month.from,
+				postOn: locked ? from : month.from,
 				serviceTo: month.to,
 				periodId: month.id,
 				amountPaise: -month.amountPaise
@@ -172,7 +176,7 @@ async function plansReplaced(db: Db, membershipId: string, from: StudioDate) {
 				inArray(membershipMember.memberId, await membersOf(db, [membershipId])),
 				lt(membership.startDate, old.startDate),
 				or(isNull(membership.endedOn), gt(membership.endedOn, from)),
-				or(isNull(membership.endedOn), gt(membership.endedOn, membership.startDate))
+				everRan()
 			)
 		);
 	return [membershipId, ...earlier.map((e) => e.id)];
