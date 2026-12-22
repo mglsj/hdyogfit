@@ -1,18 +1,29 @@
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import UserCheck from '@lucide/svelte/icons/user-check';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
-	import { categoryLabel, missingLabel, optionsOf } from '#lib/components/app/labels.ts';
+	import {
+		categoryLabel,
+		checkLabel,
+		missingLabel,
+		optionsOf
+	} from '#lib/components/app/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getMissingDetails } from '../members.remote';
 
 	const statuses = optionsOf({ active: m.members_active, inactive: m.status_inactive });
-	const details = optionsOf(missingLabel);
+	const details = [
+		{ value: 'wrong', label: m.check_wrong() },
+		{ value: 'is_member', label: m.check_members() },
+		...optionsOf(missingLabel)
+	];
 	const status = $derived(
 		page.url.searchParams.get('status') === 'inactive' ? 'inactive' : 'active'
 	);
@@ -25,10 +36,15 @@
 		else url.searchParams.delete(key);
 		void goto(url, { replace: true, reset: false });
 	}
+	type Person = Awaited<ReturnType<typeof getMissingDetails>>[number];
+	function matches(person: Person, value: string) {
+		if (value === 'wrong') return person.checks.some((c) => c.code !== 'is_member');
+		if (value === 'is_member') return person.checks.some((c) => c.code === 'is_member');
+		return person.missing.some((missing) => missing === value);
+	}
 	const count = (n: number) => (n === 1 ? m.members_one() : m.members_count({ count: n }));
 	/** How many people lack each thing, once the list is here. */
-	const total = (value: string) =>
-		people.current?.filter((p) => p.missing.some((missing) => missing === value)).length;
+	const total = (value: string) => people.current?.filter((p) => matches(p, value)).length;
 </script>
 
 {#snippet choices(
@@ -71,9 +87,12 @@
 		<p class="my-3 text-sm text-muted-foreground">{m.loading()}</p>
 		<div class="flex flex-col gap-2"><RowSkeleton count={8} /></div>
 	{/snippet}
-	{@const shown = (await people).filter(
-		(p) => !detail || p.missing.some((missing) => missing === detail.value)
-	)}
+	{@const matching = (await people).filter((p) => !detail || matches(p, detail.value))}
+	<!-- What looks wrong comes first: gaps can wait, mistakes mislead. -->
+	{@const shown = [
+		...matching.filter((p) => p.checks.length),
+		...matching.filter((p) => !p.checks.length)
+	]}
 	<p aria-live="polite" class="my-3 text-sm text-muted-foreground">{count(shown.length)}</p>
 	<div class="flex flex-col gap-2">
 		{#each shown as person (person.id)}
@@ -82,10 +101,26 @@
 					<a href="/members/{person.id}/edit" {...props}>
 						<Item.Content class="min-w-0">
 							<Item.Title class="text-base">{person.fullName}</Item.Title>
+							{#each person.checks as check, i (i)}
+								{@const Icon = check.code === 'is_member' ? UserCheck : TriangleAlert}
+								<p class="flex gap-2 text-base text-pretty wrap-anywhere">
+									<Icon
+										aria-hidden="true"
+										class={[
+											'mt-1 size-4 shrink-0',
+											check.code === 'is_member' ? 'text-muted-foreground' : 'text-destructive'
+										]}
+									/>
+									{checkLabel(check)}
+								</p>
+							{/each}
 							<Item.Description class="wrap-anywhere">
-								{categoryLabel[person.category]()} · {m.missing_list({
-									details: person.missing.map((missing) => missingLabel[missing]()).join(', ')
-								})}
+								{categoryLabel[person.category]()}
+								{#if person.missing.length}
+									· {m.missing_list({
+										details: person.missing.map((missing) => missingLabel[missing]()).join(', ')
+									})}
+								{/if}
 							</Item.Description>
 						</Item.Content>
 						<ChevronRight aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />

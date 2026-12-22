@@ -1,6 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
+import { formatDate } from '#lib/format.ts';
 import type { Eligibility } from '#lib/domain/calendar.ts';
-import type { Category, MissingDetail } from '#lib/domain/members.ts';
+import type { Category, MissingDetail, RecordCheck } from '#lib/domain/members.ts';
 import type { Role } from '#lib/domain/permissions.ts';
 
 /**
@@ -24,6 +25,29 @@ export const missingLabel: Labels<MissingDetail> = {
 	gender: m.missing_gender,
 	address: m.missing_address
 };
+
+/** Why a record looks wrong, in a sentence. */
+export function checkLabel({ code, date, age = 0, name, other = '' }: RecordCheck): string {
+	const contact = name ?? m.check_contact();
+	switch (code) {
+		case 'birth_date':
+			return m.check_birth_date({ date: date ? formatDate(date) : '' });
+		case 'adult_age':
+			return m.check_adult_age({ age });
+		case 'kid_age':
+			return m.check_kid_age({ age });
+		case 'same_name':
+			return m.check_same_name();
+		case 'own_number':
+			return m.check_own_number({ contact });
+		case 'same_contact':
+			return m.check_same_contact({ contact });
+		case 'other_name':
+			return m.check_other_name({ contact, other });
+		case 'is_member':
+			return name ? m.check_is_member({ contact, other }) : m.check_number_is_member({ other });
+	}
+}
 
 export const genderLabel = {
 	female: m.gender_female,

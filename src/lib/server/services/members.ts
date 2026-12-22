@@ -15,6 +15,7 @@ import {
 	memberIssues,
 	missingDetails,
 	normalizePhone,
+	recordChecks,
 	type Category,
 	type GuardianDraft
 } from '#lib/domain/members.ts';
@@ -327,36 +328,45 @@ function selectMembers(db: Db, where: SQL | undefined) {
 		.orderBy(asc(sql`lower(${member.fullName})`));
 }
 
-/** Everyone with something still to fill in, and what. */
+/** Everyone with something to fill in or that looks wrong, and what. */
 export async function listMissingDetails(
 	db: Db,
 	actor: Actor,
-	filter: { status: 'active' | 'inactive' }
+	filter: { status: 'active' | 'inactive'; today: StudioDate }
 ) {
 	authorize(actor, 'member.edit');
-	const people = await db.query.member.findMany({
-		where: eq(member.status, filter.status),
-		orderBy: asc(sql`lower(${member.fullName})`),
-		with: {
-			guardians: {
-				with: { guardianMember: { columns: { fullName: true, phone: true, email: true } } }
+	// Everyone, whatever their status: a mistake often shows only next to someone else's record.
+	const everyone = (
+		await db.query.member.findMany({
+			orderBy: asc(sql`lower(${member.fullName})`),
+			with: {
+				guardians: {
+					orderBy: asc(memberGuardian.position),
+					with: { guardianMember: { columns: { fullName: true, phone: true, email: true } } }
+				}
 			}
-		}
-	});
-	return people
+		})
+	).map((person) => ({
+		...person,
+		guardians: person.guardians.map(({ guardianMember, ...typed }) => ({
+			memberId: typed.guardianMemberId,
+			name: guardianMember ? guardianMember.fullName : typed.name,
+			phone: guardianMember ? guardianMember.phone : typed.phone,
+			email: guardianMember ? guardianMember.email : typed.email
+		}))
+	}));
+	const checks = recordChecks(everyone, filter.today);
+	return everyone
+		.filter((person) => person.status === filter.status)
 		.map((person) => ({
 			id: person.id,
 			fullName: person.fullName,
 			category: person.category,
 			gender: person.gender,
-			missing: missingDetails({
-				...person,
-				guardians: person.guardians.map(({ guardianMember, ...typed }) =>
-					guardianMember ? { ...guardianMember, name: guardianMember.fullName } : typed
-				)
-			})
+			checks: checks.get(person.id) ?? [],
+			missing: missingDetails(person)
 		}))
-		.filter((person) => person.missing.length > 0);
+		.filter((person) => person.missing.length > 0 || person.checks.length > 0);
 }
 
 /** One member with family, batch and guardians, or null if missing or out of scope. */

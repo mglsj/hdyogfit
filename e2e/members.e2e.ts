@@ -115,6 +115,32 @@ test('an adult’s emergency contact can be another member, whose page opens fro
 	await expect(page.getByRole('heading', { name: 'Meera Mehta' })).toBeVisible();
 });
 
+test('a contact who is a member is pointed out, and can be linked', async ({ page }, testInfo) => {
+	const name = `Check ${testInfo.project.name}`;
+	await page.goto('/members/new');
+	await page.getByLabel('Full name').fill(name);
+	await page.getByLabel('Kids', { exact: true }).check();
+	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	const guardian = page.getByRole('group', { name: 'Guardian', exact: true }).first();
+	await guardian.getByLabel('Someone else').check();
+	await guardian.getByLabel('Guardian name').fill('Meera');
+	await guardian.getByLabel('Guardian mobile').fill('9111111111');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await page.getByRole('link', { name: 'Skip for now' }).click();
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+
+	await page.goto('/members/missing');
+	await page.getByRole('radio', { name: /Contact is a member/ }).click();
+	const row = page.getByRole('link', { name: new RegExp(name) });
+	await expect(row).toContainText('Meera looks like the member Meera Mehta');
+	await row.click();
+	await page.getByRole('button', { name: 'Use their details' }).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('link', { name: 'Meera Mehta', exact: true })).toBeVisible();
+	await page.goto('/members/missing');
+	await expect(page.getByRole('link', { name: new RegExp(name) })).not.toContainText('looks like');
+});
+
 test('a kid keeps every guardian, and what is missing can be filled in', async ({
 	page
 }, testInfo) => {

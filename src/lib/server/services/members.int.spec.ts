@@ -438,14 +438,39 @@ describe('members service: scope and guardian rules', () => {
 		);
 		const left = await registerMember(database, owner, senior({ fullName: 'Left Already' }));
 		await setMemberStatus(database, owner, left.id, 'inactive');
-		const missing = await listMissingDetails(database.db, owner, { status: 'active' });
+		const missing = await listMissingDetails(database.db, owner, {
+			status: 'active',
+			today: '2026-12-22'
+		});
 		expect(missing.map(({ id, missing }) => ({ id, missing }))).toEqual([
 			{ id: parent.id, missing: ['emergency', 'dateOfBirth', 'gender', 'address'] },
 			{ id: kid.id, missing: ['address'] }
 		]);
 		await expect(
-			listMissingDetails(database.db, instructor, { status: 'active' })
+			listMissingDetails(database.db, instructor, { status: 'active', today: '2026-12-22' })
 		).rejects.toBeInstanceOf(ForbiddenError);
+	});
+
+	it('points out what looks wrong, comparing with people who have left', async () => {
+		const parent = await registerMember(database, owner, senior());
+		await setMemberStatus(database, owner, parent.id, 'inactive');
+		const kid = await registerMember(
+			database,
+			owner,
+			child(parent.id, {
+				dateOfBirth: '2027-01-01',
+				guardians: [{ name: 'Asha', phone: '98765 43210' }]
+			})
+		);
+		const active = { status: 'active', today: '2026-12-22' } as const;
+		const [found] = await listMissingDetails(database.db, owner, active);
+		expect(found).toMatchObject({
+			id: kid.id,
+			checks: [
+				{ code: 'birth_date', date: '2027-01-01' },
+				{ code: 'is_member', name: 'Asha', other: 'Asha Verma' }
+			]
+		});
 	});
 
 	it('refuses to edit a member that does not exist', async () => {

@@ -138,6 +138,111 @@ export function missingDetails(member: {
 	return MISSING_DETAILS.filter((detail) => !has[detail]);
 }
 
+export const CHECK_CODES = [
+	'birth_date',
+	'adult_age',
+	'kid_age',
+	'same_name',
+	'own_number',
+	'same_contact',
+	'other_name',
+	'is_member'
+] as const;
+/** Something in a record that looks wrong, and the words needed to explain it. */
+export type RecordCheck = {
+	code: (typeof CHECK_CODES)[number];
+	/** The birth date in question. */
+	date?: StudioDate;
+	age?: number;
+	/** The contact in question, and what else they are called. */
+	name?: string;
+	other?: string;
+};
+
+type CheckedPerson = {
+	id: string;
+	fullName: string;
+	category: Category;
+	phone: string | null;
+	joiningDate: StudioDate;
+	dateOfBirth: StudioDate | null;
+	/** `memberId` when the contact is already linked to their own page. */
+	guardians: { memberId: string | null; name: string | null; phone: string | null }[];
+};
+
+const plainName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+const firstName = (name: string) => plainName(name).split(' ')[0];
+
+/**
+ * Details that are probably mistakes, by member id. These are hints for an owner to look at:
+ * nothing is changed or refused because of them, so each rule stays quiet when in doubt.
+ */
+export function recordChecks(
+	people: CheckedPerson[],
+	today: StudioDate
+): Map<string, RecordCheck[]> {
+	const adults = people.filter((p) => p.category === 'senior');
+	const sameName = new Map<string, CheckedPerson[]>();
+	const namesByPhone = new Map<string, Map<string, string>>();
+	for (const person of people) {
+		const key = plainName(person.fullName);
+		sameName.set(key, [...(sameName.get(key) ?? []), person]);
+		for (const g of person.guardians) {
+			if (g.memberId || !g.name?.trim() || !g.phone) continue;
+			const names = namesByPhone.get(g.phone) ?? new Map<string, string>();
+			names.set(plainName(g.name), g.name.trim());
+			namesByPhone.set(g.phone, names);
+		}
+	}
+
+	const found = new Map<string, RecordCheck[]>();
+	for (const person of people) {
+		const checks: RecordCheck[] = [];
+		const born = person.dateOfBirth;
+		if (born) {
+			const age = ageOn(born, today);
+			if (born > today || born >= person.joiningDate || age > 100) {
+				checks.push({ code: 'birth_date', date: born });
+			} else if (person.category === 'senior' && age < 15) {
+				checks.push({ code: 'adult_age', age });
+			} else if (person.category === 'junior' && age > 16) {
+				checks.push({ code: 'kid_age', age });
+			}
+		}
+		// Two people can share a name; different birth dates show that they do.
+		const twin = sameName
+			.get(plainName(person.fullName))
+			?.some((p) => p.id !== person.id && !(born && p.dateOfBirth && p.dateOfBirth !== born));
+		if (twin) checks.push({ code: 'same_name' });
+
+		const seen = new Set<string>();
+		for (const g of person.guardians) {
+			if (!g.phone) continue;
+			const name = g.name?.trim() || undefined;
+			if (seen.has(g.phone)) checks.push({ code: 'same_contact', name });
+			seen.add(g.phone);
+			if (g.memberId) continue;
+			if (g.phone === person.phone) {
+				checks.push({ code: 'own_number', name });
+				continue;
+			}
+			// The same rule as the form's "Use their details", but a shared phone isn't enough
+			// when the names differ: a couple often gives one number.
+			const adult = onlyOneWithPhone(adults, g.phone);
+			if (adult && (!name || firstName(name) === firstName(adult.fullName))) {
+				checks.push({ code: 'is_member', name, other: adult.fullName });
+				continue;
+			}
+			const other = [...(namesByPhone.get(g.phone) ?? [])].find(
+				([key]) => name && key !== plainName(name)
+			)?.[1];
+			if (other) checks.push({ code: 'other_name', name, other });
+		}
+		if (checks.length) found.set(person.id, checks);
+	}
+	return found;
+}
+
 /** Kids aged 15–16 should be reviewed by an owner. Category never changes automatically. */
 export function categoryReviewDue(
 	member: { category: Category; dateOfBirth: StudioDate | null },

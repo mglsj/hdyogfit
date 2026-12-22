@@ -67,7 +67,8 @@ export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) =
 /** People whose record still has gaps, for the owner to fill in. */
 export const getMissingDetails = query(
 	v.object({ status: v.picklist(['active', 'inactive']) }),
-	async (filter) => guard(() => listMissingDetails(db, requireActor(), filter))
+	async (filter) =>
+		guard(() => listMissingDetails(db, requireActor(), { ...filter, today: studioToday() }))
 );
 
 export const getFamilyProfile = query(v.pipe(v.string(), v.uuid()), async (id) => {

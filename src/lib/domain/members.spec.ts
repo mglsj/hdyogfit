@@ -7,6 +7,7 @@ import {
 	missingDetails,
 	normalizePhone,
 	onlyOneWithPhone,
+	recordChecks,
 	type MemberDraft
 } from './members';
 
@@ -183,5 +184,112 @@ describe('daysUntilBirthday', () => {
 	it('celebrates 29 February birthdays on 28 February in other years', () => {
 		expect(daysUntilBirthday('2000-02-29', '2027-02-28')).toBe(0);
 		expect(daysUntilBirthday('2000-02-29', '2028-02-29')).toBe(0);
+	});
+});
+
+describe('recordChecks', () => {
+	const today = '2026-12-22';
+	const person = (id: string, extra: object = {}) => ({
+		id,
+		fullName: `Person ${id}`,
+		category: 'senior' as const,
+		phone: null,
+		joiningDate: '2026-04-01',
+		dateOfBirth: null,
+		guardians: [],
+		...extra
+	});
+	const contact = (name: string | null, phone: string | null, memberId: string | null = null) => ({
+		memberId,
+		name,
+		phone
+	});
+	const checks = (...people: ReturnType<typeof person>[]) =>
+		Object.fromEntries(recordChecks(people, today));
+
+	it('says nothing about records that look right', () => {
+		expect(
+			checks(
+				person('a', { dateOfBirth: '1984-03-04', phone: '9876543210' }),
+				person('b', {
+					category: 'junior',
+					dateOfBirth: '2015-01-01',
+					guardians: [contact('Person a', '9876543210', 'a'), contact('Ravi Rao', '9333333333')]
+				})
+			)
+		).toEqual({});
+	});
+
+	it.each(['2071-07-01', '2026-12-23', '2026-04-01', '1901-01-01'])(
+		'questions a birth date of %s',
+		(dateOfBirth) => {
+			expect(checks(person('a', { dateOfBirth }))).toEqual({
+				a: [{ code: 'birth_date', date: dateOfBirth }]
+			});
+		}
+	);
+
+	it('questions an age that does not fit Kids or Adults', () => {
+		const kid = { category: 'junior' };
+		expect(
+			checks(
+				person('a', { dateOfBirth: '2023-06-26' }),
+				person('b', { dateOfBirth: '2011-12-22' }),
+				person('c', { ...kid, dateOfBirth: '2009-12-22' }),
+				person('d', { ...kid, dateOfBirth: '2009-12-23' })
+			)
+		).toEqual({ a: [{ code: 'adult_age', age: 3 }], c: [{ code: 'kid_age', age: 17 }] });
+	});
+
+	it('asks about two people with one name, unless their birth dates differ', () => {
+		const twice = { code: 'same_name' };
+		expect(
+			checks(person('a', { fullName: 'Asha  Verma' }), person('b', { fullName: 'asha verma ' }))
+		).toEqual({ a: [twice], b: [twice] });
+		expect(
+			checks(
+				person('a', { fullName: 'Asha Verma', dateOfBirth: '1984-03-04' }),
+				person('b', { fullName: 'Asha Verma', dateOfBirth: '1990-03-04' })
+			)
+		).toEqual({});
+	});
+
+	it('spots a contact who is the member, is there twice, or has another name elsewhere', () => {
+		expect(
+			checks(
+				person('a', { phone: '9876543210', guardians: [contact(null, '9876543210')] }),
+				person('b', {
+					guardians: [contact('Ravi Rao', '9333333333'), contact('Ravi', '9333333333')]
+				}),
+				person('c', { guardians: [contact('Mohan', '9444444444')] }),
+				person('d', { guardians: [contact('Sohan', '9444444444')] })
+			)
+		).toEqual({
+			a: [{ code: 'own_number', name: undefined }],
+			b: [
+				{ code: 'other_name', name: 'Ravi Rao', other: 'Ravi' },
+				{ code: 'same_contact', name: 'Ravi' },
+				{ code: 'other_name', name: 'Ravi', other: 'Ravi Rao' }
+			],
+			c: [{ code: 'other_name', name: 'Mohan', other: 'Sohan' }],
+			d: [{ code: 'other_name', name: 'Sohan', other: 'Mohan' }]
+		});
+	});
+
+	it('suggests linking a contact who is a member', () => {
+		const uma = person('a', { fullName: 'Uma Rao', phone: '9876543210' });
+		const kid = (...guardians: object[]) => person('k', { category: 'junior', guardians });
+		expect(checks(uma, kid(contact('Uma', '9876543210')))).toEqual({
+			k: [{ code: 'is_member', name: 'Uma', other: 'Uma Rao' }]
+		});
+		expect(checks(uma, kid(contact(null, '9876543210')))).toEqual({
+			k: [{ code: 'is_member', name: undefined, other: 'Uma Rao' }]
+		});
+		// Her husband gave her number; or they are already linked; or two members share it.
+		expect(checks(uma, kid(contact('Mohan Rao', '9876543210')))).toEqual({});
+		expect(checks(uma, kid(contact('Uma Rao', '9876543210', 'a')))).toEqual({});
+		expect(
+			checks(uma, person('b', { phone: '9876543210' }), kid(contact('Uma', '9876543210')))
+		).toEqual({});
 	});
 });
