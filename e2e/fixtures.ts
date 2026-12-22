@@ -58,7 +58,6 @@ export async function seedStudio(database: Database) {
 			},
 			{
 				fullName: 'Arjun Mehta',
-				phone: '+919111111111',
 				joiningDate: '2026-04-01',
 				category: 'junior',
 				defaultBatchId: evening.id,

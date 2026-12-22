@@ -34,6 +34,7 @@ import { audit } from './audit';
 import { ForbiddenError, RuleError } from './errors';
 import { recordExpense } from './finance';
 import { partyOfMember } from './ledger';
+import { contactPhone } from './contacts';
 import { registerMember, setMemberStatus } from './members';
 import { addPeriod, createMembership, endMembership } from './memberships';
 import { recordPayment } from './payments';
@@ -86,7 +87,7 @@ async function planFor(db: Db, runId: string) {
 			.select({
 				id: member.id,
 				fullName: member.fullName,
-				phone: member.phone,
+				phone: contactPhone,
 				category: member.category
 			})
 			.from(member),
@@ -372,9 +373,19 @@ async function runStep(
 			const joiningDate = step.item.joiningDate;
 			if (!joiningDate) throw new StepError('no_joining_date');
 			const familyId = source.familyKey ? linked.get(source.familyKey) : undefined;
+			// Only guardians hold a kid's numbers: don't drop one that belongs to none of them.
+			const kid = source.category === 'junior';
+			if (kid && !source.guardians.some((g) => g.phone === source.phone)) {
+				throw new StepError('kid_phone_without_guardian');
+			}
+			// The sheet doesn't say whose a kid's email is, and it decides who can sign in: leave it
+			// to the owners rather than guess.
+			if (kid && source.email) {
+				throw new StepError('kid_email_guardian_unknown');
+			}
 			const created = await registerMember(database, actor, {
 				fullName: source.fullName,
-				phone: source.phone!,
+				phone: kid ? null : source.phone!,
 				joiningDate,
 				category: source.category,
 				defaultBatchId: batchId,
@@ -383,8 +394,8 @@ async function runStep(
 					: source.familyKey
 						? { kind: 'new', name: source.familyName ?? source.fullName }
 						: { kind: 'none' },
-				guardians: source.guardians,
-				email: source.email,
+				guardians: source.guardians.map((g) => ({ ...g, email: null })),
+				email: kid ? null : source.email,
 				dateOfBirth: source.dateOfBirth,
 				address: source.address,
 				emergencyPhone: source.emergencyPhone

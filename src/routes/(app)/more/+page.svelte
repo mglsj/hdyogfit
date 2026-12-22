@@ -105,7 +105,7 @@
 </div>
 
 <form method="POST" action="/logout" class="mt-8" onsubmit={signOut}>
-	<Button type="submit" variant="outline" size="xl" class="w-full">
+	<Button type="submit" variant="destructive" size="xl" class="w-full">
 		<LogOut aria-hidden="true" data-icon="inline-start" />
 		{m.sign_out()}
 	</Button>

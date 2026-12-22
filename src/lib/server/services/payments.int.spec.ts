@@ -61,6 +61,7 @@ beforeEach(async () => {
 			...base,
 			fullName: 'Arjun Mehta',
 			category: 'junior',
+			phone: null,
 			defaultBatchId: eveningId,
 			family: { kind: 'existing', familyId: parentFamily!.familyId! },
 			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
@@ -383,7 +384,7 @@ describe('review fixes', () => {
 	it('bills a pair from two families to the family of the person the plan is for', async () => {
 		const other = await registerMember(database, owner, {
 			fullName: 'Kiran Rao',
-			phone: '9333333333',
+			phone: null,
 			joiningDate: '2026-01-01',
 			category: 'junior',
 			defaultBatchId: eveningId,

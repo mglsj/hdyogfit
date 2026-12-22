@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { user } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { member, memberGuardian, user } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	checkLogin,
@@ -62,7 +63,7 @@ beforeEach(async () => {
 	childId = (
 		await registerMember(database, owner, {
 			fullName: 'Kabir Verma',
-			phone: '9876543210',
+			phone: null,
 			joiningDate: '2026-04-01',
 			category: 'junior',
 			defaultBatchId: batchId,
@@ -225,5 +226,133 @@ describe('access service: who can be given what', () => {
 		const parent = await inviteAndSignIn('off@example.test', [childId]);
 		await setUserActive(database, owner, parent.userId, false, 'Left the studio');
 		expect(await loadOrClaimActor(database, parent.userId)).toBeNull();
+	});
+});
+
+describe('signing in with the email saved on a member', () => {
+	const saveEmail = (memberId: string, email: string | null) =>
+		database.db.update(member).set({ email }).where(eq(member.id, memberId));
+	/** Kabir's guardian becomes someone who isn't a member. */
+	const guardianEmail = (memberId: string, email: string | null) =>
+		database.db
+			.update(memberGuardian)
+			.set({ guardianMemberId: null, name: 'Ravi Verma', phone: '9876543211', email })
+			.where(eq(memberGuardian.memberId, memberId));
+	async function signIn(email: string) {
+		const login = { email, emailVerified: true };
+		expect(await checkLogin(database.db, login)).toEqual({ ok: true });
+		const userId = await signUp(email);
+		await claimInvitation(database, { userId, email });
+		return userId;
+	}
+
+	it('needs no invitation, and shows that member and the kids they are guardian of', async () => {
+		await saveEmail(parentId, 'Asha@Example.com');
+		const userId = await signIn('asha@example.com');
+		const actor = await loadActor(database.db, userId);
+		expect(actor?.role).toBe('client');
+		expect(actor?.memberIds.sort()).toEqual([childId, parentId].sort());
+		const { people } = await listAccess(database.db, owner);
+		expect(people.find((p) => p.userId === userId)).toMatchObject({
+			displayName: 'Asha Verma',
+			members: expect.arrayContaining([
+				expect.objectContaining({ memberId: parentId, byEmail: true }),
+				expect.objectContaining({ memberId: childId, byEmail: true })
+			])
+		});
+	});
+
+	it('refuses an email Google has not verified', async () => {
+		await saveEmail(parentId, 'asha@example.com');
+		expect(
+			await checkLogin(database.db, { email: 'asha@example.com', emailVerified: false })
+		).toEqual({ ok: false, reason: 'email_unverified' });
+	});
+
+	it('follows a guardian’s saved email, and a corrected mistake locks out', async () => {
+		await guardianEmail(childId, 'ravi@example.com');
+		const userId = await signIn('ravi@example.com');
+		expect((await loadActor(database.db, userId))!.memberIds).toEqual([childId]);
+		const { people } = await listAccess(database.db, owner);
+		expect(people.find((p) => p.userId === userId)?.displayName).toBe('Ravi Verma');
+		await guardianEmail(childId, 'ravi.verma@example.com');
+		expect(await loadActor(database.db, userId)).toBeNull();
+		expect(await loadOrClaimActor(database, userId)).toBeNull();
+	});
+
+	it('adds to what an invited guardian was given', async () => {
+		const guardian = await inviteAndSignIn('asha@example.com', [childId]);
+		await saveEmail(parentId, 'asha@example.com');
+		expect((await loadActor(database.db, guardian.userId))!.memberIds.sort()).toEqual(
+			[childId, parentId].sort()
+		);
+	});
+
+	it('shows access an owner gave even when a saved email gives it too', async () => {
+		await saveEmail(parentId, 'asha@example.com');
+		const userId = await signIn('asha@example.com');
+		await grantMemberAccess(database, owner, userId, parentId);
+		const seen = async () =>
+			(await listAccess(database.db, owner)).people.find((p) => p.userId === userId)!.members;
+		expect(await seen()).toContainEqual(
+			expect.objectContaining({ memberId: parentId, byEmail: true, given: true })
+		);
+		await revokeMemberAccess(database, owner, userId, parentId);
+		expect(await seen()).toContainEqual(
+			expect.objectContaining({ memberId: parentId, byEmail: true, given: false })
+		);
+	});
+
+	it('lets an owner make someone who signed in this way a teacher', async () => {
+		await saveEmail(parentId, 'asha@example.com');
+		const userId = await signIn('asha@example.com');
+		const staff = { email: 'asha@example.com', displayName: 'Asha', memberIds: [] };
+		await setUserActive(database, owner, userId, false);
+		await inviteUser(database, owner, { ...staff, role: 'instructor' });
+		// Access that was turned off stays off until an owner turns it on.
+		expect(await loadActor(database.db, userId)).toBeNull();
+		await setUserActive(database, owner, userId, true);
+		expect(await loadActor(database.db, userId)).toMatchObject({
+			role: 'instructor',
+			memberIds: []
+		});
+		// Staff roles aren't changed this way.
+		await expect(inviteUser(database, owner, { ...staff, role: 'owner' })).rejects.toEqual(
+			new RuleError('already_has_access', 'email')
+		);
+	});
+
+	it('gives staff their invited role, not a member’s view', async () => {
+		await saveEmail(parentId, 'asha@example.com');
+		await inviteUser(database, owner, {
+			email: 'asha@example.com',
+			displayName: 'Asha',
+			role: 'instructor',
+			memberIds: []
+		});
+		const userId = await signIn('asha@example.com');
+		expect(await loadActor(database.db, userId)).toMatchObject({
+			role: 'instructor',
+			memberIds: []
+		});
+	});
+
+	it('stays closed when an owner cancelled their invitation or switched them off', async () => {
+		await saveEmail(parentId, 'asha@example.com');
+		const userId = await signIn('asha@example.com');
+		await setUserActive(database, owner, userId, false);
+		expect(await loadOrClaimActor(database, userId)).toBeNull();
+
+		await guardianEmail(childId, 'kabir@example.com');
+		const { id } = await inviteUser(database, owner, {
+			email: 'kabir@example.com',
+			displayName: 'Kabir',
+			role: 'client',
+			memberIds: [childId]
+		});
+		await revokeInvitation(database, owner, id);
+		expect(
+			await checkLogin(database.db, { email: 'kabir@example.com', emailVerified: true })
+		).toEqual({ ok: false, reason: 'not_invited' });
 	});
 });

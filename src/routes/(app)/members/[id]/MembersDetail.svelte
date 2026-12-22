@@ -54,14 +54,18 @@
 		else confirmNotComing = true;
 	}
 
-	/** Messages for a junior go to their guardian. */
-	const messagePhone = $derived.by(() => {
-		const guardian = member.category === 'junior' ? member.guardians[0] : null;
-		return guardian?.guardianMember?.phone ?? guardian?.phone ?? member.phone;
-	});
+	const kid = $derived(member.category === 'junior');
+	/** Calls and messages about a kid go to the first guardian with a number. */
+	const contactNumber = $derived(
+		kid
+			? member.guardians.map((g) => g.guardianMember?.phone ?? g.phone).find(Boolean)
+			: member.phone
+	);
 
 	const details = $derived([
-		{ label: m.form_phone(), value: member.phone ? formatPhone(member.phone) : null },
+		...(kid
+			? []
+			: [{ label: m.form_phone(), value: member.phone ? formatPhone(member.phone) : null }]),
 		{ label: m.form_gender(), value: member.gender ? genderLabel[member.gender]() : null },
 		{ label: m.form_batch(), value: member.defaultBatch?.name },
 		{ label: m.form_joining(), value: formatDate(member.joiningDate) },
@@ -71,7 +75,7 @@
 				? `${formatDate(member.dateOfBirth)} · ${m.member_age({ age: ageOn(member.dateOfBirth, profile.today) })}`
 				: null
 		},
-		{ label: m.form_email(), value: member.email },
+		...(kid ? [] : [{ label: m.form_email(), value: member.email }]),
 		{ label: m.form_address(), value: member.address, wide: true }
 	]);
 </script>
@@ -106,9 +110,9 @@
 			<Badge variant="destructive" class="text-sm">{m.member_not_coming()}</Badge>
 		{/if}
 	</div>
-	{#if member.phone}
+	{#if contactNumber}
 		<Button
-			href={telLink(member.phone)}
+			href={telLink(contactNumber)}
 			variant="outline"
 			size="icon-lg"
 			aria-label={m.member_call()}
@@ -126,10 +130,10 @@
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end" class="min-w-56">
-				{#if member.phone}
+				{#if contactNumber}
 					<DropdownMenu.Item class="min-h-12 text-base">
 						{#snippet child({ props })}
-							<a {...props} href={whatsappLink(member.phone!)} target="_blank" rel="noopener">
+							<a {...props} href={whatsappLink(contactNumber!)} target="_blank" rel="noopener">
 								{m.member_open_chat()}
 							</a>
 						{/snippet}
@@ -146,9 +150,9 @@
 				{/if}
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
-	{:else if member.phone}
+	{:else if contactNumber}
 		<Button
-			href={whatsappLink(member.phone)}
+			href={whatsappLink(contactNumber)}
 			target="_blank"
 			rel="noopener"
 			variant="outline"
@@ -165,14 +169,14 @@
 	<WhatsAppShare
 		trigger={false}
 		bind:open={welcomeOpen}
-		phone={messagePhone}
+		phone={contactNumber}
 		label={m.wa_welcome_label()}
 		build={(locale: 'en' | 'hi') => m.wa_welcome({ name: member.fullName, studio }, { locale })}
 	/>
 	<WhatsAppShare
 		trigger={false}
 		bind:open={birthdayOpen}
-		phone={messagePhone}
+		phone={contactNumber}
 		label={m.wa_birthday_label()}
 		build={(locale: 'en' | 'hi') => m.wa_birthday({ name: member.fullName, studio }, { locale })}
 	/>
@@ -271,6 +275,7 @@
 		{#each member.guardians as guardian (guardian.id)}
 			{@const name = guardian.guardianMember?.fullName ?? guardian.name}
 			{@const phone = guardian.guardianMember?.phone ?? guardian.phone}
+			{@const email = guardian.guardianMember?.email ?? guardian.email}
 			<Item.Root variant="outline" class="bg-card">
 				<Item.Content>
 					<Item.Title class="text-base">
@@ -284,7 +289,11 @@
 							</Button>
 						{:else}{name}{/if}
 					</Item.Title>
-					<Item.Description>{guardian.relation ?? ''}</Item.Description>
+					<Item.Description class="wrap-anywhere">
+						{[guardian.relation, phone ? formatPhone(phone) : null, email]
+							.filter(Boolean)
+							.join(' · ')}
+					</Item.Description>
 				</Item.Content>
 				{#if phone}
 					<Item.Actions>
@@ -340,6 +349,7 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
+				variant="destructive"
 				class="min-h-12"
 				onclick={async () => {
 					confirmNotComing = false;

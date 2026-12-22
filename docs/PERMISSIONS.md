@@ -1,6 +1,6 @@
 # Access and privacy
 
-Admin registration only. Match a verified Google email to one invited account on first login, then bind the provider identifier. Reject ambiguous or unregistered logins. Support multiple guardians through explicit grants. Family grouping never grants automatic access to another adult.
+Admin registration only. Match a verified Google email to one invited account on first login, then bind the provider identifier. A verified email saved on an adult, or on a kid's guardian, also signs in without an invitation, as a client who sees the people it is saved for, for as long as it stays saved; cancelling an invitation or turning access off still keeps the person out. Reject ambiguous or unregistered logins. Support multiple guardians through explicit grants. Family grouping never grants automatic access to another adult.
 
 | Operation                            | Owner           | Instructor       | Client             |
 | ------------------------------------ | --------------- | ---------------- | ------------------ |
@@ -14,4 +14,4 @@ Admin registration only. Match a verified Google email to one invited account on
 | Financial reports, expenses, exports | Yes             | No               | Own documents only |
 | Manage access, settings and locks    | Yes             | No               | No                 |
 
-Instructors only take attendance: they see the roster of their batches (with membership validity, never balances) and cannot open or add member records. Only owners can assign combo partners. Enforce these permissions on the server. Restrict health notes to authorised staff and exclude them from routine exports. Check document and attachment scope independently. Log changes with actor and reason. Use separate authorisation for the studio Drive account.
+Instructors only take attendance: they see the roster of their batches (with membership validity, never balances) and cannot open or add member records. Their home page also names the active members of their batches who have a birthday, are new or are back after a break. Only owners can assign combo partners. Enforce these permissions on the server. Restrict health notes to authorised staff and exclude them from routine exports. Check document and attachment scope independently. Log changes with actor and reason. Use separate authorisation for the studio Drive account.

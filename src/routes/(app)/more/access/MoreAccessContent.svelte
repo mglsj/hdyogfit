@@ -54,7 +54,7 @@
 					</Item.Content>
 					<Item.Actions>
 						<Button
-							variant="outline"
+							variant="destructive"
 							disabled={cancelling === pending.id}
 							onclick={() => cancel(pending.id)}
 						>

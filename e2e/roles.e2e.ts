@@ -17,6 +17,8 @@ test('the teacher only takes attendance for their batch: no members or money scr
 
 	await page.reload();
 	await expectNavItems(page, ['Home', 'Attendance', 'More']);
+	await expect(page.getByRole('heading', { name: "Today's classes" })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Add a member' })).toHaveCount(0);
 	await mainNav(page).getByRole('link', { name: 'Attendance' }).click();
 	await expect(page.getByRole('link', { name: /Evening/ })).toBeVisible();
 	await expect(page.getByRole('link', { name: /Morning/ })).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { asc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { family, member } from '../db/schema';
+import { contactPhone } from './contacts';
 import type { Party } from './ledger';
 
 export type PartyLabel = { name: string; members: { id: string; fullName: string }[] };
@@ -60,9 +61,10 @@ export async function partyLabel(db: Db, party: Party): Promise<PartyLabel> {
 export async function partyPhone(db: Db, party: Party) {
 	const id = party.slice(7);
 	const people = await db
-		.select({ phone: member.phone, category: member.category })
+		.select({ phone: contactPhone, category: member.category })
 		.from(member)
 		.where(eq(party.startsWith('family:') ? member.familyId : member.id, id))
 		.orderBy(asc(member.fullName));
-	return (people.find((person) => person.category === 'senior') ?? people[0])?.phone ?? null;
+	const reachable = people.filter((person) => person.phone);
+	return (reachable.find((person) => person.category === 'senior') ?? reachable[0])?.phone ?? null;
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { loadActor } from './access';
 import { applyMarks, openRoster } from './attendance';
 import { moneyDashboard, studioOverview } from './dashboard';
 import { ForbiddenError } from './errors';
@@ -81,6 +82,53 @@ describe('studio dashboard', () => {
 				lastBefore: '2026-04-06'
 			})
 		]);
+	});
+
+	it('shows a teacher the birthdays and size of their own batches only', async () => {
+		const batchFor = async (name: string, teacher: string | null, startTime: string) =>
+			(
+				await createBatch(database, owner, {
+					name,
+					capacity: null,
+					eligibility: 'all',
+					activeFrom: '2026-01-01',
+					weekdays: [1, 2, 3, 4, 5, 6],
+					startTime,
+					endTime: startTime.replace(':00', ':50'),
+					instructorUserId: teacher
+				})
+			).id;
+		const teacher = await createUserWithRole(database, 'instructor');
+		const evening = await batchFor('Evening', teacher.userId, '17:00');
+		const join = (fullName: string, defaultBatchId: string, phone: string) =>
+			registerMember(database, owner, {
+				fullName,
+				phone,
+				joiningDate: '2026-06-01',
+				dateOfBirth: '1990-06-17',
+				category: 'senior',
+				defaultBatchId,
+				family: { kind: 'none' },
+				guardians: []
+			});
+		await join('Evening Esha', evening, '9222222222');
+		await join('Morning Mohan', morningId, '9333333333');
+
+		const actor = (await loadActor(database.db, teacher.userId))!;
+		const overview = await studioOverview(database.db, actor, TODAY);
+		expect(overview.birthdays.map((b) => b.fullName)).toEqual(['Evening Esha']);
+		// Only what the page shows: no phone, family or birth year.
+		const shown = ['category', 'fullName', 'gender', 'id', 'status'];
+		expect(Object.keys(overview.birthdays[0]).sort()).toEqual(
+			[...shown, 'birthday', 'inDays'].sort()
+		);
+		expect(overview.birthdays[0].birthday).toBe('06-17');
+		expect(Object.keys(overview.newMembers[0]).sort()).toEqual([...shown, 'joinedOn'].sort());
+		expect(overview.classes).toEqual([
+			expect.objectContaining({ batchId: evening, memberCount: 1 })
+		]);
+		// Changing someone's category is the owners' job.
+		expect(overview.categoryReview).toEqual([]);
 	});
 
 	it('does not count regulars as returning', async () => {

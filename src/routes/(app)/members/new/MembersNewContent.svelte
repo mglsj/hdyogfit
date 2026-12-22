@@ -21,8 +21,7 @@
 			joiningDate: studioToday(),
 			category: 'senior',
 			defaultBatchId: '',
-			familyKind: 'none',
-			guardianKind: 'member'
+			familyKind: 'none'
 		});
 	}
 </script>

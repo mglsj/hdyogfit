@@ -10,11 +10,21 @@
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import ReasonField from '#lib/components/app/ReasonField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import GuardianFields from './GuardianFields.svelte';
 	import type { Snippet } from 'svelte';
 	import type { createMember, getMemberFormOptions } from './members.remote';
 
 	type MemberFormRemote = typeof createMember;
 	type Options = Awaited<ReturnType<typeof getMemberFormOptions>>;
+
+	const blankGuardian = {
+		kind: 'member' as const,
+		memberId: '',
+		name: '',
+		phone: '',
+		email: '',
+		relation: ''
+	};
 
 	let {
 		form,
@@ -32,7 +42,14 @@
 	const f = $derived(form.fields);
 	const isJunior = $derived(f.category.value() === 'junior');
 	const familyKind = $derived(f.familyKind.value() ?? 'none');
-	const guardianKind = $derived(f.guardianKind.value() ?? 'member');
+
+	/** Always at least one to fill in; each is known by its place in the form. */
+	const guardians = $derived(
+		Array.from({ length: Math.max(1, f.guardians.value()?.length ?? 0) }, (_, i) => i)
+	);
+	const filled = () => guardians.map((i) => ({ ...blankGuardian, ...f.guardians[i].value() }));
+	const addGuardian = () => f.guardians.set([...filled(), { ...blankGuardian }]);
+	const removeGuardian = (index: number) => f.guardians.set(filled().filter((_, i) => i !== index));
 	const formIssues = $derived(form.fields.allIssues()?.filter((i) => !i.path?.length));
 </script>
 
@@ -79,22 +96,24 @@
 			</Button>
 		{/if}
 
-		<Field.Field data-invalid={f.phone.issues() ? true : undefined}>
-			<Field.Label for="phone">
-				{m.form_phone()}
-				<span class="font-normal text-muted-foreground">({m.optional()})</span>
-			</Field.Label>
-			<PhoneDigits
-				id="phone"
-				name={f.phone.as('tel').name}
-				value={f.phone.value()}
-				invalid={!!f.phone.issues()}
-				describedby={f.phone.issues() ? 'phone-hint phone-error' : 'phone-hint'}
-				onchange={setField(f.phone)}
-			/>
-			<Field.Description id="phone-hint">{m.form_phone_hint()}</Field.Description>
-			<Field.Error id="phone-error" errors={f.phone.issues()} />
-		</Field.Field>
+		{#if !isJunior}
+			<Field.Field data-invalid={f.phone.issues() ? true : undefined}>
+				<Field.Label for="phone">
+					{m.form_phone()}
+					<span class="font-normal text-muted-foreground">({m.optional()})</span>
+				</Field.Label>
+				<PhoneDigits
+					id="phone"
+					name={f.phone.as('tel').name}
+					value={f.phone.value()}
+					invalid={!!f.phone.issues()}
+					describedby={f.phone.issues() ? 'phone-hint phone-error' : 'phone-hint'}
+					onchange={setField(f.phone)}
+				/>
+				<Field.Description id="phone-hint">{m.form_phone_hint()}</Field.Description>
+				<Field.Error id="phone-error" errors={f.phone.issues()} />
+			</Field.Field>
+		{/if}
 
 		<Field.Field>
 			<Field.Label for="dateOfBirth">
@@ -143,97 +162,46 @@
 	</Field.Group>
 
 	{#if isJunior}
-		<Field.Set class="rounded-xl border p-4">
-			<Field.Legend>{m.form_guardian()}</Field.Legend>
-			<Field.Description>{m.form_guardian_hint()}</Field.Description>
-			<Field.Group>
-				<ChoiceCards
-					errors={f.guardianKind.issues()}
-					legend={m.form_guardian()}
-					options={[
-						{ value: 'member', label: m.guardian_kind_member() },
-						{ value: 'contact', label: m.guardian_kind_contact() }
-					]}
-					onselect={setField(f.guardianKind)}
-					radio={(value: string) => f.guardianKind.as('radio', value)}
+		<div class="flex flex-col gap-4">
+			{#each guardians as guardian, index (guardian)}
+				<GuardianFields
+					{form}
+					{index}
+					candidates={options.guardianCandidates}
+					onremove={guardians.length > 1 ? () => removeGuardian(index) : undefined}
 				/>
-				{#if guardianKind === 'member'}
-					<Field.Field>
-						<Field.Label for="guardianMemberId">{m.guardian_member()}</Field.Label>
-						<NativeSelect
-							autocomplete="off"
-							id="guardianMemberId"
-							aria-describedby={f.guardianMemberId.issues() ? 'guardianMemberId-error' : undefined}
-							class="w-full"
-							{...f.guardianMemberId.as('select')}
-						>
-							<NativeSelectOption value="">{m.choose()}</NativeSelectOption>
-							{#each options.guardianCandidates as candidate (candidate.id)}
-								<NativeSelectOption value={candidate.id}>{candidate.fullName}</NativeSelectOption>
-							{/each}
-						</NativeSelect>
-						<Field.Error id="guardianMemberId-error" errors={f.guardianMemberId.issues()} />
-					</Field.Field>
-				{:else}
-					<Field.Field>
-						<Field.Label for="guardianName">{m.guardian_name()}</Field.Label>
-						<Input
-							autocomplete="section-guardian name"
-							enterkeyhint="next"
-							id="guardianName"
-							aria-describedby={f.guardianName.issues() ? 'guardianName-error' : undefined}
-							autocapitalize="words"
-							{...f.guardianName.as('text')}
-						/>
-						<Field.Error id="guardianName-error" errors={f.guardianName.issues()} />
-					</Field.Field>
-					<Field.Field>
-						<Field.Label for="guardianPhone">{m.guardian_phone()}</Field.Label>
-						<PhoneDigits
-							id="guardianPhone"
-							name={f.guardianPhone.as('tel').name}
-							value={f.guardianPhone.value()}
-							invalid={!!f.guardianPhone.issues()}
-							describedby={f.guardianPhone.issues() ? 'guardianPhone-error' : undefined}
-							onchange={setField(f.guardianPhone)}
-						/>
-						<Field.Error id="guardianPhone-error" errors={f.guardianPhone.issues()} />
-					</Field.Field>
-				{/if}
-				<Field.Field>
-					<Field.Label for="guardianRelation">{m.guardian_relation()}</Field.Label>
-					<Input
-						autocomplete="off"
-						enterkeyhint="next"
-						id="guardianRelation"
-						aria-describedby={f.guardianRelation.issues() ? 'guardianRelation-error' : undefined}
-						{...f.guardianRelation.as('text')}
-					/>
-					<Field.Error id="guardianRelation-error" errors={f.guardianRelation.issues()} />
-				</Field.Field>
-			</Field.Group>
-		</Field.Set>
+			{/each}
+			<Field.Error id="guardians-error" errors={f.guardians.issues()} />
+			{#if guardians.length < 4}
+				<Button variant="outline" class="min-h-12 self-start" onclick={addGuardian}>
+					{m.guardian_add()}
+				</Button>
+			{/if}
+		</div>
 	{/if}
 
 	<Field.Group>
-		<Field.Field>
-			<Field.Label for="email">
-				{m.form_email()}
-				<span class="font-normal text-muted-foreground">({m.optional()})</span>
-			</Field.Label>
-			<Input
-				inputmode="email"
-				spellcheck={false}
-				autocapitalize="none"
-				autocorrect="off"
-				enterkeyhint="next"
-				id="email"
-				aria-describedby={f.email.issues() ? 'email-error' : undefined}
-				autocomplete="email"
-				{...f.email.as('email')}
-			/>
-			<Field.Error id="email-error" errors={f.email.issues()} />
-		</Field.Field>
+		{#if !isJunior}
+			<Field.Field>
+				<Field.Label for="email">
+					{m.form_email()}
+					<span class="font-normal text-muted-foreground">({m.optional()})</span>
+				</Field.Label>
+				<Input
+					inputmode="email"
+					spellcheck={false}
+					autocapitalize="none"
+					autocorrect="off"
+					enterkeyhint="next"
+					id="email"
+					aria-describedby={f.email.issues() ? 'email-hint email-error' : 'email-hint'}
+					autocomplete="off"
+					{...f.email.as('email')}
+				/>
+				<Field.Description id="email-hint">{m.form_email_hint()}</Field.Description>
+				<Field.Error id="email-error" errors={f.email.issues()} />
+			</Field.Field>
+		{/if}
 
 		<Field.Field>
 			<Field.Label for="address">

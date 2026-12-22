@@ -102,11 +102,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				class="min-h-12 bg-destructive text-white hover:bg-destructive/90"
-				disabled={busy}
-				onclick={remove}
-			>
+			<AlertDialog.Action variant="destructive" class="min-h-12" disabled={busy} onclick={remove}>
 				{m.notices_remove()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

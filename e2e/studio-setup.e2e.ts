@@ -60,13 +60,13 @@ test('an owner schedules a new price without changing today’s price', async ({
 	const monthly = testInfo.project.name === 'phone' ? '1100' : '1150';
 	await page.goto('/more');
 	await page.getByRole('link', { name: 'Prices' }).click();
-	await page.getByRole('link', { name: /^Senior/ }).click();
+	await page.getByRole('link', { name: /^Adult/ }).click();
 	await page.getByLabel('Per month (₹)').fill(monthly);
 	await page.getByLabel('New price starts on').fill(futureDate(60));
 	await page.getByRole('button', { name: 'Save' }).click();
 
 	await expect(page).toHaveURL(/\/more\/packages$/);
-	const senior = page.getByRole('link', { name: /^Senior/ });
+	const senior = page.getByRole('link', { name: /^Adult/ });
 	await expect(senior).toContainText('₹1,000');
 	await expect(senior).toContainText(`₹${monthly.slice(0, 1)},${monthly.slice(1)} per month`);
 });

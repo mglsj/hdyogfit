@@ -208,6 +208,9 @@
 			{/if}
 		{/each}
 		{@render dueChip()}
+		<Button href="/members/missing" variant="outline" class="min-h-12 shrink-0 rounded-full px-3">
+			{m.missing_title()}
+		</Button>
 	</div>
 </div>
 <LoadProblem of={batchesQuery} />

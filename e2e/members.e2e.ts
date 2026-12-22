@@ -35,15 +35,16 @@ test('an owner registers a senior with just the basic details', async ({ page },
 	);
 });
 
-test('a junior needs a guardian before they can be saved', async ({ page }, testInfo) => {
+test('a kid needs a guardian before they can be saved', async ({ page }, testInfo) => {
 	const name = `Kiran ${testInfo.project.name}`;
 	await page.goto('/members/new');
 	await page.getByLabel('Full name').fill(name);
-	await page.getByLabel('Mobile number').fill('9111111111');
-	await page.getByLabel('Junior', { exact: true }).check();
+	await page.getByLabel('Kids', { exact: true }).check();
+	// Kids have no number or email of their own; their guardians do.
+	await expect(page.getByLabel('Mobile number')).toHaveCount(0);
 	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
 	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('A junior needs a guardian')).toBeVisible();
+	await expect(page.getByText('A kid needs a guardian')).toBeVisible();
 
 	await page.getByLabel('Choose the guardian').selectOption({ label: 'Meera Mehta' });
 	await page.getByLabel('Relation (for example: mother)').fill('mother');
@@ -82,4 +83,48 @@ test('an owner edits a member and keeps a private health note', async ({ page })
 	await page.getByLabel('Health notes (private)').fill('Mild asthma');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Mild asthma')).toBeVisible();
+});
+
+test('a kid keeps every guardian, and what is missing can be filled in', async ({
+	page
+}, testInfo) => {
+	const name = `Tara ${testInfo.project.name}`;
+	await page.goto('/members/new');
+	await page.getByLabel('Full name').fill(name);
+	await page.getByLabel('Kids', { exact: true }).check();
+	await page.getByLabel('Usual batch').selectOption({ label: 'Evening' });
+	const first = page.getByRole('group', { name: 'Guardian', exact: true }).first();
+	await first.getByLabel('Someone else').check();
+	await first.getByLabel('Guardian name').fill('Ravi Rao');
+	await first.getByLabel('Guardian mobile').fill('9333333333');
+	await page.getByRole('button', { name: 'Add another guardian' }).click();
+	const second = page.getByRole('group', { name: 'Guardian 2' });
+	await second.getByLabel('Someone else').check();
+	await second.getByLabel('Guardian name').fill('Uma Rao');
+	await second.getByLabel('Guardian mobile').fill('9444444444');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await page.getByRole('link', { name: 'Skip for now' }).click();
+	await expect(page.getByText('Ravi Rao')).toBeVisible();
+	await expect(page.getByText('Uma Rao')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Call' }).first()).toHaveAttribute(
+		'href',
+		'tel:+919333333333'
+	);
+
+	await page.goto('/members');
+	await page.getByRole('link', { name: 'Missing details' }).click();
+	const row = page.getByRole('link', { name: new RegExp(name) });
+	await expect(row).toContainText('Email');
+	await row.click();
+	await page
+		.getByRole('group', { name: 'Guardian 2' })
+		.getByLabel('Guardian email')
+		.fill('uma@example.com');
+	await page.getByRole('button', { name: 'Save' }).click();
+	// Both are still there after an edit.
+	await expect(page.getByText('Ravi Rao')).toBeVisible();
+	await expect(page.getByText(/Uma Rao/)).toBeVisible();
+	await expect(page.getByText(/uma@example.com/)).toBeVisible();
+	await page.goto('/members/missing');
+	await expect(page.getByRole('link', { name: new RegExp(name) })).not.toContainText('Email');
 });

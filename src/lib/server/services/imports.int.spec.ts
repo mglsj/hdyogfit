@@ -53,11 +53,26 @@ beforeEach(async () => {
 	evening = (await createBatch(database, owner, batch('Evening'))).id;
 });
 
-const stage = () =>
+type Cells = Record<string, unknown>;
+
+/** The synthetic workbook, with Tara's contact row changed. */
+function ledger(change: (tara: Cells) => void) {
+	const workbook = syntheticLedger();
+	for (const sheet of workbook.sheets) {
+		for (const row of sheet.rows) {
+			const cells = row.cells as Cells;
+			if (cells.H === 'Singh@Example.test') change(cells);
+		}
+	}
+	return workbook;
+}
+
+// Tara has two parents on file, so nobody can tell whose the email is: most tests leave it out.
+const stage = (workbook = ledger((tara) => delete tara.H)) =>
 	stageImport(database, owner, {
 		fileName: 'Yoga Ledger.xlsx',
 		fingerprint: 'abc123',
-		workbook: syntheticLedger()
+		workbook
 	});
 
 /** Junior ₹800 and senior ₹1,000 a month: Tara's ₹1,000 in April differs from the price. */
@@ -162,6 +177,27 @@ describe('applying the import', () => {
 		expect(expenses).toEqual([expect.objectContaining({ amountPaise: 500000, method: 'bank' })]);
 	});
 
+	it.each([
+		['email', () => syntheticLedger(), 'kid_email_guardian_unknown'],
+		[
+			'email (only one parent complete)',
+			() => ledger((tara) => delete tara.F),
+			'kid_email_guardian_unknown'
+		],
+		['phone', () => ledger((tara) => (delete tara.H, delete tara.C)), 'kid_phone_without_guardian']
+	])('stops on a kid whose %s can’t be matched to a guardian', async (_, workbook, code) => {
+		const run = await stage(workbook());
+		await setImportBatches(database, owner, run.id, {
+			juniorBatchId: evening,
+			seniorBatchId: morning
+		});
+		await decideAll();
+		const result = await applyAll(run.id);
+		expect(result.failures).toContainEqual({ key: TARA, code });
+		const people = await database.db.select().from(member);
+		expect(people.map((p) => p.fullName)).not.toContain('Tara Singh');
+	});
+
 	it('never makes anything twice, even from a second upload of the same workbook', async () => {
 		const run = await stage();
 		const settings = { juniorBatchId: evening, seniorBatchId: morning };
@@ -242,7 +278,7 @@ describe('answering in stages and applying twice at once', () => {
 	it('puts a new sibling in the family of a brother already in the app', async () => {
 		const tara = await registerMember(database, owner, {
 			fullName: 'Tara Singh',
-			phone: '9811111111',
+			phone: null,
 			joiningDate: '2026-04-10',
 			category: 'junior',
 			defaultBatchId: evening,

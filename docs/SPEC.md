@@ -18,7 +18,7 @@ Deliver one bilingual, mobile-first studio app. Staff capture attendance even of
 6. As a client, I want to sign in with my registered Google address, so that I need no studio password.
 7. As a user, I want to choose English or Hindi on onboarding and change it later, so that I can use my preferred language.
 8. As a staff member, I want to install the app on a phone or tablet, so that I can open the roster quickly.
-9. As an owner, I want to assign junior or senior status manually, so that birthdays never unexpectedly change fees.
+9. As an owner, I want to assign kid or adult status manually, so that birthdays never unexpectedly change fees.
 10. As an owner, I want to edit package prices and negotiated rates, so that existing bills remain accurate.
 11. As an owner, I want to choose combo partners explicitly, so that larger families receive the intended rate.
 12. As an owner, I want to schedule a package change at renewal, so that current coverage remains intact.
@@ -58,8 +58,8 @@ Deliver one bilingual, mobile-first studio app. Staff capture attendance even of
 
 ### Identity and daily operations
 
-- Extend the existing SvelteKit scaffold. Replace password sign-in with Better Auth Google sign-in. Match one verified email to a staff-created invitation on first use, then bind the provider identifier. Reject ambiguous or uninvited accounts. Enforce access server-side on every read, mutation and download.
-- Separate accounts, members, families, payers and explicit guardian grants. Require name, contact, joining date, category, default batch and a guardian for juniors. Allow birthday, photo, emergency contact and restricted health notes. Suggest category review around 15–16. Keep sensitive notes off rosters and exports.
+- Extend the existing SvelteKit scaffold. Replace password sign-in with Better Auth Google sign-in. Match one verified email to a staff-created invitation, or to an email saved on an adult or on a kid's guardian, on first use, then bind the provider identifier. Reject ambiguous or uninvited accounts. Enforce access server-side on every read, mutation and download.
+- Separate accounts, members, families, payers and explicit guardian grants. Require name, contact, joining date, category, default batch and a guardian for kids. Kids have no phone or email of their own; each guardian has theirs. Allow birthday, photo, emergency contact and restricted health notes. Suggest category review around 15–16. Keep sensitive notes off rosters and exports.
 - Owners manage access, schedules, pairings, historical corrections and all financial decisions. Instructors register members and mark assigned sessions today, including eligible visitors. They cannot view balances, confirm renewals or record payments. Clients can only read authorised records.
 - Schedule Monday–Saturday, 05:45–06:45 and 17:00–18:00 Asia/Kolkata. Version schedule edits. Start unmarked, close online to mark remaining scheduled members absent and suppress false absences across batches. Enforce one visit per member per studio date. Closures retain expiry unless an owner extends it.
 - Offer owner dashboards for today's classes, birthdays over seven days, new and returning members, seven consecutive scheduled absences, renewals, collections by method, expenses, capital, operating cash surplus and trends. Use phone bottom navigation and tablet sidebar. Provide in-app notices and manual WhatsApp previews.
@@ -68,9 +68,9 @@ Deliver one bilingual, mobile-first studio app. Staff capture attendance even of
 
 | Package          | Per class | Monthly |
 | ---------------- | --------: | ------: |
-| Senior           |       ₹50 |  ₹1,000 |
-| Junior           |       ₹30 |    ₹800 |
-| Junior siblings  |       ₹60 |  ₹1,400 |
+| Adult            |       ₹50 |  ₹1,000 |
+| Kid              |       ₹30 |    ₹800 |
+| Kid siblings     |       ₹60 |  ₹1,400 |
 | Couple           |       ₹80 |  ₹1,800 |
 | Parent and child |       ₹70 |  ₹1,600 |
 
@@ -83,7 +83,7 @@ Deliver one bilingual, mobile-first studio app. Staff capture attendance even of
 - Use integer paise, balanced double-entry journals, immutable issued snapshots and reasoned reversals. In one transaction check locks, reserve an operation ID, serialize affected billing groups, post adjustments, allocations, document numbers and audit history. Retries return the prior outcome. Reject unbalanced entries and over-allocation.
 - Debit receivables and credit fee income when billing. Record cash or bank against receivables when paid. Allocate oldest first unless overridden. Carry excess as advances. Support refunds, split tenders, opening balances, separate owner capital and drawings, transfers and categorised expenses with private attachments.
 - Start receipts at HYF/2026-27/0001. Reset each April without reusing voided numbers. Keep separate bill numbering. Include static UPI QR on unpaid bills. GST remains off pending effective-dated configuration and accountant review. Require logged owner reopening before changing locked months.
-- Provide April–March matrix with frozen names, junior/senior filters, bill drill-down and paid, partial, due, upcoming and inactive states. Count shared bills once. Export XLSX and PDF for collections, dues, expenses, cash, UPI, capital, operating results, packages, membership, attendance and statements. Filter by period, batch, category, package and method.
+- Provide April–March matrix with frozen names, kid/adult filters, bill drill-down and paid, partial, due, upcoming and inactive states. Count shared bills once. Export XLSX and PDF for collections, dues, expenses, cash, UPI, capital, operating results, packages, membership, attendance and statements. Filter by period, batch, category, package and method.
 
 ### Architecture and recovery
 

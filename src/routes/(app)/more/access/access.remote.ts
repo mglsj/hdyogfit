@@ -30,7 +30,7 @@ export const getPerson = query(uuid, async (userId) => {
 		person,
 		isSelf: userId === actor.userId,
 		otherMembers: members
-			.filter((m) => !person.members.some((g) => g.memberId === m.id))
+			.filter((m) => !person.members.some((g) => g.given && g.memberId === m.id))
 			.map((m) => ({ id: m.id, fullName: m.fullName }))
 	};
 });

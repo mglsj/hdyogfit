@@ -1,9 +1,11 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import { invitation, invitationMember, member, memberGrant, user, userProfile } from '../db/schema';
 import { matchInvitation, normalizeEmail, type LoginRejection } from '#lib/domain/invitations.ts';
+import { isEmail } from '#lib/domain/members.ts';
 import type { Actor, Role } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
+import { reachedBy } from './contacts';
 import { authorize, RuleError } from './errors';
 import { batchIdsForInstructor } from './schedule';
 
@@ -25,7 +27,7 @@ const openInvitations = (email: string) =>
 export async function inviteUser(database: Database, actor: Actor, input: InviteInput) {
 	authorize(actor, 'access.manage');
 	const email = normalizeEmail(input.email);
-	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new RuleError('invalid_email', 'email');
+	if (!isEmail(email)) throw new RuleError('invalid_email', 'email');
 	if (!input.displayName.trim()) throw new RuleError('required', 'displayName');
 	// A member/parent login that can see nobody is useless and confusing.
 	if (input.role === 'client' && input.memberIds.length === 0) {
@@ -37,7 +39,26 @@ export async function inviteUser(database: Database, actor: Actor, input: Invite
 			.select({ id: user.id })
 			.from(user)
 			.where(sql`lower(${user.email}) = ${email}`);
-		if (existingUser) throw new RuleError('already_has_access', 'email');
+		if (existingUser) {
+			// Someone who signed in as a member or parent can still be made staff. If their access
+			// was turned off it stays off until an owner turns it on.
+			const promoted =
+				input.role === 'client'
+					? []
+					: await tx
+							.update(userProfile)
+							.set({ role: input.role, displayName: input.displayName.trim() })
+							.where(and(eq(userProfile.userId, existingUser.id), eq(userProfile.role, 'client')))
+							.returning({ id: userProfile.userId });
+			if (!promoted.length) throw new RuleError('already_has_access', 'email');
+			await audit(tx, actor, {
+				action: 'access.promote',
+				entity: 'user',
+				entityId: existingUser.id,
+				data: { email, role: input.role }
+			});
+			return promoted[0];
+		}
 		const [pending] = await tx
 			.select({ id: invitation.id })
 			.from(invitation)
@@ -80,6 +101,35 @@ export async function revokeInvitation(database: Database, actor: Actor, id: str
 	});
 }
 
+/**
+ * Someone who may sign in without an invitation, or null. Saving an email on a member, or on a
+ * kid's guardian, is the permission: it lasts for as long as the email stays saved.
+ */
+async function memberLogin(db: Db, email: string) {
+	const [found] = await db
+		.select({
+			displayName: sql<string>`coalesce(
+				(select full_name from member where lower(email) = ${normalizeEmail(email)}
+					order by joining_date, full_name limit 1),
+				(select name from member_guardian where lower(email) = ${normalizeEmail(email)}
+					order by name limit 1)
+			)`
+		})
+		.from(member)
+		.where(reachedBy(email))
+		.limit(1);
+	if (!found) return null;
+	// An owner who cancelled their invitation meant to keep them out.
+	const [latest] = await db
+		.select({ revokedAt: invitation.revokedAt })
+		.from(invitation)
+		.where(sql`lower(${invitation.email}) = ${normalizeEmail(email)}`)
+		.orderBy(desc(invitation.createdAt))
+		.limit(1);
+	if (latest?.revokedAt) return null;
+	return found;
+}
+
 /** Before Better Auth creates a user: may this verified email sign up? */
 export async function checkLogin(
 	db: Db,
@@ -87,10 +137,15 @@ export async function checkLogin(
 ): Promise<{ ok: true } | { ok: false; reason: LoginRejection }> {
 	const candidates = await db.select().from(invitation).where(openInvitations(login.email));
 	const match = matchInvitation(login, candidates);
-	return match.ok ? { ok: true } : match;
+	if (match.ok) return { ok: true };
+	if (match.reason === 'not_invited' && (await memberLogin(db, login.email))) return { ok: true };
+	return match;
 }
 
-/** After Better Auth creates the user: bind the invitation, role and grants to them. */
+/**
+ * After Better Auth creates the user: bind the invitation, role and grants to them. Someone
+ * let in by a saved email becomes a client, with nothing to bind.
+ */
 export async function claimInvitation(
 	database: Database,
 	login: { userId: string; email: string }
@@ -102,7 +157,20 @@ export async function claimInvitation(
 			.where(openInvitations(login.email))
 			.for('update');
 		const match = matchInvitation({ email: login.email, emailVerified: true }, candidates);
-		if (!match.ok) throw new RuleError(match.reason);
+		if (!match.ok) {
+			const known = match.reason === 'not_invited' ? await memberLogin(tx, login.email) : null;
+			if (!known) throw new RuleError(match.reason);
+			await tx
+				.insert(userProfile)
+				.values({ userId: login.userId, role: 'client', displayName: known.displayName });
+			await audit(tx, null, {
+				action: 'access.member_login',
+				entity: 'user',
+				entityId: login.userId,
+				data: login
+			});
+			return;
+		}
 		const claimed = candidates.find((c) => c.id === match.invitationId)!;
 
 		await tx
@@ -142,11 +210,27 @@ export async function loadActor(db: Db, userId: string): Promise<Actor | null> {
 	const actor: Actor = { role: profile.role, userId, batchIds: [], memberIds: [] };
 	if (profile.role === 'instructor') actor.batchIds = await batchIdsForInstructor(db, userId);
 	if (profile.role === 'client') {
-		const grants = await db
-			.select({ memberId: memberGrant.memberId })
-			.from(memberGrant)
-			.where(eq(memberGrant.userId, userId));
-		actor.memberIds = grants.map((g) => g.memberId);
+		const visible = await db
+			.select({ id: member.id })
+			.from(member)
+			.where(
+				or(
+					sql`${member.id} in (select ${memberGrant.memberId} from ${memberGrant} where ${memberGrant.userId} = ${userId})`,
+					reachedBy(
+						sql`(select ${user.email} from ${user} where ${user.id} = ${userId} and ${user.emailVerified})`
+					)
+				)
+			);
+		actor.memberIds = visible.map((v) => v.id);
+		if (!visible.length) {
+			// Let in by a saved email that has since been corrected or removed.
+			const [invited] = await db
+				.select({ id: invitation.id })
+				.from(invitation)
+				.where(eq(invitation.acceptedUserId, userId))
+				.limit(1);
+			if (!invited) return null;
+		}
 	}
 	return actor;
 }
@@ -263,7 +347,7 @@ export async function setUserActive(
 /** Everyone with access, what they can see, and invitations not yet claimed. */
 export async function listAccess(db: Db, actor: Actor) {
 	authorize(actor, 'access.manage');
-	const [people, grants, pending] = await Promise.all([
+	const [people, grants, byEmail, pending] = await Promise.all([
 		db
 			.select({
 				userId: userProfile.userId,
@@ -280,6 +364,11 @@ export async function listAccess(db: Db, actor: Actor) {
 			.from(memberGrant)
 			.innerJoin(member, eq(member.id, memberGrant.memberId)),
 		db
+			.select({ userId: user.id, memberId: member.id, fullName: member.fullName })
+			.from(user)
+			.innerJoin(member, reachedBy(sql`${user.email}`))
+			.where(eq(user.emailVerified, true)),
+		db
 			.select({
 				id: invitation.id,
 				email: invitation.email,
@@ -293,7 +382,23 @@ export async function listAccess(db: Db, actor: Actor) {
 	]);
 
 	return {
-		people: people.map((p) => ({ ...p, members: grants.filter((g) => g.userId === p.userId) })),
+		people: people.map((p) => {
+			// Someone can be seen because of a saved email, because an owner gave access, or both.
+			const members = new Map<
+				string,
+				{ memberId: string; fullName: string; byEmail: boolean; given: boolean }
+			>();
+			const add = (rows: typeof grants, how: { byEmail: true } | { given: true }) => {
+				for (const { userId, ...row } of rows) {
+					if (userId !== p.userId) continue;
+					const before = members.get(row.memberId) ?? { ...row, byEmail: false, given: false };
+					members.set(row.memberId, { ...before, ...how });
+				}
+			};
+			add(byEmail, { byEmail: true });
+			add(grants, { given: true });
+			return { ...p, members: [...members.values()] };
+		}),
 		pending
 	};
 }

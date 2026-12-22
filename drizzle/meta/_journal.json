@@ -78,6 +78,13 @@
       "when": 1797938730802,
       "tag": "0010_move_classes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797946726876,
+      "tag": "0011_guardian_contacts",
+      "breakpoints": true
     }
   ]
 }

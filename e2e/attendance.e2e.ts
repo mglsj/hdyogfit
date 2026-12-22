@@ -197,14 +197,14 @@ test('coming without a plan asks for one, and the plan can be changed afterwards
 	await card.getByRole('link', { name: 'Set up plan' }).click();
 	await page.getByRole('radio', { name: 'Pay per class' }).click();
 	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Senior · Pay per class')).toBeVisible();
+	await expect(page.getByText('Adult · Pay per class')).toBeVisible();
 
 	await page.getByRole('link', { name: 'Change plan' }).click();
 	await expect(page.getByRole('radio', { name: 'Pay per class' })).toBeChecked();
 	await expect(page.getByText('1 class fee comes off: ₹50')).toBeVisible();
 	await page.getByRole('radio', { name: 'Monthly' }).click();
 	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByText('Senior · Monthly')).toBeVisible();
+	await expect(page.getByText('Adult · Monthly')).toBeVisible();
 
 	await page.goto(`/finance/payer/member:${memberId}`);
 	await expect(page.getByText('₹1,000').first()).toBeVisible();

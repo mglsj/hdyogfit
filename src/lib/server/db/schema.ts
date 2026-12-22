@@ -112,8 +112,9 @@ export const member = pgTable(
 		id: id(),
 		familyId: uuid('family_id').references(() => family.id, { onDelete: 'set null' }),
 		fullName: text('full_name').notNull(),
-		/** Ten digits, or none. Family members may share one number. */
+		/** Ten digits, or none. Family members may share one number. Kids have only their guardians'. */
 		phone: text('phone'),
+		/** Whoever signs in with this Google account sees this member. */
 		email: text('email'),
 		joiningDate: studioDate('joining_date').notNull(),
 		category: text('category', { enum: ['junior', 'senior'] }).notNull(),
@@ -131,6 +132,10 @@ export const member = pgTable(
 	},
 	(t) => [
 		check('member_category', sql`${t.category} in ('junior','senior')`),
+		check(
+			'member_kid_contact',
+			sql`${t.category} <> 'junior' or (${t.phone} is null and ${t.email} is null)`
+		),
 		index('member_family').on(t.familyId),
 		index('member_batch').on(t.defaultBatchId),
 		index('member_name').on(sql`lower(${t.fullName})`)
@@ -150,7 +155,11 @@ export const memberGuardian = pgTable(
 		}),
 		name: text('name'),
 		phone: text('phone'),
-		relation: text('relation')
+		/** Whoever signs in with this Google account sees the child. */
+		email: text('email'),
+		relation: text('relation'),
+		/** The first is the one to call and message. */
+		position: integer('position').default(0).notNull()
 	},
 	(t) => [
 		index('member_guardian_member').on(t.memberId),

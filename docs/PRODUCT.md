@@ -4,7 +4,7 @@ One studio, roughly 50 members, two owners and one instructor. Start with editab
 
 ## First visit
 
-Staff register a member with name, contact, joining date, category and default batch. Require guardian details for juniors. Allow shared family contacts. Collect optional date of birth, email, photo, gender, address, emergency contact and private notes. Restrict health information. No trials, complimentary plan catalogue or progress tracker in the initial release.
+Staff register a member with name, contact, joining date, category and default batch. Require guardian details for kids; only their guardians have a phone and email. Show owners who has details missing. Allow shared family contacts. Collect optional date of birth, email, photo, gender, address, emergency contact and private notes. Restrict health information. No trials, complimentary plan catalogue or progress tracker in the initial release.
 
 Google sign-in is optional for attendance records. Ask each new user to select English or Hindi and allow changes later. Translate navigation, validation, dates, empty states and communication templates. Start with stock shadcn-svelte and large touch targets.
 
@@ -16,6 +16,6 @@ The finance dashboard shows cash and UPI collections, dues, expenses, operating 
 
 ## Reports and communication
 
-Keep an April–March worksheet with frozen member names, separate junior/senior filters and text for paid, partial, due, upcoming or inactive. Drill through to the original bill. Count a shared bill once in totals. Provide sortable payment, expense, cash, UPI, capital, package, attendance, membership and family statements. Filter by date, batch, category, package and method. Export XLSX and PDF.
+Keep an April–March worksheet with frozen member names, separate kid/adult filters and text for paid, partial, due, upcoming or inactive. Drill through to the original bill. Count a shared bill once in totals. Provide sortable payment, expense, cash, UPI, capital, package, attendance, membership and family statements. Filter by date, batch, category, package and method. Export XLSX and PDF.
 
 Clients see authorised family profiles, attendance, dues, bills, receipts, statements and announcements. In-app reminders cover renewals, payments and closures. Staff can preview bilingual WhatsApp messages for welcomes, birthdays, dues, receipts and schedule changes. Sending is manual.

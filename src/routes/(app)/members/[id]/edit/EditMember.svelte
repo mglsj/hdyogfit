@@ -14,7 +14,6 @@
 
 	const [options, profile] = await Promise.all([getMemberFormOptions(), getMemberProfile(id)]);
 	const member = profile.member;
-	const guardian = member.guardians[0];
 	const form = editMember.for(member.id);
 
 	form.fields.set({
@@ -26,11 +25,14 @@
 		defaultBatchId: member.defaultBatchId ?? '',
 		familyKind: member.familyId ? 'existing' : 'none',
 		familyId: member.familyId ?? '',
-		guardianKind: guardian?.guardianMemberId ? 'member' : guardian ? 'contact' : 'member',
-		guardianMemberId: guardian?.guardianMemberId ?? '',
-		guardianName: guardian?.name ?? '',
-		guardianPhone: guardian?.phone?.replace(/^\+91/, '') ?? '',
-		guardianRelation: guardian?.relation ?? '',
+		guardians: member.guardians.map((g) => ({
+			kind: g.guardianMemberId ? ('member' as const) : ('contact' as const),
+			memberId: g.guardianMemberId ?? '',
+			name: g.name ?? '',
+			phone: g.phone ?? '',
+			email: g.email ?? '',
+			relation: g.relation ?? ''
+		})),
 		dateOfBirth: member.dateOfBirth ?? '',
 		email: member.email ?? '',
 		gender: member.gender ?? '',

@@ -40,19 +40,22 @@
 	<Section title={m.access_can_see()}>
 		{#each person.members as grant (grant.memberId)}
 			<Item.Root variant="outline" class="bg-card">
-				<Item.Content><Item.Title class="text-base">{grant.fullName}</Item.Title></Item.Content>
-				<Item.Actions>
-					<Button
-						variant="destructive"
-						size="icon-lg"
-						aria-label={m.remove()}
-						disabled={busy}
-						onclick={() =>
-							run(() => removeMemberAccess({ userId: person.userId, memberId: grant.memberId }))}
-					>
-						<X aria-hidden="true" />
-					</Button>
-				</Item.Actions>
+				<Item.Content>
+					<Item.Title class="text-base">{grant.fullName}</Item.Title>
+					{#if grant.byEmail}<Item.Description>{m.access_by_email()}</Item.Description>{/if}
+				</Item.Content>
+				{#if grant.given}<Item.Actions>
+						<Button
+							variant="destructive"
+							size="icon-lg"
+							aria-label={m.remove()}
+							disabled={busy}
+							onclick={() =>
+								run(() => removeMemberAccess({ userId: person.userId, memberId: grant.memberId }))}
+						>
+							<X aria-hidden="true" />
+						</Button>
+					</Item.Actions>{/if}
 			</Item.Root>
 		{:else}
 			<p class="rounded-xl border p-4 text-muted-foreground">{m.access_sees_nobody()}</p>

@@ -47,6 +47,7 @@ beforeEach(async () => {
 			...base,
 			fullName: 'Arjun Mehta',
 			category: 'junior',
+			phone: null,
 			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
 		})
 	).id;

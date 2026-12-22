@@ -66,7 +66,7 @@
 				)}
 		/>
 	</div>
-	<Button variant="ghost" class="mt-6 self-start text-destructive" onclick={() => (voiding = true)}>
+	<Button variant="destructive" size="lg" class="mt-6 self-start" onclick={() => (voiding = true)}>
 		{m.doc_void()}
 	</Button>
 {/if}

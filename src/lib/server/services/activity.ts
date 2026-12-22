@@ -63,9 +63,11 @@ const actions = {
 		'access.invite',
 		'access.revoke_invite',
 		'access.claim',
+		'access.member_login',
 		'access.grant',
 		'access.ungrant',
 		'access.enable',
+		'access.promote',
 		'access.disable'
 	],
 	settings: [

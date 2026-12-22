@@ -2,9 +2,9 @@
 
 | Package          | Per class | Monthly |
 | ---------------- | --------: | ------: |
-| Senior           |       ₹50 |  ₹1,000 |
-| Junior           |       ₹30 |    ₹800 |
-| Junior siblings  |       ₹60 |  ₹1,400 |
+| Adult            |       ₹50 |  ₹1,000 |
+| Kid              |       ₹30 |    ₹800 |
+| Kid siblings     |       ₹60 |  ₹1,400 |
 | Couple           |       ₹80 |  ₹1,800 |
 | Parent and child |       ₹70 |  ₹1,600 |
 

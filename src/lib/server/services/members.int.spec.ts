@@ -7,11 +7,13 @@ import {
 	getMember,
 	listFamilies,
 	listMembers,
+	listMissingDetails,
 	registerMember,
 	setMemberStatus,
 	updateMember,
 	type RegisterMemberInput
 } from './members';
+import { partyPhone } from './parties';
 import { createBatch } from './schedule';
 import { seedPackages } from './packages';
 import { createMembership } from './memberships';
@@ -79,6 +81,7 @@ describe('members service', () => {
 			senior({
 				fullName: 'Kabir Verma',
 				category: 'junior',
+				phone: null,
 				gender: 'male',
 				defaultBatchId: eveningId,
 				guardians: [{ guardianMemberId: parent.id, relation: 'mother' }]
@@ -98,6 +101,23 @@ describe('members service', () => {
 		const filter = { batchId: eveningId, category: 'junior', gender: 'male' } as const;
 		expect(await ids({ ...filter, search: '43210' })).toEqual([child.id]);
 		expect(await ids({ ...filter, search: 'Asha' })).toEqual([]);
+	});
+
+	it('finds a kid by the number of any of their guardians', async () => {
+		const parent = (name: string, phone: string) => ({ name, phone, relation: 'parent' });
+		const kid = await registerMember(
+			database,
+			owner,
+			senior({
+				fullName: 'Ravi Rao',
+				category: 'junior',
+				phone: null,
+				guardians: [parent('Anil Rao', '9444444444'), parent('Sunita Rao', '9555555555')]
+			})
+		);
+		for (const search of ['9444444444', '9555555555']) {
+			expect(await listMembers(database.db, owner, { search })).toMatchObject([{ id: kid.id }]);
+		}
 	});
 
 	it('matches family and individual payers until their bills are fully settled', async () => {
@@ -165,9 +185,9 @@ describe('members service', () => {
 	});
 
 	it('refuses a junior without a guardian', async () => {
-		await expect(registerMember(database, owner, senior({ category: 'junior' }))).rejects.toEqual(
-			new RuleError('guardian_required', 'guardians')
-		);
+		await expect(
+			registerMember(database, owner, senior({ category: 'junior', phone: null }))
+		).rejects.toEqual(new RuleError('guardian_required', 'guardians'));
 	});
 
 	it('links a child to a parent member in the same family', async () => {
@@ -179,6 +199,7 @@ describe('members service', () => {
 			senior({
 				fullName: 'Kabir Verma',
 				category: 'junior',
+				phone: null,
 				defaultBatchId: eveningId,
 				family: { kind: 'existing', familyId: parentRecord!.familyId! },
 				guardians: [{ guardianMemberId: parent.id, relation: 'mother' }]
@@ -265,6 +286,7 @@ describe('members service: scope and guardian rules', () => {
 		senior({
 			fullName: 'Kabir Verma',
 			category: 'junior',
+			phone: null,
 			family: { kind: 'none' },
 			guardians: [{ guardianMemberId, relation: 'mother' }],
 			...overrides
@@ -286,24 +308,38 @@ describe('members service: scope and guardian rules', () => {
 		).rejects.toEqual(new RuleError('family_not_found', 'familyId'));
 	});
 
+	it('keeps an adult an adult while a kid depends on them as guardian', async () => {
+		const parent = await registerMember(database, owner, senior());
+		const kid = await registerMember(database, owner, child(parent.id));
+		const other = await registerMember(database, owner, senior({ fullName: 'Other Parent' }));
+		const asKid = child(other.id, { fullName: 'Asha Verma' });
+		await expect(updateMember(database, owner, parent.id, asKid)).rejects.toEqual(
+			new RuleError('still_a_guardian', 'category')
+		);
+		expect((await getMember(database.db, owner, parent.id))!.phone).toBeTruthy();
+		// Once the kid has someone else, they can be changed.
+		await updateMember(database, owner, kid.id, child(other.id));
+		await updateMember(database, owner, parent.id, asKid);
+	});
+
 	it('accepts only another senior member as a guardian', async () => {
 		const parent = await registerMember(database, owner, senior());
 		const kid = await registerMember(database, owner, child(parent.id));
 
 		await expect(
 			registerMember(database, owner, child(kid.id, { fullName: 'Sibling' }))
-		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardianMemberId'));
+		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardians'));
 		await expect(updateMember(database, owner, kid.id, child(kid.id))).rejects.toEqual(
-			new RuleError('guardian_not_eligible', 'guardianMemberId')
+			new RuleError('guardian_not_eligible', 'guardians')
 		);
 		await expect(
 			registerMember(database, owner, child(crypto.randomUUID(), { fullName: 'Nobody' }))
-		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardianMemberId'));
+		).rejects.toEqual(new RuleError('guardian_not_eligible', 'guardians'));
 	});
 
 	it('hides a guardian’s phone from someone who cannot see that guardian', async () => {
 		const parent = await registerMember(database, owner, senior({ phone: '9111111111' }));
-		const kid = await registerMember(database, owner, child(parent.id, { phone: '9222222222' }));
+		const kid = await registerMember(database, owner, child(parent.id));
 		const otherParent: Actor = { ...owner, role: 'client', memberIds: [kid.id] };
 
 		const seen = await getMember(database.db, otherParent, kid.id);
@@ -312,6 +348,65 @@ describe('members service: scope and guardian rules', () => {
 		);
 		const ownerView = await getMember(database.db, owner, kid.id);
 		expect(ownerView?.guardians[0].guardianMember?.phone).toBe('9111111111');
+	});
+
+	it('keeps every guardian in order, with the first reachable one as the contact', async () => {
+		const guardians = [
+			{ name: 'Ravi Verma', phone: '9111111111', email: 'Ravi@Example.com', relation: 'father' },
+			{ name: 'Asha Verma', phone: '9222222222', relation: 'mother' }
+		];
+		const kid = await registerMember(
+			database,
+			owner,
+			child('', { guardians, family: { kind: 'new', name: 'Verma' } })
+		);
+		const saved = await getMember(database.db, owner, kid.id);
+		expect(saved?.guardians).toMatchObject([
+			{ name: 'Ravi Verma', phone: '9111111111', email: 'ravi@example.com' },
+			{ name: 'Asha Verma', phone: '9222222222', email: null }
+		]);
+		expect(await partyPhone(database.db, `member:${kid.id}`)).toBe('9111111111');
+		expect(await partyPhone(database.db, `family:${saved!.familyId!}`)).toBe('9111111111');
+		const found = await listMembers(database.db, owner, { search: '91111' });
+		expect(found.map((m) => m.id)).toEqual([kid.id]);
+
+		await updateMember(database, owner, kid.id, child('', { guardians: guardians.toReversed() }));
+		expect(await partyPhone(database.db, `member:${kid.id}`)).toBe('9222222222');
+		// Other families' guardians don't see each other's email.
+		const relative: Actor = { ...owner, role: 'client', memberIds: [kid.id] };
+		const seen = await getMember(database.db, relative, kid.id);
+		expect(seen?.guardians.map((g) => g.email)).toEqual([null, null]);
+	});
+
+	it('refuses a kid’s own number or email, and a half-typed guardian email', async () => {
+		const parent = await registerMember(database, owner, senior());
+		const refused = (extra: Partial<RegisterMemberInput>, code: string, field: string) =>
+			expect(registerMember(database, owner, child(parent.id, extra))).rejects.toEqual(
+				new RuleError(code, field)
+			);
+		await refused({ phone: '9333333333' }, 'kid_contact', 'phone');
+		await refused({ email: 'kabir@example.com' }, 'kid_contact', 'email');
+		const guardian = { name: 'Ravi', phone: '9111111111', email: 'ravi@' };
+		await refused({ guardians: [guardian] }, 'invalid_email', 'guardians');
+	});
+
+	it('lists what each active person is missing, for owners only', async () => {
+		const parent = await registerMember(database, owner, senior({ email: 'asha@example.com' }));
+		const kid = await registerMember(
+			database,
+			owner,
+			child(parent.id, { gender: 'male', dateOfBirth: '2015-01-01' })
+		);
+		const left = await registerMember(database, owner, senior({ fullName: 'Left Already' }));
+		await setMemberStatus(database, owner, left.id, 'inactive');
+		const missing = await listMissingDetails(database.db, owner, { status: 'active' });
+		expect(missing.map(({ id, missing }) => ({ id, missing }))).toEqual([
+			{ id: parent.id, missing: ['emergency', 'dateOfBirth', 'gender', 'address'] },
+			{ id: kid.id, missing: ['address'] }
+		]);
+		await expect(
+			listMissingDetails(database.db, instructor, { status: 'active' })
+		).rejects.toBeInstanceOf(ForbiddenError);
 	});
 
 	it('refuses to edit a member that does not exist', async () => {

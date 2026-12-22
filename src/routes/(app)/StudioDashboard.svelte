@@ -28,10 +28,12 @@
 				: m.birthday_in_days({ days });
 </script>
 
-<Button href="/members/new" size="xl" class="mb-6 w-full">
-	<UserPlus aria-hidden="true" data-icon="inline-start" />
-	{m.home_add_member()}
-</Button>
+{#if owner}
+	<Button href="/members/new" size="xl" class="mb-6 w-full">
+		<UserPlus aria-hidden="true" data-icon="inline-start" />
+		{m.home_add_member()}
+	</Button>
+{/if}
 
 <PageBoundary>
 	{#snippet skeleton()}
@@ -84,7 +86,7 @@
 
 		<Section title={m.home_birthdays()}>
 			{#each staff.birthdays as member (member.id)}
-				<MemberRow {member} detail={formatDayMonth(member.dateOfBirth!)}>
+				<MemberRow {member} link={owner} detail={formatDayMonth(`2000-${member.birthday}`)}>
 					{#snippet trailing()}
 						<Badge variant={member.inDays === 0 ? 'default' : 'secondary'}>
 							<Cake aria-hidden="true" />
@@ -106,6 +108,7 @@
 				{#each staff.returning as member (member.id)}
 					<MemberRow
 						{member}
+						link={owner}
 						detail={m.home_back_after({
 							date: formatDate(member.backOn, { year: undefined }),
 							last: formatDate(member.lastBefore)
@@ -118,7 +121,11 @@
 		{#if staff.newMembers.length}
 			<Section title={m.home_new_members()}>
 				{#each staff.newMembers as member (member.id)}
-					<MemberRow {member} detail={m.joined_on({ date: formatDate(member.joinedOn) })} />
+					<MemberRow
+						{member}
+						link={owner}
+						detail={m.joined_on({ date: formatDate(member.joinedOn) })}
+					/>
 				{/each}
 			</Section>
 		{/if}

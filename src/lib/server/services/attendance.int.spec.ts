@@ -73,6 +73,7 @@ beforeEach(async () => {
 			...base,
 			fullName: 'Arjun Mehta',
 			category: 'junior',
+			phone: null,
 			defaultBatchId: eveningId,
 			guardians: [{ guardianMemberId: parentId, relation: 'mother' }]
 		})

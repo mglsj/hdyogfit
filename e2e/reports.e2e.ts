@@ -49,14 +49,14 @@ test('an owner finds a payment in the register and exports it as Excel and PDF',
 	expect(pdf.bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
 });
 
-test('an owner opens the fee sheet, filters juniors and exports it', async ({ page }) => {
+test('an owner opens the fee sheet, filters kids and exports it', async ({ page }) => {
 	await signIn(page, 'owner');
 	await page.goto('/finance/reports');
 	await page.getByRole('link', { name: /Fee sheet/ }).click();
 	await expect(page.getByRole('heading', { name: 'Fee sheet' })).toBeVisible();
 	await expect(page.getByText(/^Year \d{4}-\d{2}$/)).toBeVisible();
 
-	await page.getByRole('radio', { name: 'Junior' }).click();
+	await page.getByRole('radio', { name: 'Kids' }).click();
 	await expect(page).toHaveURL(/group=junior/);
 	const excel = await download(page, 'Excel');
 	expect(excel.name).toMatch(/^fee-sheet-\d{4}-\d{2}-junior\.xlsx$/);

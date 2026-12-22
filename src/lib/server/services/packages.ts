@@ -11,24 +11,24 @@ import { authorize, RuleError } from './errors';
 const STUDIO_PACKAGES = [
 	{
 		id: 'senior',
-		nameEn: 'Senior',
-		nameHi: 'सीनियर',
+		nameEn: 'Adult',
+		nameHi: 'बड़े',
 		composition: ['senior'],
 		perClass: 50,
 		monthly: 1000
 	},
 	{
 		id: 'junior',
-		nameEn: 'Junior',
-		nameHi: 'जूनियर',
+		nameEn: 'Kid',
+		nameHi: 'बच्चा',
 		composition: ['junior'],
 		perClass: 30,
 		monthly: 800
 	},
 	{
 		id: 'junior_siblings',
-		nameEn: 'Junior siblings',
-		nameHi: 'जूनियर भाई-बहन',
+		nameEn: 'Kid siblings',
+		nameHi: 'बच्चे (भाई-बहन)',
 		composition: ['junior', 'junior'],
 		perClass: 60,
 		monthly: 1400

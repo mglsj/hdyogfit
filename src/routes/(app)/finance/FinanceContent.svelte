@@ -225,7 +225,11 @@
 				<div class="ml-auto flex items-center gap-2">
 					<span class="font-semibold tabular-nums">{formatRupees(e.amountPaise)}</span>
 					{#if !e.reversedAt && !data.locked}
-						<Button variant="ghost" size="sm" onclick={() => ((undoing = e.id), (undoOpen = true))}>
+						<Button
+							variant="destructive"
+							size="sm"
+							onclick={() => ((undoing = e.id), (undoOpen = true))}
+						>
 							{m.money_undo()}
 						</Button>
 					{/if}

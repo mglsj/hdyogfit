@@ -88,7 +88,6 @@ async function seedDemo(database: Database) {
 				},
 				{
 					fullName: 'Kabir Demo',
-					phone: '+919000000001',
 					joiningDate: '2026-04-02',
 					category: 'junior',
 					defaultBatchId: evening,

@@ -7,13 +7,16 @@ export type GuardianDraft = {
 	guardianMemberId?: string | null;
 	name?: string | null;
 	phone?: string | null;
+	/** Whoever signs in with it sees the child. */
+	email?: string | null;
 	relation?: string | null;
 };
 
 export type MemberDraft = {
 	fullName: string;
-	/** Optional: some people never gave one. */
+	/** Optional: some people never gave one. Kids can't have one; their guardians do. */
 	phone?: string | null;
+	email?: string | null;
 	joiningDate: StudioDate;
 	category: Category;
 	defaultBatchId: string;
@@ -21,8 +24,15 @@ export type MemberDraft = {
 };
 
 export type MemberIssue = {
-	field: 'fullName' | 'phone' | 'joiningDate' | 'category' | 'defaultBatchId' | 'guardians';
-	code: 'required' | 'invalid_phone' | 'guardian_required' | 'guardian_incomplete';
+	field:
+		'fullName' | 'phone' | 'email' | 'joiningDate' | 'category' | 'defaultBatchId' | 'guardians';
+	code:
+		| 'required'
+		| 'invalid_phone'
+		| 'invalid_email'
+		| 'kid_contact'
+		| 'guardian_required'
+		| 'guardian_incomplete';
 };
 
 /** Indian mobile numbers are kept as just their ten digits; anything else is null. */
@@ -32,6 +42,9 @@ export function normalizePhone(input: string): string | null {
 	if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
 	return /^[6-9]\d{9}$/.test(digits) ? digits : null;
 }
+
+/** An email decides who can sign in, so a half-typed one is refused. */
+export const isEmail = (input: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.trim());
 
 function isCompleteGuardian(g: GuardianDraft): boolean {
 	if (g.guardianMemberId) return true;
@@ -45,14 +58,21 @@ export function memberIssues(draft: MemberDraft): MemberIssue[] {
 	if (draft.phone?.trim() && !normalizePhone(draft.phone)) {
 		issues.push({ field: 'phone', code: 'invalid_phone' });
 	}
+	if (draft.email?.trim() && !isEmail(draft.email)) {
+		issues.push({ field: 'email', code: 'invalid_email' });
+	}
 	if (!draft.joiningDate) issues.push({ field: 'joiningDate', code: 'required' });
 	if (!draft.defaultBatchId) issues.push({ field: 'defaultBatchId', code: 'required' });
 
 	if (draft.category === 'junior') {
+		if (draft.phone?.trim()) issues.push({ field: 'phone', code: 'kid_contact' });
+		if (draft.email?.trim()) issues.push({ field: 'email', code: 'kid_contact' });
 		if (draft.guardians.length === 0) {
 			issues.push({ field: 'guardians', code: 'guardian_required' });
 		} else if (!draft.guardians.every(isCompleteGuardian)) {
 			issues.push({ field: 'guardians', code: 'guardian_incomplete' });
+		} else if (draft.guardians.some((g) => g.email?.trim() && !isEmail(g.email))) {
+			issues.push({ field: 'guardians', code: 'invalid_email' });
 		}
 	}
 	return issues;
@@ -66,7 +86,44 @@ export function ageOn(dateOfBirth: StudioDate, date: StudioDate): number {
 	return y - by - (hadBirthday ? 0 : 1);
 }
 
-/** Juniors aged 15–16 should be reviewed by an owner. Category never changes automatically. */
+export const MISSING_DETAILS = [
+	'phone',
+	'email',
+	'emergency',
+	'dateOfBirth',
+	'gender',
+	'address'
+] as const;
+export type MissingDetail = (typeof MISSING_DETAILS)[number];
+
+/**
+ * What nobody has filled in yet. For kids, `phone` and `email` mean a guardian's, and the
+ * guardians are the emergency contact.
+ */
+export function missingDetails(member: {
+	category: Category;
+	phone: string | null;
+	email: string | null;
+	emergencyPhone: string | null;
+	dateOfBirth: StudioDate | null;
+	gender: string | null;
+	address: string | null;
+	guardians: { phone: string | null; email: string | null }[];
+}): MissingDetail[] {
+	const kid = member.category === 'junior';
+	const contacts = kid ? member.guardians : [member];
+	const has: Record<MissingDetail, boolean> = {
+		phone: contacts.some((c) => c.phone),
+		email: contacts.some((c) => c.email),
+		emergency: kid || Boolean(member.emergencyPhone),
+		dateOfBirth: Boolean(member.dateOfBirth),
+		gender: Boolean(member.gender),
+		address: Boolean(member.address?.trim())
+	};
+	return MISSING_DETAILS.filter((detail) => !has[detail]);
+}
+
+/** Kids aged 15–16 should be reviewed by an owner. Category never changes automatically. */
 export function categoryReviewDue(
 	member: { category: Category; dateOfBirth: StudioDate | null },
 	today: StudioDate

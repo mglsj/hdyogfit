@@ -4,6 +4,7 @@ import {
 	categoryReviewDue,
 	daysUntilBirthday,
 	memberIssues,
+	missingDetails,
 	normalizePhone,
 	type MemberDraft
 } from './members';
@@ -33,7 +34,7 @@ describe('memberIssues', () => {
 	});
 
 	it('requires a guardian for a junior', () => {
-		const junior: MemberDraft = { ...senior, category: 'junior' };
+		const junior: MemberDraft = { ...senior, category: 'junior', phone: null };
 		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_required' }]);
 	});
 
@@ -41,11 +42,13 @@ describe('memberIssues', () => {
 		const viaMember: MemberDraft = {
 			...senior,
 			category: 'junior',
+			phone: null,
 			guardians: [{ guardianMemberId: 'm-parent', relation: 'mother' }]
 		};
 		const viaContact: MemberDraft = {
 			...senior,
 			category: 'junior',
+			phone: null,
 			guardians: [{ name: 'Ravi Verma', phone: '+91 98765 00000', relation: 'father' }]
 		};
 		expect(memberIssues(viaMember)).toEqual([]);
@@ -53,8 +56,49 @@ describe('memberIssues', () => {
 	});
 
 	it('rejects a guardian with neither a linked member nor contact details', () => {
-		const junior: MemberDraft = { ...senior, category: 'junior', guardians: [{ name: 'Ravi' }] };
+		const junior: MemberDraft = {
+			...senior,
+			category: 'junior',
+			phone: null,
+			guardians: [{ name: 'Ravi' }]
+		};
 		expect(memberIssues(junior)).toEqual([{ field: 'guardians', code: 'guardian_incomplete' }]);
+	});
+});
+
+describe('missingDetails', () => {
+	const blank = {
+		phone: null,
+		email: null,
+		emergencyPhone: null,
+		dateOfBirth: null,
+		gender: null,
+		address: ' ',
+		guardians: []
+	};
+
+	it('names everything an adult has not given', () => {
+		expect(missingDetails({ ...blank, category: 'senior' })).toEqual([
+			'phone',
+			'email',
+			'emergency',
+			'dateOfBirth',
+			'gender',
+			'address'
+		]);
+	});
+
+	it('looks to any of a kid’s guardians for the phone and email', () => {
+		const kid = {
+			...blank,
+			category: 'junior' as const,
+			dateOfBirth: '2015-01-01',
+			gender: 'male'
+		};
+		const father = { phone: '9111111111', email: null };
+		const mother = { phone: null, email: 'asha@example.com' };
+		expect(missingDetails({ ...kid, guardians: [father] })).toEqual(['email', 'address']);
+		expect(missingDetails({ ...kid, guardians: [father, mother] })).toEqual(['address']);
 	});
 });
 

@@ -10,7 +10,7 @@ import { classesWithMarking } from './attendance';
 import { upcomingRenewals } from './attention';
 import { authorize } from './errors';
 import { moneySummary } from './finance';
-import { listMembers } from './members';
+import { membersForHome } from './members';
 import { cashByMonth } from './reports';
 
 /** A month or more without coming, then back this week. */
@@ -26,9 +26,9 @@ const RENEWAL_PLANNING_DAYS = 30;
 export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 	const weekAgo = addDays(today, -WEEK);
 	const weekAhead = addDays(today, WEEK);
-	const [classes, members, changes] = await Promise.all([
+	const [classes, active, changes] = await Promise.all([
 		classesWithMarking(db, today),
-		listMembers(db, actor, {}),
+		membersForHome(db, actor),
 		db
 			.select({
 				id: calendarException.id,
@@ -46,7 +46,6 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 			.where(and(gte(calendarException.date, today), lte(calendarException.date, weekAhead)))
 			.orderBy(asc(calendarException.date))
 	]);
-	const active = members.filter((m) => m.status === 'active');
 	const sees = (batchId: string | null) =>
 		actor.role === 'owner' || batchId === null || actor.batchIds.includes(batchId);
 	const visibleClasses = classes.filter((c) => sees(c.batchId));
@@ -75,6 +74,15 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 		: [];
 	const visitOf = new Map(visits.map((v) => [v.memberId, v]));
 
+	// Teachers get this too, so it holds only what the page shows, never the whole record.
+	const card = (m: (typeof active)[number]) => ({
+		id: m.id,
+		fullName: m.fullName,
+		category: m.category,
+		gender: m.gender,
+		status: m.status
+	});
+
 	return {
 		classes: visibleClasses.map((c) => ({
 			...c,
@@ -82,18 +90,31 @@ export async function studioOverview(db: Db, actor: Actor, today: StudioDate) {
 		})),
 		birthdays: active
 			.filter((m) => m.dateOfBirth)
-			.map((m) => ({ ...m, inDays: daysUntilBirthday(m.dateOfBirth!, today) }))
+			.map((m) => ({
+				...card(m),
+				/** Month and day only: "06-17". */
+				birthday: m.dateOfBirth!.slice(5),
+				inDays: daysUntilBirthday(m.dateOfBirth!, today)
+			}))
 			.filter((m) => m.inDays <= WEEK)
 			.sort((a, b) => a.inDays - b.inDays),
-		newMembers: active.filter((m) => m.joinedOn >= monthAgo),
+		newMembers: active
+			.filter((m) => m.joinedOn >= monthAgo)
+			.map((m) => ({ ...card(m), joinedOn: m.joinedOn })),
 		returning: active.flatMap((m) => {
 			const v = visitOf.get(m.id);
 			if (!v?.backOn || !v.lastBefore) return [];
 			if (v.lastBefore > addDays(v.backOn, -AWAY_DAYS)) return [];
-			return [{ ...m, backOn: v.backOn, lastBefore: v.lastBefore }];
+			return [{ ...card(m), backOn: v.backOn, lastBefore: v.lastBefore }];
 		}),
 		calendarChanges: changes.filter((c) => sees(c.batchId)),
-		categoryReview: active.filter((m) => categoryReviewDue(m, today))
+		// Changing someone's category is the owners' job.
+		categoryReview:
+			actor.role === 'owner'
+				? active
+						.filter((m) => categoryReviewDue(m, today))
+						.map((m) => ({ ...card(m), batchName: m.batchName }))
+				: []
 	};
 }
 

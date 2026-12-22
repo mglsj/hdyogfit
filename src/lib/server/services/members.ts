@@ -13,12 +13,14 @@ import {
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import {
 	memberIssues,
+	missingDetails,
 	normalizePhone,
 	type Category,
 	type GuardianDraft
 } from '#lib/domain/members.ts';
 import { can, type Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
+import { hasPhoneLike } from './contacts';
 import { authorize, ForbiddenError, RuleError } from './errors';
 
 export type FamilyChoice =
@@ -84,6 +86,15 @@ async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId
 	if (chosen.eligibility !== 'all' && chosen.eligibility !== input.category) {
 		throw new RuleError('batch_not_eligible', 'defaultBatchId');
 	}
+	if (selfId && input.category === 'junior') {
+		// Kids have no number or email, so whoever depends on this one would lose theirs.
+		const [ward] = await tx
+			.select({ id: memberGuardian.memberId })
+			.from(memberGuardian)
+			.where(eq(memberGuardian.guardianMemberId, selfId))
+			.limit(1);
+		if (ward) throw new RuleError('still_a_guardian', 'category');
+	}
 	if (input.emergencyPhone?.trim() && !normalizePhone(input.emergencyPhone)) {
 		throw new RuleError('invalid_phone', 'emergencyPhone');
 	}
@@ -96,7 +107,7 @@ async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId
 			.where(eq(member.id, guardian.guardianMemberId));
 		const eligible =
 			linked && linked.id !== selfId && linked.category === 'senior' && canSee(actor, linked);
-		if (!eligible) throw new RuleError('guardian_not_eligible', 'guardianMemberId');
+		if (!eligible) throw new RuleError('guardian_not_eligible', 'guardians');
 	}
 
 	if (input.family.kind === 'existing') {
@@ -143,11 +154,14 @@ async function writeGuardians(tx: Db, memberId: string, guardians: GuardianDraft
 	await tx.delete(memberGuardian).where(eq(memberGuardian.memberId, memberId));
 	if (guardians.length === 0) return;
 	await tx.insert(memberGuardian).values(
-		guardians.map((g) => ({
+		guardians.map((g, position) => ({
 			memberId,
 			guardianMemberId: g.guardianMemberId || null,
-			name: blankToNull(g.name),
-			phone: g.phone?.trim() ? normalizePhone(g.phone) : null,
+			// A guardian who is a member keeps their details on their own record.
+			name: g.guardianMemberId ? null : blankToNull(g.name),
+			phone: !g.guardianMemberId && g.phone?.trim() ? normalizePhone(g.phone) : null,
+			email: g.guardianMemberId ? null : (blankToNull(g.email)?.toLowerCase() ?? null),
+			position,
 			relation: blankToNull(g.relation)
 		}))
 	);
@@ -269,14 +283,27 @@ export async function listMembers(
 		conditions.push(
 			or(
 				ilike(member.fullName, `%${search}%`),
-				digits.length >= 3 ? ilike(member.phone, `%${digits}%`) : undefined
+				digits.length >= 3 ? hasPhoneLike(digits) : undefined
 			)
 		);
 	}
 	if (filter.batchId) conditions.push(eq(member.defaultBatchId, filter.batchId));
 	if (filter.category) conditions.push(eq(member.category, filter.category));
 	if (filter.familyId) conditions.push(eq(member.familyId, filter.familyId));
+	return selectMembers(db, and(...conditions));
+}
 
+/** The people a staff member's home page is about: everyone, or a teacher's own batches. */
+export async function membersForHome(db: Db, actor: Actor) {
+	if (actor.role !== 'instructor') return listMembers(db, actor, { status: 'active' });
+	if (!actor.batchIds.length) return [];
+	return selectMembers(
+		db,
+		and(eq(member.status, 'active'), inArray(member.defaultBatchId, actor.batchIds))
+	);
+}
+
+function selectMembers(db: Db, where: SQL | undefined) {
 	return db
 		.select({
 			id: member.id,
@@ -295,8 +322,36 @@ export async function listMembers(
 		.from(member)
 		.leftJoin(family, eq(family.id, member.familyId))
 		.leftJoin(batch, eq(batch.id, member.defaultBatchId))
-		.where(and(...conditions))
+		.where(where)
 		.orderBy(asc(sql`lower(${member.fullName})`));
+}
+
+/** Everyone with something still to fill in, and what. */
+export async function listMissingDetails(
+	db: Db,
+	actor: Actor,
+	filter: { status: 'active' | 'inactive' }
+) {
+	authorize(actor, 'member.edit');
+	const people = await db.query.member.findMany({
+		where: eq(member.status, filter.status),
+		orderBy: asc(sql`lower(${member.fullName})`),
+		with: {
+			guardians: { with: { guardianMember: { columns: { phone: true, email: true } } } }
+		}
+	});
+	return people
+		.map((person) => ({
+			id: person.id,
+			fullName: person.fullName,
+			category: person.category,
+			gender: person.gender,
+			missing: missingDetails({
+				...person,
+				guardians: person.guardians.map((g) => g.guardianMember ?? g)
+			})
+		}))
+		.filter((person) => person.missing.length > 0);
 }
 
 /** One member with family, batch and guardians, or null if missing or out of scope. */
@@ -307,9 +362,10 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 			family: true,
 			defaultBatch: true,
 			guardians: {
+				orderBy: asc(memberGuardian.position),
 				with: {
 					guardianMember: {
-						columns: { id: true, fullName: true, phone: true, defaultBatchId: true }
+						columns: { id: true, fullName: true, phone: true, email: true, defaultBatchId: true }
 					}
 				}
 			}
@@ -321,10 +377,12 @@ export async function getMember(db: Db, actor: Actor, id: string) {
 	// who can see the child: only people who can see the guardian themselves get the phone.
 	const guardians = found.guardians.map(({ guardianMember, ...link }) => ({
 		...link,
+		email: can(actor, 'member.edit') ? link.email : null,
 		guardianMember: guardianMember && {
 			id: guardianMember.id,
 			fullName: guardianMember.fullName,
-			phone: canSee(actor, guardianMember) ? guardianMember.phone : null
+			phone: canSee(actor, guardianMember) ? guardianMember.phone : null,
+			email: canSee(actor, guardianMember) ? guardianMember.email : null
 		}
 	}));
 

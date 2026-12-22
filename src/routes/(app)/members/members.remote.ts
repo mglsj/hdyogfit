@@ -8,6 +8,7 @@ import {
 	getFamily,
 	getMember,
 	listMembers,
+	listMissingDetails,
 	memberFormChoices,
 	registerMember,
 	setMemberStatus,
@@ -63,6 +64,12 @@ export const getMemberProfile = query(v.pipe(v.string(), v.uuid()), async (id) =
 	};
 });
 
+/** People whose record still has gaps, for the owner to fill in. */
+export const getMissingDetails = query(
+	v.object({ status: v.picklist(['active', 'inactive']) }),
+	async (filter) => guard(() => listMissingDetails(db, requireActor(), filter))
+);
+
 export const getFamilyProfile = query(v.pipe(v.string(), v.uuid()), async (id) => {
 	const actor = requireActor();
 	const found = await getFamily(db, actor, id);
@@ -92,11 +99,19 @@ const memberForm = v.object({
 	familyKind: v.optional(v.picklist(['none', 'new', 'existing']), 'none'),
 	familyId: optionalText,
 	familyName: optionalText,
-	guardianKind: v.optional(v.picklist(['member', 'contact']), 'member'),
-	guardianMemberId: optionalText,
-	guardianName: optionalText,
-	guardianPhone: optionalText,
-	guardianRelation: optionalText,
+	guardians: v.optional(
+		v.array(
+			v.object({
+				kind: v.optional(v.picklist(['member', 'contact']), 'member'),
+				memberId: optionalText,
+				name: optionalText,
+				phone: optionalText,
+				email: optionalText,
+				relation: optionalText
+			})
+		),
+		[]
+	),
 	dateOfBirth: optionalText,
 	email: optionalText,
 	gender: optionalText,
@@ -110,7 +125,7 @@ const memberForm = v.object({
 
 type MemberForm = v.InferOutput<typeof memberForm>;
 
-/** Service rule fields that are named differently on the form; `guardians` stays form-level. */
+/** Service rule fields that are named differently on the form. */
 const memberIssues = (issue: unknown) => formIssues(issue, memberForm, { family: 'familyName' });
 
 /** Turns the flat form into the service's shape. */
@@ -122,17 +137,14 @@ function toInput(data: MemberForm): RegisterMemberInput {
 				? { kind: 'existing', familyId: data.familyId }
 				: { kind: 'none' };
 
-	const hasGuardian =
-		data.guardianKind === 'member'
-			? Boolean(data.guardianMemberId)
-			: Boolean(data.guardianName || data.guardianPhone);
-	const guardians = hasGuardian
-		? [
-				data.guardianKind === 'member'
-					? { guardianMemberId: data.guardianMemberId, relation: data.guardianRelation }
-					: { name: data.guardianName, phone: data.guardianPhone, relation: data.guardianRelation }
-			]
-		: [];
+	const kid = data.category === 'junior';
+	const guardians = data.guardians
+		.filter((g) => (g.kind === 'member' ? g.memberId : g.name || g.phone || g.email))
+		.map((g) =>
+			g.kind === 'member'
+				? { guardianMemberId: g.memberId, relation: g.relation }
+				: { name: g.name, phone: g.phone, email: g.email, relation: g.relation }
+		);
 
 	const gender = ['female', 'male', 'other'].includes(data.gender)
 		? (data.gender as 'female' | 'male' | 'other')
@@ -140,15 +152,15 @@ function toInput(data: MemberForm): RegisterMemberInput {
 
 	return {
 		fullName: data.fullName,
-		phone: data.phone,
+		// A kid's contacts are their guardians'; ignore anything left in the hidden boxes.
+		phone: kid ? null : data.phone,
 		joiningDate: data.joiningDate,
 		category: data.category,
 		defaultBatchId: data.defaultBatchId,
 		family,
-		// Seniors don't need a guardian; ignore anything left in the hidden section.
-		guardians: data.category === 'junior' ? guardians : [],
+		guardians: kid ? guardians : [],
 		dateOfBirth: data.dateOfBirth || null,
-		email: data.email || null,
+		email: kid ? null : data.email || null,
 		gender,
 		address: data.address,
 		emergencyName: data.emergencyName,

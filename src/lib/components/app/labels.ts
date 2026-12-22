@@ -1,6 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
 import type { Eligibility } from '#lib/domain/calendar.ts';
-import type { Category } from '#lib/domain/members.ts';
+import type { Category, MissingDetail } from '#lib/domain/members.ts';
 import type { Role } from '#lib/domain/permissions.ts';
 
 /**
@@ -12,6 +12,16 @@ type Labels<T extends string> = Record<T, () => string>;
 export const categoryLabel: Labels<Category> = {
 	senior: m.category_senior,
 	junior: m.category_junior
+};
+
+/** What a member's record can lack; for kids, phone and email are a guardian's. */
+export const missingLabel: Labels<MissingDetail> = {
+	phone: m.missing_phone,
+	email: m.missing_email,
+	emergency: m.missing_emergency,
+	dateOfBirth: m.missing_dob,
+	gender: m.missing_gender,
+	address: m.missing_address
 };
 
 export const genderLabel = {

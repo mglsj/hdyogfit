@@ -57,7 +57,7 @@
 				{#if plan.endedOn}
 					<p>{m.plan_ends_on({ date: formatDate(plan.endedOn) })}</p>
 				{:else}
-					<Button variant="ghost" size="lg" onclick={() => (confirmEnd = true)}>
+					<Button variant="destructive" size="lg" onclick={() => (confirmEnd = true)}>
 						{m.plan_end()}
 					</Button>
 				{/if}
@@ -80,6 +80,7 @@
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel class="min-h-12">{m.cancel()}</AlertDialog.Cancel>
 				<AlertDialog.Action
+					variant="destructive"
 					class="min-h-12"
 					onclick={async () => {
 						if (plan) await stopPlan({ membershipId: plan.id, memberId });
