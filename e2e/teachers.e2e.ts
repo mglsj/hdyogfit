@@ -120,6 +120,10 @@ test('a teacher sees their batch’s people, past classes, and their own attenda
 	await expect(teacher.getByText(`₹${Number(amount).toLocaleString('en-IN')}`)).toBeVisible();
 	await teacher.goto(`/work/${tara.userId}?month=2026-05`);
 	await expect(teacher.getByText('Came 1 · Missed 0')).toBeVisible();
+	// They look; only owners change a day.
+	await expect(teacher.getByText('Tap a day to change it.')).toHaveCount(0);
+	await teacher.getByLabel('Mon, 4 May: Came').click();
+	await expect(teacher.getByRole('dialog')).toHaveCount(0);
 });
 
 test('an owner plans a teacher’s leave for a day to come', async ({ page }) => {
@@ -149,6 +153,33 @@ test('an owner plans a teacher’s leave for a day to come', async ({ page }) =>
 	// The teacher's own page shows the leave, in whichever month it falls.
 	await page.goto(`/work/${sana.userId}?month=${date.slice(0, 7)}`);
 	await expect(page.getByLabel(/On leave/)).toHaveCount(1);
+	// And tapping it there takes the leave back.
+	const sheet = page.getByRole('dialog');
+	await page.getByLabel(/: On leave/).click();
+	await sheet.getByRole('radio', { name: 'On leave' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByLabel(/: On leave/)).toHaveCount(0);
+
+	// A day gone by: missed, with someone else taking the class, then corrected.
+	await db.delete(tables.classTeacher).where(eq(tables.classTeacher.date, PAST));
+	await page.goto(`/work/${sana.userId}?month=${PAST.slice(0, 7)}`);
+	await expect(page.getByText('Came 0 · Missed 0')).toBeVisible();
+	await page.getByLabel('Mon, 4 May: Not marked').click();
+	await sheet.getByRole('radio', { name: 'Missed' }).click();
+	const standIn = sheet.getByLabel('Who takes this class?');
+	await choose(standIn, 'Owner One');
+	await expect(standIn).toBeEnabled();
+	await expect(standIn).toHaveText('Owner One');
+	await sheet.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByText('Came 0 · Missed 1')).toBeVisible();
+	await page.getByLabel('Mon, 4 May: Missed').click();
+	await expect(standIn).toHaveText('Owner One');
+	await sheet.getByRole('radio', { name: 'Came' }).click();
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByText('Came 1 · Missed 0')).toBeVisible();
+	await page.getByLabel('Sun, 3 May: No class').click();
+	await expect(sheet.getByText('No class for this teacher on this day.')).toBeVisible();
+	await db.delete(tables.classTeacher).where(eq(tables.classTeacher.date, PAST));
 	await db.delete(tables.classTeacher).where(eq(tables.classTeacher.date, date));
 	await db
 		.update(tables.batch)

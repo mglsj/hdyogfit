@@ -23,11 +23,16 @@ export const setClassTeacher = command(
 		batchId: uuid,
 		date,
 		status: v.nullable(v.picklist(['present', 'absent'])),
-		standInUserId: v.optional(v.nullable(uuid))
+		standInUserId: v.optional(v.nullable(uuid)),
+		/** The teacher whose month is on screen: it is sent back with the change. */
+		calendarOf: v.optional(uuid)
 	}),
-	async (input) => {
+	async ({ calendarOf, ...input }) => {
 		await guardCall(() => markClassTeacher(database, requireActor(), input));
-		await getClassTeachers(input.date).refresh();
+		await Promise.all([
+			getClassTeachers(input.date).refresh(),
+			calendarOf && getTeacherMonth({ userId: calendarOf, month: input.date.slice(0, 7) }).refresh()
+		]);
 	}
 );
 

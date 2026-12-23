@@ -221,6 +221,13 @@ describe('a teacher’s own attendance', () => {
 		);
 	});
 
+	it('says when the month is locked and can no longer be changed', async () => {
+		expect((await month(tara.userId)).locked).toBe(false);
+		await lockMonth(database, owner, '2026-06');
+		expect((await month(tara.userId)).locked).toBe(true);
+		await expect(mark('present')).rejects.toEqual(new RuleError('month_locked'));
+	});
+
 	it('counts leave only once the class has passed, and never for a cancelled class', async () => {
 		const WEDNESDAY = '2026-06-03';
 		const leave = { batchId: eveningId, status: 'absent' as const, standInUserId: ravi.userId };

@@ -7,7 +7,7 @@ import { addDays } from '#lib/format.ts';
 import { classesWithMarking } from './attendance';
 import { audit } from './audit';
 import { authorize, RuleError } from './errors';
-import { assertOpen } from './ledger';
+import { assertOpen, isLocked } from './ledger';
 import { classLookup } from './schedule';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -174,7 +174,7 @@ export async function teacherMonth(
 	const dates: StudioDate[] = [];
 	for (let d = from; d < next; d = addDays(d, 1)) dates.push(d);
 
-	const [names, marks, assigned] = await Promise.all([
+	const [names, marks, assigned, locked] = await Promise.all([
 		db
 			.select({ id: batch.id, name: batch.name, instructorUserId: batch.instructorUserId })
 			.from(batch)
@@ -201,7 +201,8 @@ export async function teacherMonth(
 					month === today.slice(0, 7) ? undefined : lt(classTeacher.date, next)
 				)
 			)
-			.orderBy(desc(classTeacher.date), asc(batch.sort))
+			.orderBy(desc(classTeacher.date), asc(batch.sort)),
+		isLocked(db, from)
 	]);
 	const shown = [...new Set([...dates, ...assigned.map((a) => a.date)])];
 	const classOn = await classLookup(db, shown);
@@ -237,7 +238,7 @@ export async function teacherMonth(
 			};
 		});
 	const standIns = assigned.filter((a) => classOn(a.batchId, a.date) === 'expected');
-	return { name: teacher.name, batches, standIns };
+	return { name: teacher.name, batches, standIns, locked };
 }
 
 /** What a teacher was paid, newest month first. Undone entries and owners' notes stay out. */

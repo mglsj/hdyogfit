@@ -36,7 +36,7 @@
 		/** Left out while the month is loading: the calendar shows, its marks follow. */
 		days?: AttendanceDay[];
 		onMonth: (month: string) => void;
-		/** Owners: called with a past day to change it. Leave out for a read-only calendar. */
+		/** Owners: called with a day, up to the last one, to change it. Leave out for a read-only calendar. */
 		onPick?: (date: string) => void;
 	} = $props();
 
@@ -130,7 +130,7 @@
 					'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 					'data-[disabled]:opacity-40',
 					onPick &&
-						iso <= today &&
+						iso <= last &&
 						!outsideMonth &&
 						'cursor-pointer hover:ring-2 hover:ring-ring/40',
 					iso === today && 'font-bold underline underline-offset-2',

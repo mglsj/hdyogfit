@@ -2,11 +2,15 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
+	import Lock from '@lucide/svelte/icons/lock';
 	import AttendanceCalendar from '#lib/components/app/AttendanceCalendar.svelte';
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Drawer from '#lib/components/ui/drawer/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -15,13 +19,16 @@
 	import { formatRupees } from '#lib/domain/pricing.ts';
 	import { addDays, formatDate, formatMonth } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getTeacherMonth, getTeacherPay } from '../../teachers.remote';
+	import TeacherMark from '../../TeacherMark.svelte';
+	import { getClassTeachers, getTeacherMonth, getTeacherPay } from '../../teachers.remote';
 	import type { PageProps } from './$types';
 
 	/** A teacher's own attendance and pay: their own page, and the owners' view of it. */
 	let { data, params }: PageProps = $props();
 
 	const own = $derived(data.userId === params.userId);
+	/** Teachers look; only owners change a day. */
+	const owner = $derived(data.role === 'owner');
 	const today = studioToday();
 	const thisMonth = today.slice(0, 7);
 	/** As far ahead as owners can plan leave. */
@@ -39,6 +46,15 @@
 	const shown = $derived(record?.batches.find((b) => b.batchId === picked) ?? record?.batches[0]);
 	// The name comes with any month; this one stays put while others load.
 	const name = $derived(getTeacherMonth({ userId: params.userId, month: thisMonth }).current?.name);
+
+	/** The day being changed. */
+	let day = $state<string | null>(null);
+	let problem = $state<string | null>(null);
+	const theirs = $derived(
+		['present', 'absent', 'expected'].includes(
+			shown?.days.find((d) => d.date === day)?.status ?? 'none'
+		)
+	);
 
 	function showMonth(next: string) {
 		void goto(`?month=${next}`, { replace: true, reset: false });
@@ -91,8 +107,15 @@
 			{#if shown}
 				{#if loaded.batches.length === 1}{shown.batchName} ·{/if}
 				{m.portal_month_summary({ present: shown.present, absent: shown.absent })}
+				{#if owner && !loaded.locked}· {m.attcal_tap_hint()}{/if}
 			{:else}{m.teacher_no_batch()}{/if}
 		</p>
+		{#if owner && shown && loaded.locked}
+			<Alert.Root>
+				<Lock aria-hidden="true" />
+				<Alert.Description>{m.attcal_fix_locked()}</Alert.Description>
+			</Alert.Root>
+		{/if}
 	</PageBoundary>
 	<AttendanceCalendar
 		{month}
@@ -100,9 +123,70 @@
 		{last}
 		days={record && (shown?.days ?? [])}
 		onMonth={showMonth}
+		onPick={!owner || !shown || record?.locked
+			? undefined
+			: (date: string) => {
+					problem = null;
+					day = date;
+				}}
 	/>
-	{#if !own}<p class="text-muted-foreground">{m.teacher_mark_hint()}</p>{/if}
 </Section>
+
+<Drawer.Root
+	open={day !== null}
+	onOpenChange={(open) => {
+		if (!open) day = null;
+	}}
+>
+	<Drawer.Content>
+		<div class="mx-auto w-full max-w-md p-4 pb-8">
+			<Drawer.Header class="px-0">
+				<Drawer.Title class="text-xl">
+					{day ? formatDate(day, { year: undefined }) : ''}
+				</Drawer.Title>
+				<Drawer.Description class="text-base">
+					{#if day && !theirs}{m.teacher_no_class_day()}
+					{:else if day && day > today}{m.attendance_ahead()}
+					{:else}{m.attcal_fix_hint()}{/if}
+				</Drawer.Description>
+			</Drawer.Header>
+			{#if problem}
+				<Alert.Root class="mb-3" variant="destructive">
+					<Alert.Description class="text-base">{problem}</Alert.Description>
+				</Alert.Root>
+			{/if}
+			{#if day && theirs}
+				<PageBoundary key={day}>
+					{#snippet skeleton()}<Skeleton class="h-20 w-full" />{/snippet}
+					{@const list = await getClassTeachers(day)}
+					{@const c = list.classes.find((c) => c.batchId === shown?.batchId)}
+					{#if c?.teacher}
+						<div class="flex flex-col gap-4">
+							<span class="font-medium">{c.batchName}</span>
+							<TeacherMark
+								{day}
+								ahead={day > today}
+								class={c}
+								teacher={c.teacher}
+								people={list.standIns}
+								calendarOf={params.userId}
+								wide
+								onproblem={(message: string | null) => (problem = message)}
+								onsaved={(status: 'present' | 'absent' | null) => {
+									// Someone away may need another teacher chosen: stay open for that.
+									if (status !== 'absent') day = null;
+								}}
+							/>
+							{#if c.status === 'absent'}
+								<Button size="xl" class="w-full" onclick={() => (day = null)}>{m.done()}</Button>
+							{/if}
+						</div>
+					{/if}
+				</PageBoundary>
+			{/if}
+		</div>
+	</Drawer.Content>
+</Drawer.Root>
 
 {@render standIns()}
 
