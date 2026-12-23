@@ -32,6 +32,33 @@ const historyId = () => {
 
 const here = () => location.pathname + location.search;
 
+/** The scroll position being put back on the page just opened, if any. */
+let restoring: ReturnType<typeof restoreScroll> | null = null;
+
+/**
+ * Waits for the page just opened to be scrolled where it was left, but no longer than `ms`: a
+ * slow list shows its placeholders meanwhile, and `onLate` runs once its rows are in place.
+ */
+export async function scrollRestored(ms: number, onLate: () => void): Promise<void> {
+	const current = restoring;
+	if (!current) return;
+	let late = false;
+	await Promise.race([
+		current.done,
+		new Promise<void>((resolve) =>
+			setTimeout(() => {
+				late = true;
+				resolve();
+			}, ms)
+		)
+	]);
+	if (!late) return;
+	void current.done.then(() => {
+		// Someone may have left the page while it loaded.
+		if (restoring === current) onLate();
+	});
+}
+
 let tracker: { back(fallback: string): void } | null = null;
 
 /** Back to the page someone came from, else to `fallback` (the page's parent). */
@@ -49,20 +76,20 @@ export function trackNavigation(roots: () => string[]) {
 	const stored = readJson<Trail | null>(TRAIL_KEY, null);
 	let trail: Trail = stored && Array.isArray(stored.entries) ? stored : emptyTrail();
 	let submittedOn: string | null = null;
-	let stopRestore: (() => void) | undefined;
 	const scrolls: Record<string, number> = readJson(SCROLL_KEY, {});
 
 	$effect(() => {
 		const onSubmit = () => (submittedOn = here());
 		document.addEventListener('submit', onSubmit, true);
 		return () => {
-			stopRestore?.();
+			restoring?.cancel();
 			document.removeEventListener('submit', onSubmit, true);
 		};
 	});
 
 	beforeNavigate(({ from }) => {
-		stopRestore?.();
+		restoring?.cancel();
+		restoring = null;
 		if (!from) return;
 		scrolls[from.url.pathname + from.url.search] = scrollY;
 		writeJson(SCROLL_KEY, scrolls);
@@ -84,7 +111,7 @@ export function trackNavigation(roots: () => string[]) {
 		if (type === 'popstate' || (type === 'link' && roots().includes(to.url.pathname))) {
 			const y = scrolls[to.url.pathname + to.url.search];
 			const main = document.getElementById('main');
-			if (y && main) stopRestore = restoreScroll(main, y);
+			if (y && main) restoring = restoreScroll(main, y);
 		}
 	});
 

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import './layout.css';
+	import './motion.css';
+	import { playIcons } from '#lib/motion/icons.ts';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
@@ -14,6 +16,7 @@
 </svelte:head>
 
 <svelte:window bind:online />
+<svelte:document onclickcapture={playIcons} />
 
 {#if !online}
 	<Alert.Root role="status" variant="destructive" class="rounded-none text-center">

@@ -8,12 +8,15 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { isActive, navFor } from '#lib/components/app/nav.ts';
 	import { setHeaderSlots } from '#lib/components/app/header-slot.ts';
-	import { trackNavigation } from '#lib/navigation/history.svelte.ts';
+	import { pageDirection } from '#lib/motion/direction.ts';
+	import { scrollRestored, trackNavigation } from '#lib/navigation/history.svelte.ts';
 	import NotificationBell from './notifications/NotificationBell.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 	const items = $derived(navFor(data.role, data.userId));
+	/** Where the highlight sits; -1 on a page outside the menu. */
+	const at = $derived(items.findIndex((item) => isActive(item, page.url.pathname)));
 
 	// Collapsed to icons: 48px buttons that fill shadcn's 3rem rail, so no padding beside them.
 	const collapsedSection = 'group-data-[collapsible=icon]:px-0';
@@ -52,7 +55,8 @@
 			.catch(() => {});
 	});
 
-	onNavigate(({ from, to, complete }) => {
+	onNavigate((navigation) => {
+		const { from, to, complete } = navigation;
 		if (
 			!document.startViewTransition ||
 			!to ||
@@ -61,12 +65,28 @@
 		)
 			return;
 
-		// Release Kit once the old snapshot is captured. The new snapshot can
-		// include pending boundaries without waiting for their requests.
+		const root = document.documentElement;
+		root.dataset.going = pageDirection(
+			from?.url.pathname ?? '/',
+			to.url.pathname,
+			items.map((item) => item.href),
+			navigation.type === 'popstate' ? navigation.delta : undefined
+		);
+
+		// Release Kit once the old snapshot is captured. The new snapshot can include pending
+		// boundaries; only a page going back to where it was scrolled waits a moment for its rows,
+		// so it slides in already in place.
+		const before = scrollY;
 		return new Promise<void>((resolve) => {
-			document.startViewTransition(() => {
+			document.startViewTransition(async () => {
 				resolve();
-				return complete;
+				await complete;
+				await scrollRestored(350, () =>
+					// Rows that came late fade in where they belong, rather than jump there.
+					document.getElementById('main')?.animate({ opacity: [0, 1] }, 220)
+				);
+				// Keeps the old page where it was on screen while it fades.
+				root.style.setProperty('--page-shift', `${scrollY - before}px`);
 			});
 		});
 	});
@@ -122,29 +142,38 @@
 			<Sidebar.Group class={collapsedSection}>
 				<Sidebar.GroupContent>
 					<nav aria-label={m.app_name()} data-sveltekit-preload-code="viewport">
-						<Sidebar.Menu class="gap-1">
-							{#each items as item (item.href)}
-								{@const active = isActive(item, page.url.pathname)}
-								<Sidebar.MenuItem>
-									<Sidebar.MenuButton
-										size="lg"
-										isActive={active}
-										tooltipContent={item.label()}
-										class={[
-											collapsedButton,
-											'text-base data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary/90 data-active:hover:text-primary-foreground data-active:active:bg-primary/90 data-active:active:text-primary-foreground [&_svg]:size-5'
-										]}
-									>
-										{#snippet child({ props })}
-											<a href={item.href} aria-current={active ? 'page' : undefined} {...props}>
-												<item.icon aria-hidden="true" />
-												<span class="group-data-[collapsible=icon]:hidden">{item.label()}</span>
-											</a>
-										{/snippet}
-									</Sidebar.MenuButton>
-								</Sidebar.MenuItem>
-							{/each}
-						</Sidebar.Menu>
+						<div class="relative has-[a[data-active=true]:hover]:[&>.nav-pill]:opacity-90">
+							<!-- The highlight: one box that moves, 3rem buttons with gap-1 between. -->
+							<div
+								aria-hidden="true"
+								class="nav-pill absolute inset-x-0 top-0 h-12 rounded-md bg-primary group-data-[collapsible=icon]:w-12"
+								class:opacity-0={at < 0}
+								style:translate="0 {Math.max(at, 0) * 3.25}rem"
+							></div>
+							<Sidebar.Menu class="relative gap-1">
+								{#each items as item (item.href)}
+									{@const active = isActive(item, page.url.pathname)}
+									<Sidebar.MenuItem>
+										<Sidebar.MenuButton
+											size="lg"
+											isActive={active}
+											tooltipContent={item.label()}
+											class={[
+												collapsedButton,
+												'text-base data-active:bg-transparent! data-active:text-primary-foreground data-active:hover:text-primary-foreground data-active:active:text-primary-foreground [&_svg]:size-5'
+											]}
+										>
+											{#snippet child({ props })}
+												<a href={item.href} aria-current={active ? 'page' : undefined} {...props}>
+													<item.icon aria-hidden="true" />
+													<span class="group-data-[collapsible=icon]:hidden">{item.label()}</span>
+												</a>
+											{/snippet}
+										</Sidebar.MenuButton>
+									</Sidebar.MenuItem>
+								{/each}
+							</Sidebar.Menu>
+						</div>
 					</nav>
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
@@ -171,7 +200,22 @@
 	aria-label={m.app_name()}
 	class="bottom-nav fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
 >
-	<ul class="flex">
+	<!-- The highlight: one pill that moves, laid out like a tab so it sits behind the icons. -->
+	<div
+		aria-hidden="true"
+		class="absolute inset-y-0 start-[env(safe-area-inset-left)] end-[env(safe-area-inset-right)] bottom-[env(safe-area-inset-bottom)]"
+	>
+		<div
+			class="nav-pill flex h-full flex-col items-center justify-center gap-1 py-1 text-xs"
+			class:opacity-0={at < 0}
+			style:width="{100 / items.length}%"
+			style:translate="{Math.max(at, 0) * 100}%"
+		>
+			<span class="h-8 w-full max-w-14 rounded-full bg-accent"></span>
+			<span>&nbsp;</span>
+		</div>
+	</div>
+	<ul class="relative flex">
 		{#each items as item (item.href)}
 			{@const active = isActive(item, page.url.pathname)}
 			<li class="min-w-0 flex-1">
@@ -183,12 +227,7 @@
 						active ? 'text-primary' : 'text-muted-foreground'
 					)}
 				>
-					<span
-						class={cn(
-							'flex h-8 w-full max-w-14 items-center justify-center rounded-full',
-							active && 'bg-accent'
-						)}
-					>
+					<span class="flex h-8 w-full max-w-14 items-center justify-center">
 						<item.icon aria-hidden="true" class="size-6 max-w-full" />
 					</span>
 					<span class="max-w-full truncate px-0.5">{item.label()}</span>

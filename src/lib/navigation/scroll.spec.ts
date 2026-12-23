@@ -7,8 +7,9 @@ it('cancels a pending restoration when the user leaves', async () => {
 	vi.stubGlobal('scrollTo', scrollTo);
 	try {
 		const main = { querySelector: () => null } as unknown as HTMLElement;
-		const cancel = restoreScroll(main, 600);
-		cancel?.();
+		const { cancel, done } = restoreScroll(main, 600);
+		cancel();
+		await done;
 		await settled();
 		expect(scrollTo).not.toHaveBeenCalled();
 	} finally {
@@ -34,12 +35,12 @@ it('waits for real rows even when placeholders are tall enough, then disconnects
 	);
 	try {
 		const main = { querySelector: () => (pending ? {} : null) } as unknown as HTMLElement;
-		restoreScroll(main, 900);
+		const { done } = restoreScroll(main, 900);
 		changed();
 		expect(scrollTo).not.toHaveBeenCalled();
 		pending = false;
 		changed();
-		await settled();
+		await done;
 		expect(scrollTo).toHaveBeenCalledWith(0, 900);
 		expect(disconnect).toHaveBeenCalledOnce();
 	} finally {

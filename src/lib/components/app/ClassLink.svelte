@@ -30,7 +30,7 @@
 {:else}
 	<a
 		href="/attendance/{session.batchId}{date ? `?date=${date}` : ''}"
-		class="relative block rounded-xl"
+		class="press-card relative block rounded-xl"
 	>
 		<ClassCard {session} {memberCount} marking={session.marking} class="pr-12" />
 		{#if session.marking.finished && editable}

@@ -1,0 +1,578 @@
+/* How the app moves. Things move when they are touched, once, and then rest: nothing loops, and
+   lists don't animate in. Everything is off for people who ask their phone for less motion.
+   Unlayered, so it also covers the utility classes on generated components. */
+
+:root {
+	/* Real springs (settled at 100% of the duration), by how far they go past the end:
+	   smooth 0%, move 3%, press 8%, lively 20%. */
+	--spring-smooth: linear(
+		0,
+		0.043,
+		0.141,
+		0.259,
+		0.378,
+		0.489,
+		0.586,
+		0.669,
+		0.738,
+		0.794,
+		0.84,
+		0.876,
+		0.904,
+		0.926,
+		0.944,
+		0.957,
+		0.967,
+		0.975,
+		0.981,
+		0.986,
+		0.989,
+		0.992,
+		0.994,
+		0.996,
+		0.997,
+		0.998,
+		0.998,
+		0.999,
+		1
+	);
+	--spring-move: linear(
+		0,
+		0.042,
+		0.144,
+		0.275,
+		0.414,
+		0.546,
+		0.664,
+		0.764,
+		0.845,
+		0.908,
+		0.954,
+		0.986,
+		1.008,
+		1.02,
+		1.027,
+		1.028,
+		1.027,
+		1.024,
+		1.021,
+		1.017,
+		1.013,
+		1.01,
+		1.007,
+		1.004,
+		1.003,
+		1.001,
+		1,
+		1,
+		1
+	);
+	--spring-press: linear(
+		0,
+		0.059,
+		0.199,
+		0.375,
+		0.555,
+		0.717,
+		0.85,
+		0.95,
+		1.019,
+		1.06,
+		1.08,
+		1.083,
+		1.076,
+		1.064,
+		1.049,
+		1.034,
+		1.021,
+		1.01,
+		1.003,
+		0.997,
+		0.994,
+		0.993,
+		0.993,
+		0.994,
+		0.995,
+		0.996,
+		0.997,
+		0.998,
+		1
+	);
+	--spring-lively: linear(
+		0,
+		0.107,
+		0.352,
+		0.637,
+		0.891,
+		1.074,
+		1.175,
+		1.205,
+		1.184,
+		1.133,
+		1.075,
+		1.023,
+		0.985,
+		0.964,
+		0.958,
+		0.962,
+		0.973,
+		0.985,
+		0.995,
+		1.003,
+		1.007,
+		1.009,
+		1.008,
+		1.006,
+		1.003,
+		1.001,
+		0.999,
+		0.998,
+		1
+	);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	/* ---- Pressing: in at once, back out on a spring ---- */
+	/* `:where`, so the finer rules below win. */
+	:where(
+		[data-slot='button'],
+		[data-slot='toggle-group-item'],
+		[data-slot='tabs-trigger'],
+		[data-slot='alert-dialog-action'],
+		[data-slot='alert-dialog-cancel'],
+		[data-slot='field-label']:has([role='radio'], [role='checkbox']),
+		[data-slot='select-trigger'],
+		[data-slot='sidebar-menu-button'],
+		[data-bits-day],
+		.bottom-nav a,
+		.press-card,
+		a[data-slot='item'],
+		label[data-slot='item']
+	) {
+		--press: 0.95;
+		transition:
+			color 150ms,
+			background-color 150ms,
+			border-color 150ms,
+			box-shadow 150ms,
+			opacity 150ms,
+			scale 480ms var(--spring-press);
+	}
+	[data-slot='sidebar-menu-button'] {
+		transition:
+			color 150ms,
+			background-color 150ms,
+			width 350ms var(--spring-smooth),
+			height 350ms var(--spring-smooth),
+			padding 350ms var(--spring-smooth),
+			scale 480ms var(--spring-press);
+	}
+	/* The label turns light as the highlight reaches it, not before. */
+	[data-slot='sidebar-menu-button'][data-active='true'] {
+		transition-delay: 110ms, 0s, 0s, 0s, 0s, 0s;
+	}
+	/* The bigger the thing, the less it needs to shrink to be felt. */
+	:is(
+		.press-card,
+		a[data-slot='item'],
+		label[data-slot='item'],
+		[data-slot='field-label'],
+		[data-slot='select-trigger'],
+		[data-slot='button'].w-full
+	) {
+		--press: 0.98;
+	}
+	[data-bits-day] {
+		--press: 0.88;
+	}
+	:is(
+			[data-slot='button'],
+			[data-slot='toggle-group-item'],
+			[data-slot='tabs-trigger'],
+			[data-slot='alert-dialog-action'],
+			[data-slot='alert-dialog-cancel'],
+			[data-slot='field-label']:has([role='radio'], [role='checkbox']),
+			[data-slot='select-trigger'],
+			[data-slot='sidebar-menu-button'],
+			[data-bits-day]:not([data-readonly]),
+			.bottom-nav a,
+			.press-card,
+			a[data-slot='item'],
+			label[data-slot='item']
+		):active:not(:disabled, [aria-disabled='true'], [data-disabled]) {
+		scale: var(--press);
+		transition-duration: 100ms;
+	}
+
+	/* ---- Highlights glide to what was chosen ---- */
+	.nav-pill {
+		transition:
+			translate 480ms var(--spring-move),
+			opacity 150ms;
+	}
+	@supports (anchor-scope: --tab) {
+		[data-slot='tabs-list'][data-variant='default'] {
+			position: relative;
+			anchor-scope: --tab;
+
+			&::before {
+				content: '';
+				position: absolute;
+				position-anchor: --tab;
+				inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+				border-radius: var(--radius-md);
+				background: var(--background);
+				box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+				transition: inset 450ms var(--spring-move);
+			}
+			& > [data-slot='tabs-trigger'][data-state='active'] {
+				anchor-name: --tab;
+				background: transparent;
+				box-shadow: none;
+			}
+		}
+	}
+
+	/* A held switch stretches towards the other side, then springs across. */
+	[data-slot='switch-thumb'] {
+		transition:
+			translate 420ms var(--spring-press),
+			width 420ms var(--spring-press),
+			background-color 150ms;
+	}
+	[data-slot='switch'][data-size='default']:active:not(:disabled) > [data-slot='switch-thumb'] {
+		width: 1.25rem;
+
+		&[data-state='checked'] {
+			translate: calc(100% - 2px - 0.5rem);
+		}
+	}
+
+	/* ---- Things that open ---- */
+	:is(
+		[data-slot='dialog-content'],
+		[data-slot='alert-dialog-content'],
+		[data-slot='select-content'],
+		[data-slot='dropdown-menu-content']
+	)[data-state='open'] {
+		--tw-enter-scale: 0.9;
+		animation-duration: 420ms;
+		animation-timing-function: var(--spring-press);
+	}
+	/* No overshoot: it would show a gap at the screen's edge. */
+	[data-slot='sheet-content'][data-state='open'] {
+		animation-duration: 420ms;
+		animation-timing-function: var(--spring-smooth);
+	}
+	:is([data-slot='sidebar-gap'], [data-slot='sidebar-container']) {
+		transition-duration: 350ms;
+		transition-timing-function: var(--spring-smooth);
+	}
+
+	/* ---- Pages slide the way someone is going. Short: taps wait until it ends. ---- */
+	::view-transition-old(studio-page) {
+		translate: 0 var(--page-shift, 0);
+		animation: page-leave 90ms ease-in both;
+	}
+	::view-transition-new(studio-page) {
+		animation: page-arrive 300ms var(--spring-smooth) both;
+	}
+	:root:is([data-going='back'], [data-going='previous']) {
+		--page-from: -28px;
+	}
+	:root:is([data-going='forward'], [data-going='next']) {
+		--page-from: 28px;
+	}
+
+	/* ---- Icons: one small movement each, on a tap, or on hover with a mouse ---- */
+	.lucide-icon {
+		--icon: icon-pop 500ms;
+
+		& > * {
+			transform-box: fill-box;
+			transform-origin: center;
+		}
+	}
+	[data-play='on'] .lucide-icon:not(.animate-spin),
+	[data-sonner-toast] .lucide-icon:not(.animate-spin) {
+		animation: var(--icon) var(--icon-ease, var(--spring-lively));
+
+		& > * {
+			animation: var(--part, none);
+		}
+	}
+	@media (hover: hover) {
+		:is(a, button, summary):not([data-play='off']):hover .lucide-icon:not(.animate-spin) {
+			animation: var(--icon) var(--icon-ease, var(--spring-lively));
+
+			& > * {
+				animation: var(--part, none);
+			}
+		}
+	}
+	/* A tick draws itself when a box is ticked. */
+	[data-slot='checkbox-indicator'] .lucide-check > path {
+		stroke-dasharray: 26;
+		animation: icon-draw 300ms ease-out;
+	}
+
+	/* Arrows point. */
+	:is(.lucide-chevron-right, .lucide-arrow-right) {
+		--icon: icon-right 450ms;
+	}
+	.lucide-chevron-left {
+		--icon: icon-left 450ms;
+	}
+	:is(.lucide-chevron-down, .lucide-arrow-down) {
+		--icon: icon-down 450ms;
+	}
+	:is(.lucide-chevron-up, .lucide-arrow-up) {
+		--icon: icon-up 450ms;
+	}
+
+	/* Ticks draw themselves; crosses and pluses turn. */
+	:is(
+		.lucide-check,
+		.lucide-circle-check,
+		.lucide-calendar-check,
+		.lucide-clipboard-check,
+		.lucide-shield-check
+	) {
+		--icon: none 0s;
+
+		& > :last-child {
+			stroke-dasharray: 26;
+			--part: icon-draw 450ms ease-out;
+		}
+	}
+	.lucide-user-check {
+		--icon: none 0s;
+
+		& > :first-child {
+			stroke-dasharray: 26;
+			--part: icon-draw 450ms ease-out;
+		}
+	}
+	:is(.lucide-x, .lucide-plus) {
+		--icon: icon-quarter 500ms;
+	}
+
+	/* Things ring, shake and swing as they would. */
+	.lucide-bell {
+		--icon: icon-ring 700ms;
+		--icon-ease: ease-in-out;
+		transform-origin: 50% 10%;
+	}
+	:is(.lucide-phone, .lucide-megaphone, .lucide-pencil, .lucide-key-round) {
+		--icon: icon-wiggle 550ms;
+		--icon-ease: ease-in-out;
+	}
+	:is(.lucide-triangle-alert, .lucide-circle-alert, .lucide-shield-alert, .lucide-octagon-x) {
+		--icon: icon-shake 450ms;
+		--icon-ease: ease-in-out;
+	}
+	:is(.lucide-refresh-cw, .lucide-history) {
+		--icon: icon-turn 700ms;
+		--icon-ease: var(--spring-move);
+	}
+	.lucide-clock {
+		--icon: none 0s;
+
+		& > :last-child {
+			transform-box: view-box;
+			--part: icon-turn 700ms var(--spring-move);
+		}
+	}
+	.lucide-indian-rupee {
+		--icon: icon-flip 650ms;
+		--icon-ease: var(--spring-move);
+	}
+	.lucide-search {
+		--icon: icon-look 600ms;
+		--icon-ease: ease-in-out;
+	}
+
+	/* Parts move and the rest stays. */
+	.lucide-lock {
+		--icon: none 0s;
+
+		& > :last-child {
+			--part: icon-up 500ms var(--spring-lively);
+		}
+	}
+	:is(.lucide-trash, .lucide-trash-2) {
+		--icon: none 0s;
+
+		& > :nth-last-child(-n + 2) {
+			--part: icon-lid 550ms var(--spring-lively);
+		}
+	}
+	.lucide-download {
+		--icon: none 0s;
+
+		& > :not(:nth-child(2)) {
+			--part: icon-down 500ms var(--spring-lively);
+		}
+	}
+	.lucide-log-out {
+		--icon: none 0s;
+
+		& > :not(:last-child) {
+			--part: icon-right 500ms var(--spring-lively);
+		}
+	}
+	.lucide-menu {
+		--icon: none 0s;
+
+		& > * {
+			transform-origin: left;
+			--part: icon-stretch 450ms var(--spring-press) backwards;
+		}
+		& > :nth-child(2) {
+			--part: icon-stretch 450ms 50ms var(--spring-press) backwards;
+		}
+	}
+	.lucide-user-plus {
+		--icon: none 0s;
+
+		& > line {
+			--part: icon-pop 500ms var(--spring-lively);
+		}
+	}
+	:is(.lucide-users, .lucide-user, .lucide-house, .lucide-cake, .lucide-briefcase-business) {
+		--icon: icon-hop 550ms;
+		--icon-ease: ease-out;
+		transform-origin: bottom;
+	}
+	.lucide-hand-coins {
+		--icon: none 0s;
+
+		& > circle {
+			--part: icon-up 550ms var(--spring-lively);
+		}
+	}
+}
+
+@keyframes page-leave {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes page-arrive {
+	from {
+		opacity: 0;
+		transform: translateX(var(--page-from, 0));
+	}
+}
+
+/* `transform`, not `translate` or `scale`: those are the utility classes' own. */
+@keyframes icon-pop {
+	from {
+		transform: scale(0.75);
+	}
+}
+@keyframes icon-right {
+	from {
+		transform: translateX(-4px);
+	}
+}
+@keyframes icon-left {
+	from {
+		transform: translateX(4px);
+	}
+}
+@keyframes icon-down {
+	from {
+		transform: translateY(-4px);
+	}
+}
+@keyframes icon-up {
+	from {
+		transform: translateY(3px);
+	}
+}
+@keyframes icon-draw {
+	from {
+		stroke-dashoffset: 26;
+	}
+}
+@keyframes icon-quarter {
+	from {
+		transform: rotate(-90deg);
+	}
+}
+@keyframes icon-turn {
+	from {
+		transform: rotate(-360deg);
+	}
+}
+@keyframes icon-flip {
+	from {
+		transform: perspective(80px) rotateY(-180deg);
+	}
+}
+@keyframes icon-ring {
+	20% {
+		transform: rotate(16deg);
+	}
+	40% {
+		transform: rotate(-13deg);
+	}
+	60% {
+		transform: rotate(8deg);
+	}
+	80% {
+		transform: rotate(-4deg);
+	}
+}
+@keyframes icon-wiggle {
+	25% {
+		transform: rotate(-14deg);
+	}
+	50% {
+		transform: rotate(10deg);
+	}
+	75% {
+		transform: rotate(-5deg);
+	}
+}
+@keyframes icon-shake {
+	25% {
+		transform: translateX(-2px);
+	}
+	50% {
+		transform: translateX(2px);
+	}
+	75% {
+		transform: translateX(-1px);
+	}
+}
+@keyframes icon-look {
+	30% {
+		transform: translate(2px, -2px);
+	}
+	65% {
+		transform: translate(-2px, -1px);
+	}
+}
+@keyframes icon-hop {
+	20% {
+		transform: scale(1.08, 0.88);
+	}
+	50% {
+		transform: translateY(-3px) scale(0.96, 1.06);
+	}
+	75% {
+		transform: scale(1.05, 0.94);
+	}
+}
+@keyframes icon-lid {
+	from {
+		transform: translateY(-3px) rotate(-12deg);
+	}
+}
+@keyframes icon-stretch {
+	from {
+		transform: scaleX(0.4);
+	}
+}

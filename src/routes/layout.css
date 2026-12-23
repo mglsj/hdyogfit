@@ -300,7 +300,7 @@
 		position: static;
 	}
 }
-/* Only cross-fade the page. Keep navigation and the sticky header stationary. */
+/* Only the page moves (motion.css). Keep navigation and the sticky header stationary. */
 @media (prefers-reduced-motion: no-preference) {
 	:root {
 		view-transition-name: none;
@@ -319,8 +319,6 @@
 	}
 	::view-transition-old(studio-page),
 	::view-transition-new(studio-page) {
-		animation-duration: 160ms;
-		animation-timing-function: ease-out;
 		object-fit: none;
 		object-position: top left;
 	}
