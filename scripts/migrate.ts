@@ -2,14 +2,17 @@
 import { Pool } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { migrate } from 'drizzle-orm/neon-serverless/migrator';
+import { isOpenToClaude, openTablesToClaude } from '../src/lib/server/db/claude-login';
 import { createDatabase } from '../src/lib/server/db/client';
 import { useLocalDatabase } from './local-db';
 
 export async function runMigrations(url: string) {
-	createDatabase(url); // applies local-proxy settings for localtest.me URLs
+	const database = createDatabase(url); // applies local-proxy settings for localtest.me URLs
 	const pool = new Pool({ connectionString: url });
 	try {
 		await migrate(drizzle(pool), { migrationsFolder: 'drizzle' });
+		// Where scripts/claude-login.ts opened this database, keep that in step with the tables.
+		if (await isOpenToClaude(database)) await openTablesToClaude(database);
 	} finally {
 		await pool.end();
 	}

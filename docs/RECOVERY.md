@@ -31,6 +31,6 @@ bun scripts/restore.ts ./copy.hyfbak --key /secure/offline/studio-private.jwk --
 ## Cut over and roll back
 
 1. Stop writes and background jobs. Keep the old database intact and record its connection settings. Take a final backup if possible. Identify and reconcile any changes since the chosen snapshot.
-2. Restore into a fresh database as above. Keep writes paused until all checks pass. Revoke restored sessions before opening access. Switch DATABASE_URL to the verified database, redeploy and check owner sign-in, attendance and balances.
-3. If checks fail, keep writes paused, switch back to the original URL, redeploy and verify the original records. If writes already resumed, preserve both databases and reconcile new receipts and attendance before switching back. Never overwrite either copy.
+2. Restore into a fresh database as above. Keep writes paused until all checks pass. Revoke restored sessions before opening access. Switch DATABASE_URL to the verified database, run `bun --env-file=.env.production scripts/claude-login.ts .env.production` so Claude's limited login points there too (until then API keys offer no SQL), redeploy and check owner sign-in, attendance and balances. Restoring switches every API key off, as one removed after the backup was made is back too. In More → API keys, switch on only the ones still wanted and remove the rest.
+3. If checks fail, keep writes paused, switch back to the original URL, run the same script again, redeploy and verify the original records. If writes already resumed, preserve both databases and reconcile new receipts and attendance before switching back. Never overwrite either copy.
 4. Resume writes and jobs only after the owner confirms the records.

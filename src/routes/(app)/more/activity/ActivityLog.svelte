@@ -74,6 +74,12 @@
 			'access.remove_owner': m.activity_access_remove_owner,
 			'access.superadmin_add': m.activity_access_superadmin_add,
 			'access.superadmin_remove': m.activity_access_superadmin_remove,
+			'key.create': m.activity_key_create,
+			'key.on': m.activity_key_on,
+			'key.off': m.activity_key_off,
+			'key.remove': m.activity_key_remove,
+			'database.change': m.activity_database_change,
+			'database.try': m.activity_database_try,
 			'settings.update': m.activity_settings_update,
 			'studio.update': m.activity_studio_update,
 			'announcement.add': m.activity_announcement_add,
@@ -152,7 +158,11 @@
 								{details}
 							</Item.Description>{/if}
 						<Item.Description class="line-clamp-none">
-							{row.who?.name || m.activity_system()} · {formatTime(clock.format(new Date(row.at)))}
+							{row.via
+								? m.activity_via({ name: row.who?.name ?? '', key: row.via })
+								: row.who?.name || m.activity_system()} · {formatTime(
+								clock.format(new Date(row.at))
+							)}
 						</Item.Description>
 					</Item.Content>
 				{/snippet}

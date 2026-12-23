@@ -12,6 +12,11 @@ export const variables = defineEnvVars({
 		description:
 			'Neon connection string. Locally: postgres://postgres:postgres@db.localtest.me:5432/hdyogfit (see docker-compose.yml).'
 	},
+	CLAUDE_DATABASE_URL: {
+		description:
+			'The same database through Claude’s limited login (scripts/claude-login.ts). Without it, API keys can’t ask or change anything in SQL.',
+		schema: optional
+	},
 	ORIGIN: {
 		description: 'The app origin (base URL), e.g. `http://localhost:5173`.'
 	},

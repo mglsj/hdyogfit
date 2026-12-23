@@ -10,6 +10,7 @@ export default defineConfig({
 			BACKUP_PUBLIC_KEY: bindings.secret(),
 			ORIGIN: bindings.secret(),
 			DATABASE_URL: bindings.secret(),
+			CLAUDE_DATABASE_URL: bindings.secret(),
 			BETTER_AUTH_SECRET: bindings.secret(),
 			AUTH_PROVIDER: bindings.secret(),
 			GOOGLE_CLIENT_ID: bindings.secret(),

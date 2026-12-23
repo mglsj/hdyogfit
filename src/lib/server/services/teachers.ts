@@ -98,21 +98,32 @@ export async function markClassTeacher(
 		batchId: string;
 		date: StudioDate;
 		status: 'present' | 'absent' | null;
+		/** Left out, whoever already stands in stays; null takes them off. */
 		standInUserId?: string | null;
 	},
 	today: StudioDate = studioToday()
 ) {
 	authorize(actor, 'teachers.manage');
 	const { batchId, date, status } = input;
-	const standInUserId = status === 'absent' ? (input.standInUserId ?? null) : null;
 	if (status === 'present' && date > today) throw new RuleError('future_day', 'date');
 	await database.transaction(async (tx) => {
+		// One at a time for each class: before its first mark there is no row to lock.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`class-teacher:${batchId}:${date}`}))`
+		);
 		await assertOpen(tx, date);
 		const [before] = await tx
 			.select()
 			.from(classTeacher)
 			.where(and(eq(classTeacher.batchId, batchId), eq(classTeacher.date, date)))
 			.for('update');
+		if (!status && !before) {
+			// Nothing to take back: the app's screen already shows that, but Claude must be told.
+			if (actor.via) throw new RuleError('teacher_not_marked');
+			return;
+		}
+		const chosen = input.standInUserId === undefined ? before?.standInUserId : input.standInUserId;
+		const standInUserId = status === 'absent' ? (chosen ?? null) : null;
 		const held = (await classesWithMarking(tx, date)).find((c) => c.batchId === batchId);
 		// Whose class it was stays as first marked, even if the batch has a new teacher since.
 		const teacherUserId = before?.teacherUserId ?? held?.instructorUserId ?? null;

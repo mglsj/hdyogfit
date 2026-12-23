@@ -111,6 +111,42 @@ async function validate(tx: Db, actor: Actor, input: RegisterMemberInput, selfId
 	}
 }
 
+type LetsIn = Pick<RegisterMemberInput, 'category' | 'email'> & {
+	guardians: Pick<GuardianDraft, 'guardianMemberId' | 'email'>[];
+};
+
+/** Who can sign in and see this person (see reachedBy): their own email, or a kid's guardians. */
+function letIn({ category, email, guardians }: LetsIn) {
+	const people = category === 'junior' ? guardians : [{ guardianMemberId: null, email }];
+	return people
+		.map((p) => [p.guardianMemberId || null, blankToNull(p.email)?.toLowerCase() ?? null])
+		.map(([linked, address]) => (linked ? { linked } : { address }))
+		.filter((p) => p.linked || p.address)
+		.map((p) => JSON.stringify(p))
+		.sort();
+}
+
+/** Saved emails and linked guardians give access, so an API key can't change them. */
+function keepSignIns(actor: Actor, before: LetsIn | null, after: LetsIn) {
+	if (can(actor, 'access.manage')) return;
+	const [was, is] = [before ? letIn(before) : [], letIn(after)];
+	if (JSON.stringify(was) !== JSON.stringify(is)) throw new RuleError('sign_in_closed');
+}
+
+/**
+ * A contact who is a member keeps their details on their own record, and an adult's contact has
+ * no email (see writeGuardians). The app's form doesn't ask for those; Claude is told instead.
+ */
+function keepAllOfContacts(actor: Actor, { category, guardians }: RegisterMemberInput) {
+	if (!actor.via) return;
+	const lost = guardians.some((g) =>
+		g.guardianMemberId
+			? [g.name, g.phone, g.email].some((detail) => detail?.trim())
+			: category !== 'junior' && g.email?.trim()
+	);
+	if (lost) throw new RuleError('contact_not_kept', 'guardians');
+}
+
 async function resolveFamily(tx: Db, choice: FamilyChoice): Promise<string | null> {
 	if (choice.kind === 'none') return null;
 	if (choice.kind === 'existing') return choice.familyId;
@@ -188,6 +224,8 @@ export async function registerMember(database: Database, actor: Actor, input: Re
 	if (input.privateNote?.trim() && !can(actor, 'member.edit')) {
 		throw new ForbiddenError('member.privateNotes');
 	}
+	keepAllOfContacts(actor, input);
+	keepSignIns(actor, null, input);
 	return database.transaction(async (tx) => {
 		await validate(tx, actor, input);
 		const familyId = await resolveFamily(tx, input.family);
@@ -202,20 +240,65 @@ export async function registerMember(database: Database, actor: Actor, input: Re
 	});
 }
 
-export async function updateMember(
+/** Saves the whole record as the form shows it. */
+export const updateMember = (
 	database: Database,
 	actor: Actor,
 	id: string,
 	input: RegisterMemberInput
+) => saveMember(database, actor, id, () => input);
+
+/** Changes only what is given. The rest stays as it is, even if someone has just changed it. */
+export const editMember = (
+	database: Database,
+	actor: Actor,
+	id: string,
+	{ reason, ...edits }: Partial<Omit<RegisterMemberInput, 'family' | 'privateNote'>>
+) =>
+	saveMember(database, actor, id, ({ familyId, defaultBatchId, guardians, ...now }) => {
+		const batchId = edits.defaultBatchId ?? defaultBatchId;
+		if (!batchId) throw new RuleError('batch_required', 'defaultBatchId');
+		const given = Object.fromEntries(
+			Object.entries(edits).filter(([, value]) => value !== undefined)
+		);
+		return {
+			...now,
+			guardians,
+			family: familyId ? { kind: 'existing', familyId } : { kind: 'none' },
+			...given,
+			defaultBatchId: batchId,
+			reason
+		};
+	});
+
+type SavedMember = typeof member.$inferSelect & {
+	guardians: (typeof memberGuardian.$inferSelect)[];
+};
+
+async function saveMember(
+	database: Database,
+	actor: Actor,
+	id: string,
+	change: (now: SavedMember) => RegisterMemberInput
 ) {
 	authorize(actor, 'member.edit');
 	await database.transaction(async (tx) => {
-		const [existing] = await tx.select({ id: member.id }).from(member).where(eq(member.id, id));
+		// Locked before reading, so two people saving at once go one after the other.
+		await tx.select({ id: member.id }).from(member).where(eq(member.id, id)).for('update');
+		const existing = await tx.query.member.findFirst({
+			with: { guardians: { orderBy: asc(memberGuardian.position) } },
+			where: eq(member.id, id)
+		});
 		if (!existing) throw new RuleError('not_found');
+		const input = change(existing);
+		if (input.guardians !== existing.guardians) keepAllOfContacts(actor, input);
+		keepSignIns(actor, existing, input);
 		await validate(tx, actor, input, id);
 		const familyId = await resolveFamily(tx, input.family);
 		await tx.update(member).set(memberValues(input, familyId)).where(eq(member.id, id));
-		await writeGuardians(tx, id, input);
+		// Contacts nobody touched keep their rows, and whatever else is being changed on them.
+		if (input.guardians !== existing.guardians || input.category !== existing.category)
+			await writeGuardians(tx, id, input);
 		await writePrivateNote(tx, actor, id, input.privateNote);
 		await audit(tx, actor, {
 			action: 'member.update',
@@ -235,7 +318,12 @@ export async function setMemberStatus(
 ) {
 	authorize(actor, 'member.edit');
 	await database.transaction(async (tx) => {
-		await tx.update(member).set({ status }).where(eq(member.id, id));
+		const [changed] = await tx
+			.update(member)
+			.set({ status })
+			.where(eq(member.id, id))
+			.returning({ id: member.id });
+		if (!changed) throw new RuleError('not_found');
 		await audit(tx, actor, {
 			action: `member.${status}`,
 			entity: 'member',

@@ -106,6 +106,20 @@
       "when": 1797958402693,
       "tag": "0014_teachers",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797962296209,
+      "tag": "0015_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797974524781,
+      "tag": "0016_audit_key_id",
+      "breakpoints": true
     }
   ]
 }

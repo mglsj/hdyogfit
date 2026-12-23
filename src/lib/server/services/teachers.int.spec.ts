@@ -251,6 +251,24 @@ describe('a teacher’s own attendance', () => {
 		expect((await month(ravi.userId)).standIns).toHaveLength(1);
 	});
 
+	it('keeps the stand-in when two people mark an unmarked class at once', async () => {
+		const absent = { batchId: eveningId, date: TUESDAY, status: 'absent' as const };
+		const pause = () => new Promise((done) => setTimeout(done, 400));
+		let marks: Promise<void>[] = [];
+		await database.transaction(async (tx) => {
+			// Holding the batch stops the first mark from finishing until the second has begun.
+			await tx.select().from(batch).where(eq(batch.id, eveningId)).for('update');
+			marks = [
+				markClassTeacher(database, owner, { ...absent, standInUserId: ravi.userId }, TUESDAY)
+			];
+			await pause();
+			marks.push(markClassTeacher(database, owner, absent, TUESDAY));
+			await pause();
+		});
+		await Promise.all(marks);
+		expect((await month(ravi.userId)).standIns).toHaveLength(1);
+	});
+
 	it('keeps a record for an owner who teaches a batch', async () => {
 		await database.db
 			.update(batch)

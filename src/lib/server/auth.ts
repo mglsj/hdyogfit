@@ -11,7 +11,12 @@ import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
 import { database, db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
-import { localSignInPlugin, socialProviders } from '#lib/server/auth-options.ts';
+import {
+	apiKeyPlugin,
+	CLOSED_AUTH_PATHS,
+	localSignInPlugin,
+	socialProviders
+} from '#lib/server/auth-options.ts';
 import { checkLogin, claimInvitation, loadOrClaimActor } from '#lib/server/services/access.ts';
 
 const providerEnv = {
@@ -42,6 +47,7 @@ function createAuth() {
 	return betterAuth({
 		baseURL: ORIGIN,
 		secret: BETTER_AUTH_SECRET,
+		disabledPaths: CLOSED_AUTH_PATHS,
 		database: drizzleAdapter(db, { provider: 'pg', schema }),
 		advanced: {
 			database: { generateId: 'uuid' },
@@ -93,6 +99,7 @@ function createAuth() {
 		},
 		plugins: [
 			localSignInPlugin(providerEnv),
+			apiKeyPlugin(),
 			sveltekitCookies(getRequestEvent) // make sure this is the last plugin in the array
 		]
 	});

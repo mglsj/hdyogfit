@@ -5,6 +5,7 @@
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Clock from '@lucide/svelte/icons/clock';
+	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Languages from '@lucide/svelte/icons/languages';
 	import Megaphone from '@lucide/svelte/icons/megaphone';
 	import LogOut from '@lucide/svelte/icons/log-out';
@@ -57,6 +58,10 @@
 							{ href: '/more/activity', label: m.activity_title(), icon: History },
 							{ href: '/more/backup', label: m.more_backup(), icon: Download }
 						]
+					},
+					{
+						title: m.more_group_connect(),
+						links: [{ href: '/more/keys', label: m.keys_title(), icon: KeyRound }]
 					}
 				]
 			: []),

@@ -12,7 +12,8 @@ const SECTIONS: [prefix: string, action: Action][] = [
 	['/more/packages', 'packages.manage'],
 	['/more/studio', 'finance.view'],
 	['/more/reminders', 'finance.view'],
-	['/more/activity', 'activity.view']
+	['/more/activity', 'activity.view'],
+	['/more/keys', 'keys.manage']
 ];
 
 export const load: LayoutServerLoad = (event) => {

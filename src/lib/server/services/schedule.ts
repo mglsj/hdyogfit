@@ -223,6 +223,8 @@ export async function addCalendarException(
 			)
 			.limit(1);
 		if (moved) throw new RuleError('class_moved_here', 'date');
+		// The app shows the day as it is; Claude must be told when its change would do nothing.
+		if (actor.via && !(await changesTheDay(tx, input))) throw new RuleError('calendar_no_effect');
 		const [created] = await tx
 			.insert(calendarException)
 			.values({
@@ -243,6 +245,31 @@ export async function addCalendarException(
 		});
 		return created;
 	});
+}
+
+/** Whether the timetable would follow this change, given what is already on that day. */
+async function changesTheDay(tx: Db, { kind, batchId, date }: ExceptionInput) {
+	// Only a holiday can be for the whole studio, and it may fall on a day with no classes.
+	if (!batchId) return kind === 'holiday';
+	// One that was held and finished stays as it was (see classesWithMarking).
+	const [held] = await tx
+		.select({ id: classSession.id })
+		.from(classSession)
+		.where(
+			and(
+				eq(classSession.batchId, batchId),
+				eq(classSession.date, date),
+				eq(classSession.status, 'closed')
+			)
+		);
+	if (held) return false;
+	if (kind === 'special') {
+		const [found] = await tx.select().from(batch).where(eq(batch.id, batchId));
+		if (!found) throw new RuleError('not_found');
+		return date >= found.activeFrom && (!found.activeUntil || date <= found.activeUntil);
+	}
+	const status = (await classesOn(tx, date)).find((c) => c.batchId === batchId)?.status;
+	return status === 'scheduled' || (status === 'rescheduled' && kind !== 'rescheduled');
 }
 
 /**
@@ -411,7 +438,8 @@ export async function removeCalendarException(database: Database, actor: Actor, 
 	authorize(actor, 'schedule.manage');
 	await database.transaction(async (tx) => {
 		const [found] = await tx.select().from(calendarException).where(eq(calendarException.id, id));
-		if (found?.otherDate && found.batchId) {
+		if (!found) throw new RuleError('not_found');
+		if (found.otherDate && found.batchId) {
 			await lockCalendar(tx, found.batchId);
 			const newDay = found.kind === 'special' ? found.date : found.otherDate;
 			await clearDay(tx, found.batchId, newDay, new RuleError('move_undo_marked'));

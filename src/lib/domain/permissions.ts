@@ -13,6 +13,8 @@ export type Actor = {
 	standIns?: { batchId: string; date: string }[];
 	/** Members a client was explicitly granted access to. */
 	memberIds: string[];
+	/** Set when Claude acts for them with an API key: what is closed to every key stays closed. */
+	via?: { keyId: string; name: string };
 };
 
 export type MemberTarget = { memberId: string; defaultBatchId: string | null };
@@ -35,6 +37,8 @@ export type Action =
 	| 'backup.download'
 	| 'finance.view'
 	| 'activity.view'
+	/** Making and switching off the API keys Claude uses. */
+	| 'keys.manage'
 	/** Take a class's attendance (pass the batch id and the day). */
 	| 'attendance.mark'
 	/** Memberships, renewals and charges. */
@@ -43,7 +47,21 @@ export type Action =
 	| 'attendance.correct';
 
 /** What even an owner may not do, unless they are a superadmin. */
-const SUPERADMIN_ONLY: readonly Action[] = ['owners.manage', 'backup.download', 'activity.view'];
+const SUPERADMIN_ONLY: readonly Action[] = [
+	'owners.manage',
+	'backup.download',
+	'activity.view',
+	'keys.manage'
+];
+
+/** Never open to an API key, whoever made it: logins, whole copies of the data, health notes. */
+const CLOSED_TO_KEYS: readonly Action[] = [
+	'access.manage',
+	'owners.manage',
+	'keys.manage',
+	'backup.download',
+	'member.privateNotes'
+];
 
 const teaches = (actor: Actor, member: MemberTarget) =>
 	member.defaultBatchId !== null && actor.batchIds.includes(member.defaultBatchId);
@@ -56,6 +74,7 @@ export function can(
 	batchId?: string,
 	date?: string
 ): boolean {
+	if (actor.via && CLOSED_TO_KEYS.includes(action)) return false;
 	if (actor.role === 'owner') {
 		return actor.superadmin === true || !SUPERADMIN_ONLY.includes(action);
 	}

@@ -14,6 +14,7 @@ import {
 	isLocked,
 	nextDocumentNumber,
 	postJournal,
+	partyOfMember,
 	type Party
 } from './ledger';
 
@@ -49,10 +50,46 @@ export async function recordPayment(database: Database, actor: Actor, input: Pay
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
 		await lockParty(tx, input.party);
-		const [earlier] = await tx.select().from(payment).where(eq(payment.opId, input.opId));
-		if (earlier) return earlier;
-		return insertPayment(tx, actor, input);
+		return savePayment(tx, actor, input);
 	});
+}
+
+/** The same, for whoever pays for this member at the moment it is saved. */
+export async function recordMemberPayment(
+	database: Database,
+	actor: Actor,
+	{ memberId, ...input }: Omit<PaymentInput, 'party'> & { memberId: string }
+) {
+	authorize(actor, 'billing.manage');
+	return database.transaction(async (tx) => {
+		// Held, so they can't move to another family until the payment is in.
+		await tx
+			.select({ id: member.id })
+			.from(member)
+			.where(eq(member.id, memberId))
+			.for('no key update');
+		const party = await partyOfMember(tx, memberId);
+		await lockParty(tx, party);
+		return savePayment(tx, actor, { ...input, party });
+	});
+}
+
+async function savePayment(tx: Db, actor: Actor, input: PaymentInput) {
+	const [earlier] = await tx.select().from(payment).where(eq(payment.opId, input.opId));
+	if (!earlier) return insertPayment(tx, actor, input);
+	if (actor.via) {
+		// Claude makes up these ids: one used again for something else must not pass as saved.
+		const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, earlier.id));
+		const paid = (method: string) => legs.find((l) => l.method === method)?.amountPaise ?? 0;
+		const same =
+			earlier.party === input.party &&
+			earlier.receivedOn === input.receivedOn &&
+			earlier.note === (input.note?.trim() || null) &&
+			paid('cash') === input.cashPaise &&
+			paid('upi') === input.upiPaise;
+		if (!same) throw new RuleError('request_used');
+	}
+	return earlier;
 }
 
 /** How a payment being corrected was used: what each bill got, and what stayed as advance. */

@@ -32,6 +32,24 @@ describe('can', () => {
 		expect(can(parent, 'member.browse')).toBe(false);
 	});
 
+	it('keeps logins, backups, keys and health notes closed to an API key, even a superadmin’s', () => {
+		const superadmin: Actor = { ...owner, superadmin: true };
+		const claude: Actor = { ...superadmin, via: { keyId: 'k-1', name: 'Laptop' } };
+		for (const action of [
+			'access.manage',
+			'owners.manage',
+			'keys.manage',
+			'backup.download',
+			'member.privateNotes'
+		] as const) {
+			expect(can(superadmin, action, child)).toBe(true);
+			expect(can(claude, action, child)).toBe(false);
+		}
+		expect(can(owner, 'keys.manage')).toBe(false);
+		expect(can(claude, 'member.edit', child)).toBe(true);
+		expect(can(claude, 'activity.view')).toBe(true);
+	});
+
 	it('lets a client see only members they were explicitly granted', () => {
 		expect(can(parent, 'member.view', child)).toBe(true);
 		expect(can(parent, 'member.view', morningAdult)).toBe(false);

@@ -26,11 +26,14 @@
 		"auth:schema": "auth generate --config scripts/auth-schema.config.ts --output src/lib/server/db/auth.schema.ts --yes"
 	},
 	"devDependencies": {
+		"@better-auth/api-key": "^1.7.31",
 		"@eslint/js": "^10.0.1",
 		"@fontsource-variable/inter": "^5.3.2",
 		"@inlang/paraglide-js": "^3.2.2",
 		"@internationalized/date": "^3.12.0",
 		"@lucide/svelte": "^1.94.0",
+		"@modelcontextprotocol/client": "^2.6.0",
+		"@modelcontextprotocol/server": "^2.6.0",
 		"@neondatabase/serverless": "^1.2.1",
 		"@playwright/test": "^1.65.1",
 		"@sveltejs/adapter-cloudflare": "^10.0.0",
@@ -42,7 +45,7 @@
 		"@vitejs/devtools": "^0.8.3",
 		"@vitest/browser-playwright": "^5.1.0",
 		"auth": "^1.7.25",
-		"better-auth": "^1.7.25",
+		"better-auth": "^1.7.31",
 		"bits-ui": "^2.20.0",
 		"cf": "^1.0.0",
 		"cn": "^0.5.0",
@@ -72,6 +75,7 @@
 		"vaul-svelte": "^1.0.0-next.7",
 		"vite": "^8.3.8",
 		"vitest": "^5.1.0",
-		"vitest-browser-svelte": "^3.1.0"
+		"vitest-browser-svelte": "^3.1.0",
+		"zod": "^4.2.0"
 	}
 }

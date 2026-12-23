@@ -1,3 +1,4 @@
+import { apiKey } from '@better-auth/api-key';
 import { genericOAuth } from 'better-auth/plugins/generic-oauth';
 import { localSignInUrl } from './local-sign-in-url.ts';
 
@@ -48,3 +49,23 @@ export function localSignInPlugin(env: Pick<AuthProviderEnv, 'AUTH_PROVIDER' | '
 		]
 	});
 }
+
+/** Every key starts with this, so one pasted somewhere by mistake is easy to recognise. */
+export const KEY_PREFIX = 'hdyog_';
+
+/** API keys for Claude (services/api-keys.ts). Only a scrambled copy of each is stored. */
+export function apiKeyPlugin() {
+	return apiKey({
+		defaultPrefix: KEY_PREFIX,
+		startingCharactersConfig: { shouldStore: true, charactersLength: KEY_PREFIX.length + 4 },
+		requireName: true,
+		rateLimit: { enabled: true, timeWindow: 60_000, maxRequests: 120 },
+		// A key is never a sign-in: it opens the MCP address and nothing else.
+		enableSessionForAPIKeys: false
+	});
+}
+
+/** The plugin's own web addresses let anyone signed in make a key, so none of them is served. */
+export const CLOSED_AUTH_PATHS = ['create', 'get', 'update', 'delete', 'list'].map(
+	(name) => `/api-key/${name}`
+);

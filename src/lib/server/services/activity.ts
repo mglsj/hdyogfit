@@ -72,14 +72,20 @@ const actions = {
 		'access.disable',
 		'access.remove_owner',
 		'access.superadmin_add',
-		'access.superadmin_remove'
+		'access.superadmin_remove',
+		'key.create',
+		'key.on',
+		'key.off',
+		'key.remove'
 	],
 	settings: [
 		'settings.update',
 		'studio.update',
 		'announcement.add',
 		'announcement.remove',
-		'import.stage'
+		'import.stage',
+		'database.change',
+		'database.try'
 	]
 } as const;
 type Area = keyof typeof actions;
@@ -106,6 +112,7 @@ type EventRow = {
 	entity: string;
 	entity_id: string;
 	reason: string | null;
+	via: string | null;
 	present: number | null;
 	absent: number | null;
 	amount: number | null;
@@ -179,11 +186,11 @@ export async function listActivity(db: Db, actor: Actor, filters: Filters = {}) 
 	// Only join related records for the requested page. Entity IDs can be free text.
 	const result = (await db.execute<EventRow>(sql`
 with events as (
- select id::text,created_at as stamp,actor_user_id as user_id,action,entity,entity_id,reason,data,
+ select id::text,created_at as stamp,actor_user_id as user_id,action,entity,entity_id,reason,data,via,
  null::int as present,null::int as absent from audit_event
  union all
  select concat('marks:',session_id,':',submitted_by),max(created_at),submitted_by,
- 'attendance.mark','class_session',session_id::text,null,null,
+ 'attendance.mark','class_session',session_id::text,null,null,null,
  count(*) filter(where intended='present')::int,count(*) filter(where intended='absent')::int
  from attendance_op where result='applied' group by submitted_by,session_id
 ), classified as (
@@ -198,12 +205,12 @@ with events as (
 )
 select e.id,to_char(e.stamp at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
  e.user_id,u.display_name as name,e.action,e.area,e.entity,e.entity_id,e.present,e.absent,
- coalesce(e.reason,e.data->>'reason') as reason,
+ coalesce(e.reason,e.data->>'reason') as reason,e.via,
  coalesce(p.total_paise,x.amount_paise,case when jsonb_typeof(e.data->'amount')='number' then (e.data->>'amount')::numeric
  when jsonb_typeof(e.data->'total')='number' then (e.data->>'total')::numeric end) as amount,
  coalesce(p.party,bill.party,e.data->>'party') as party,
  coalesce(m.full_name,plan.names,f.name,b.name,pkg.name_en,i.display_name,target.display_name,
- account.name_en,e.data->>'title',e.data->>'email',case when e.entity='period_lock' then e.entity_id end) as label,
+ account.name_en,e.data->>'title',e.data->>'email',case when e.entity='api_key' then e.data->>'name' end,case when e.entity='period_lock' then e.entity_id end) as label,
  plan.member_id,b.id as batch_id,coalesce(s.date::text,e.data->>'date') as day
 from page e
 left join user_profile u on u.user_id=e.user_id
@@ -241,6 +248,8 @@ order by e.stamp desc,e.id desc
 			target: r.area ? [label, r.day].filter(Boolean).join(' · ') || null : null,
 			amountPaise: r.amount === null ? null : Number(r.amount),
 			reason: r.reason,
+			/** The API key's name, when Claude did it for them. */
+			via: r.via,
 			href: r.area ? link(r) : null,
 			present: r.present,
 			absent: r.absent

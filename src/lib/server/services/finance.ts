@@ -162,7 +162,21 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 		if (category?.kind !== 'expense') throw new RuleError('unknown_category', 'category');
 		if (input.opId) {
 			const [earlier] = await tx.select().from(expense).where(eq(expense.opId, input.opId));
-			if (earlier) return earlier;
+			if (earlier) {
+				// Claude makes up these ids: one used again for something else must not pass as saved.
+				const same =
+					earlier.spentOn === input.spentOn &&
+					earlier.accountId === category.id &&
+					earlier.amountPaise === input.amountPaise &&
+					earlier.method === input.method &&
+					earlier.note === (input.note?.trim() || null) &&
+					earlier.teacherUserId === (input.teacherUserId || null) &&
+					(earlier.teacherUserId
+						? earlier.forMonth === input.forMonth
+						: earlier.payee === (input.payee?.trim() || null));
+				if (actor.via && !same) throw new RuleError('request_used');
+				return earlier;
+			}
 		}
 		await assertOpen(tx, input.spentOn);
 		const teacher = await payTeacher(tx, input);

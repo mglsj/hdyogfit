@@ -122,6 +122,8 @@ test('every owner screen fits from 320px phones to 1440px screens', async ({ pag
 		`/more/access/${someone.userId}`,
 		'/more/backup',
 		'/more/activity',
+		'/more/keys',
+		'/more/keys/new',
 		'/more/batches',
 		'/more/batches/new',
 		`/more/batches/${morning.id}`,

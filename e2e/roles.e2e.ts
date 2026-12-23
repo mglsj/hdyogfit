@@ -58,7 +58,7 @@ test('only a superadmin sees backups and activity, and adds or removes owners', 
 	await expect(page.getByRole('link', { name: 'People and access' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Backup', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Activity' })).toHaveCount(0);
-	for (const path of ['/more/backup', '/more/activity']) {
+	for (const path of ['/more/backup', '/more/activity', '/more/keys']) {
 		await page.goto(path);
 		await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
 	}

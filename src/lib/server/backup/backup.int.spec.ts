@@ -7,6 +7,8 @@ import {
 	createUserWithRole,
 	TEST_DATABASE_URL
 } from '../testing/database';
+import { createDatabase } from '../db/client';
+import { apikey } from '../db/schema';
 import { seedPackages } from '../services/packages';
 import { createBatch } from '../services/schedule';
 import { registerMember } from '../services/members';
@@ -67,6 +69,14 @@ it('restores a synthetic paid visit into a new database and refuses a second res
 		upiPaise: 0
 	});
 	await lockMonth(source, owner, '2026-06');
+	const now = new Date();
+	await source.db.insert(apikey).values({
+		name: 'Laptop',
+		key: 'scrambled',
+		referenceId: owner.userId,
+		createdAt: now,
+		updatedAt: now
+	});
 	const keys = await generateBackupKeys();
 	const key = await crypto.subtle.exportKey('jwk', keys.privateKey);
 	const { bytes } = await buildBackup(source, await crypto.subtle.exportKey('jwk', keys.publicKey));
@@ -84,6 +94,9 @@ it('restores a synthetic paid visit into a new database and refuses a second res
 			const report: string[] = [];
 			await restore(bytes, key, target.href, (line) => report.push(line));
 			expect(report.at(-1)).toBe('PASS verified restore committed');
+			// It may have been removed since the backup, so it waits for a superadmin.
+			const restored = await createDatabase(target.href).db.select().from(apikey);
+			expect(restored).toMatchObject([{ name: 'Laptop', enabled: false }]);
 			await expect(restore(bytes, key, target.href)).rejects.toThrow('not empty');
 		} finally {
 			await admin.query('DROP DATABASE ' + name + ' WITH (FORCE)');

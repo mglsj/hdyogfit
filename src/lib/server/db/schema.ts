@@ -298,6 +298,10 @@ export const auditEvent = pgTable(
 		entityId: text('entity_id').notNull(),
 		reason: text('reason'),
 		data: jsonb('data'),
+		/** The API key's name, when Claude did this for them. */
+		via: text('via'),
+		/** Which key that was: names can repeat, and outlive the key. */
+		viaKeyId: text('via_key_id'),
 		createdAt: createdAt()
 	},
 	(t) => [index('audit_event_entity').on(t.entity, t.entityId)]

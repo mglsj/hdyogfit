@@ -21,6 +21,18 @@ export function workerDatabaseUrl(worker: number) {
 /** The database of the worker running this file (Vitest numbers them from 1). */
 export const TEST_DATABASE_URL = workerDatabaseUrl(Number(process.env.VITEST_POOL_ID ?? 1));
 
+/** Logins belong to the whole server, so tests have their own and never touch the real one. */
+export const CLAUDE_TEST_LOGIN = 'hdyogfit_claude_test';
+export const CLAUDE_TEST_PASSWORD = 'onlyForLocalTests';
+
+/** The same database, through Claude's limited login (db/claude-login.ts). */
+export function claudeDatabaseUrl(databaseUrl = TEST_DATABASE_URL) {
+	const url = new URL(databaseUrl);
+	url.username = CLAUDE_TEST_LOGIN;
+	url.password = CLAUDE_TEST_PASSWORD;
+	return url.href;
+}
+
 export function testDatabase(): Database {
 	return createDatabase(TEST_DATABASE_URL);
 }
@@ -68,6 +80,7 @@ const TABLES = [
 	'family',
 	'batch',
 	'user_profile',
+	'apikey',
 	'verification',
 	'session',
 	'account',

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditEvent, member } from '../db/schema';
+import { auditEvent, member, memberGuardian } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
+	editMember,
 	getFamily,
 	getMember,
 	listFamilies,
@@ -347,6 +348,34 @@ describe('members service', () => {
 		await expect(
 			registerMember(database, owner, senior({ defaultBatchId: juniorsOnly.id }))
 		).rejects.toEqual(new RuleError('batch_not_eligible', 'defaultBatchId'));
+	});
+
+	it('changes part of a record without undoing what someone else is saving', async () => {
+		const { id } = await registerMember(database, owner, senior());
+		let edited: Promise<void>;
+		await database.transaction(async (tx) => {
+			await tx.update(member).set({ phone: '9000000009' }).where(eq(member.id, id));
+			edited = editMember(database, owner, id, { address: 'Lane 2', reason: 'Moved' });
+			// Long enough for the edit to have read the old number, if it didn't wait its turn.
+			await new Promise((done) => setTimeout(done, 500));
+		});
+		await edited!;
+		expect(await getMember(database.db, owner, id)).toMatchObject({
+			phone: '9000000009',
+			address: 'Lane 2',
+			fullName: 'Asha Verma',
+			family: { name: 'Verma' }
+		});
+	});
+
+	it('leaves the contacts alone when changing something else', async () => {
+		const contact = { name: 'Ravi', phone: '9000000002', relation: 'brother' };
+		const { id } = await registerMember(database, owner, senior({ guardians: [contact] }));
+		const [before] = await database.db.select().from(memberGuardian);
+		await editMember(database, owner, id, { address: 'Lane 2' });
+		expect(await database.db.select().from(memberGuardian)).toEqual([before]);
+		await editMember(database, owner, id, { guardians: [{ ...contact, name: 'Ravi V.' }] });
+		expect(await database.db.select().from(memberGuardian)).toMatchObject([{ name: 'Ravi V.' }]);
 	});
 
 	it('lets only owners edit a member, keeping the category they set', async () => {

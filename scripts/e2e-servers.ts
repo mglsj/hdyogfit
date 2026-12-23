@@ -55,6 +55,8 @@ for (const worker of workers) {
 		env: {
 			...process.env,
 			DATABASE_URL: workerDatabaseUrl(worker),
+			// Never the one in .env: that is this computer's own data.
+			CLAUDE_DATABASE_URL: '',
 			ORIGIN: `http://localhost:${port}`
 		}
 	});

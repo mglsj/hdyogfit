@@ -5,7 +5,7 @@ import { checks, verifyChecks } from '../src/lib/server/backup/checks';
 import { tables } from '../src/lib/server/backup/tables';
 import { createDatabase, type Db } from '../src/lib/server/db/client';
 import { useLocalDatabase } from './local-db';
-import { ledgerAccount } from '../src/lib/server/db/schema';
+import { apikey, ledgerAccount } from '../src/lib/server/db/schema';
 import { CORE_ACCOUNTS } from '../src/lib/server/services/ledger';
 import { runMigrations } from './migrate';
 
@@ -91,6 +91,9 @@ export async function restore(
 		const actual = await checks(db);
 		verifyChecks(manifest.checks, actual);
 		report(`PASS balanced journals and due/credit for ${actual.payers.length} payers`);
+		// A key switched off or removed since the backup must not come back to life with it.
+		await db.update(apikey).set({ enabled: false });
+		report('PASS every API key is switched off');
 	});
 	report('PASS verified restore committed');
 }
