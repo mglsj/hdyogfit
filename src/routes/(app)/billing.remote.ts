@@ -17,7 +17,7 @@ import {
 	waiveVisitsWithoutPlan
 } from '#lib/server/services/billing.ts';
 import * as plans from '#lib/server/services/plans.ts';
-import { authorize } from '#lib/server/services/errors.ts';
+import { authorize, RuleError } from '#lib/server/services/errors.ts';
 import { endMembership, membershipsOf, splitPlans } from '#lib/server/services/memberships.ts';
 import { listPackages } from '#lib/server/services/packages.ts';
 import { partyOfMember } from '#lib/server/services/payments.ts';
@@ -55,11 +55,26 @@ export const decideRenewal = command(
 );
 
 export const decideMark = command(
-	v.object({ reviewId: uuid, decision: v.picklist(['apply', 'dismiss']) }),
-	async ({ reviewId, decision }) => {
+	v.object({
+		reviewId: uuid,
+		decision: v.picklist(['apply', 'dismiss']),
+		seenVersion: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0)))
+	}),
+	async ({ reviewId, decision, seenVersion }) => {
 		const actor = requireActor();
-		await guardCall(() => resolveAttendanceReview(database, actor, reviewId, decision));
+		const problem = await guardCall(async () => {
+			if (decision === 'apply' && seenVersion === undefined) return 'attendance_changed';
+			try {
+				await resolveAttendanceReview(database, actor, reviewId, decision, seenVersion);
+				return null;
+			} catch (e) {
+				if (e instanceof RuleError && e.code === 'attendance_changed') return e.code;
+				throw e;
+			}
+		});
+		// SvelteKit drops query refreshes when a command throws.
 		await getAttention().refresh();
+		return { problem };
 	}
 );
 

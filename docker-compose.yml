@@ -8,7 +8,8 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: hdyogfit
-    ports: ['5433:5432']
+    # Only this computer may connect: it can hold real records behind a well-known password.
+    ports: ['127.0.0.1:5433:5432']
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro

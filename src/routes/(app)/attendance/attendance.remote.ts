@@ -5,6 +5,7 @@ import { database, db } from '#lib/server/db/index.ts';
 import { guardCall, requireActor } from '#lib/server/guard.ts';
 import {
 	applyMarks,
+	assertQueueUser,
 	classesWithMarking,
 	closeSession,
 	findVisitors,
@@ -54,6 +55,7 @@ export const getPastRoster = query(v.object({ batchId: uuid, date }), ({ batchId
 export const syncMarks = command(
 	v.object({
 		date,
+		userId: v.optional(uuid),
 		ops: v.pipe(
 			v.array(
 				v.object({
@@ -68,16 +70,22 @@ export const syncMarks = command(
 			v.maxLength(200)
 		)
 	}),
-	async ({ date, ops }) => {
+	async ({ date, ops, userId }) => {
 		const actor = requireActor();
+		assertQueueUser(actor, userId);
 		return applyMarks(database, actor, date, ops);
 	}
 );
 
-export const closeClass = command(uuid, async (sessionId) => {
-	const actor = requireActor();
-	await guardCall(() => closeSession(database, actor, sessionId));
-});
+export const closeClass = command(
+	v.union([uuid, v.object({ sessionId: uuid, userId: v.optional(uuid) })]),
+	async (input) => {
+		const actor = requireActor();
+		const { sessionId, userId } = typeof input === 'string' ? { sessionId: input } : input;
+		assertQueueUser(actor, userId);
+		await guardCall(() => closeSession(database, actor, sessionId));
+	}
+);
 
 export const searchVisitors = query(
 	v.object({ sessionId: uuid, search: v.string() }),

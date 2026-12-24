@@ -11,13 +11,14 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
-	import { applyOutcomes } from '#lib/attendance/roster.ts';
+	import { canReadCopy } from '#lib/attendance/device.ts';
+	import { phoneStore, readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
+	import { applyOutcomes, forgetDeniedRoster } from '#lib/attendance/roster.ts';
 	import { studioToday } from '#lib/domain/calendar.ts';
 	import { formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
-	import { closeClass, getRoster, searchVisitors } from '../attendance.remote';
+	import { getRoster, searchVisitors } from '../attendance.remote';
 	import { attendanceSync } from '../sync.svelte';
 	import type { PageProps } from './$types';
 
@@ -55,11 +56,12 @@
 		asked: string | undefined,
 		// From getAbortSignal() when read reactively; reload() passes its own, as
 		// getAbortSignal throws outside a reaction (after an await in a handler).
-		signal: AbortSignal
+		signal: AbortSignal,
+		refresh = false
 	) {
 		const userId = data.userId;
 		const cacheKey = rosterKey(userId, batchId, asked ?? today);
-		const cached = () => readCache<Roster>(localStorage, cacheKey);
+		const cached = () => (canReadCopy(userId) ? readCache<Roster>(phoneStore, cacheKey) : null);
 		// A failed network request can take seconds even in airplane mode.
 		// Subscribe to the online event on this fast path so reconnecting
 		// starts the live query, even when the queue is empty.
@@ -77,12 +79,15 @@
 		});
 		signal.addEventListener('abort', unsubscribe, { once: true });
 		try {
+			if (refresh) await resource.refresh();
 			const fresh = updates.reduce((value, update) => update(value), await resource);
-			if (!signal.aborted)
-				writeCache(localStorage, rosterKey(userId, batchId, fresh.session.date), fresh);
+			if (!signal.aborted && !sync.stopped)
+				writeCache(phoneStore, rosterKey(userId, batchId, fresh.session.date), fresh);
 			return { roster: fresh, fromCopy: false, problem: null };
 		} catch (e) {
 			const status = (e as { status?: number }).status;
+			if (status === 401 || status === 403)
+				forgetDeniedRoster(phoneStore, userId, cacheKey, status);
 			// An explicit access denial must never reveal a previously cached roster.
 			if (status && status < 500)
 				return {
@@ -117,10 +122,19 @@
 	async function reload() {
 		const resource = query;
 		const asked = day;
-		await resource.refresh();
-		const next = await readRoster(resource, params.batchId, asked, new AbortController().signal);
+		const next = await readRoster(
+			resource,
+			params.batchId,
+			asked,
+			new AbortController().signal,
+			true
+		);
 		// The owner may have opened another day meanwhile: never show that day this roster.
-		if (next.roster && resource === query) roster = next.roster;
+		if (resource !== query || sync.stopped) return;
+		if (!next.fromCopy) {
+			roster = next.roster;
+			problem = next.problem;
+		}
 	}
 
 	$effect(() => {
@@ -236,7 +250,7 @@
 		if (!roster) return;
 		finishing = true;
 		try {
-			await closeClass(roster.session.id);
+			await sync.finish(roster.session.id);
 			confirmFinish = false;
 			// Show the finished class straight away from a fresh copy.
 			await reload();

@@ -4,6 +4,7 @@ import {
 	attendance,
 	attendanceOp,
 	attendanceReview,
+	batch,
 	classSession,
 	member,
 	membership,
@@ -14,7 +15,7 @@ import { coverageOn } from '#lib/domain/billing.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { addDays } from '#lib/format.ts';
-import { assertClassHeld } from './attendance';
+import { assertClassHeld, lockAttendanceDay } from './attendance';
 import { audit } from './audit';
 import { rebillDay } from './billing';
 import { authorize, RuleError } from './errors';
@@ -136,6 +137,18 @@ export async function upcomingRenewals(db: Db, today: StudioDate, withinDays: nu
 /** Marks that weren't applied automatically, oldest first. */
 export async function attendanceReviews(db: Db, actor: Actor) {
 	authorize(actor, 'billing.manage');
+	const recorded = db
+		.select({
+			memberId: attendance.memberId,
+			date: attendance.date,
+			status: attendance.status,
+			version: attendance.version,
+			batchName: batch.name
+		})
+		.from(attendance)
+		.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
+		.innerJoin(batch, eq(batch.id, classSession.batchId))
+		.as('recorded');
 	return db
 		.select({
 			id: attendanceReview.id,
@@ -144,12 +157,21 @@ export async function attendanceReviews(db: Db, actor: Actor) {
 			memberId: attendanceOp.memberId,
 			fullName: member.fullName,
 			date: classSession.date,
-			sessionId: classSession.id
+			sessionId: classSession.id,
+			current: {
+				status: recorded.status,
+				batchName: recorded.batchName,
+				version: recorded.version
+			}
 		})
 		.from(attendanceReview)
 		.innerJoin(attendanceOp, eq(attendanceOp.opId, attendanceReview.opId))
 		.innerJoin(member, eq(member.id, attendanceOp.memberId))
 		.innerJoin(classSession, eq(classSession.id, attendanceOp.sessionId))
+		.leftJoin(
+			recorded,
+			and(eq(recorded.memberId, attendanceOp.memberId), eq(recorded.date, classSession.date))
+		)
 		.where(eq(attendanceReview.status, 'open'))
 		.orderBy(asc(attendanceReview.createdAt));
 }
@@ -159,11 +181,12 @@ export async function resolveAttendanceReview(
 	database: Database,
 	actor: Actor,
 	reviewId: string,
-	decision: 'apply' | 'dismiss'
+	decision: 'apply' | 'dismiss',
+	seenVersion?: number
 ) {
 	authorize(actor, 'billing.manage');
 	await database.transaction(async (tx) => {
-		const [review] = await tx
+		const lookup = tx
 			.select({
 				status: attendanceReview.status,
 				opId: attendanceReview.opId,
@@ -175,8 +198,14 @@ export async function resolveAttendanceReview(
 			.from(attendanceReview)
 			.innerJoin(attendanceOp, eq(attendanceOp.opId, attendanceReview.opId))
 			.innerJoin(classSession, eq(classSession.id, attendanceOp.sessionId))
-			.where(eq(attendanceReview.id, reviewId))
-			.for('update', { of: attendanceReview });
+			.where(eq(attendanceReview.id, reviewId));
+		if (decision === 'apply') {
+			// Take the day lock before any row locks, then check the review again.
+			const [target] = await lookup;
+			if (!target) throw new RuleError('not_found');
+			await lockAttendanceDay(tx, target.memberId, target.date);
+		}
+		const [review] = await lookup.for('update', { of: attendanceReview });
 		if (!review) throw new RuleError('not_found');
 		if (review.status !== 'open') throw new RuleError('already_resolved');
 		// A locked month's attendance can't change, even when no money moves.
@@ -189,6 +218,7 @@ export async function resolveAttendanceReview(
 				.from(attendance)
 				.where(and(eq(attendance.memberId, review.memberId), eq(attendance.date, review.date)))
 				.for('update');
+			if ((current?.version ?? 0) !== seenVersion) throw new RuleError('attendance_changed');
 			if (current) {
 				await tx
 					.update(attendance)

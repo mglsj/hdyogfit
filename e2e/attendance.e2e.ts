@@ -37,6 +37,43 @@ test('a tick made without signal waits on the phone and is sent when back online
 	await expect(tick(page, name)).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('an open class disappears when the phone changes hands', async ({ page, context }) => {
+	await signIn(page, 'owner');
+	const other = await context.newPage();
+	await openMorning(other);
+	await expect(tick(other, 'Meera Mehta')).toBeVisible();
+	await page.goto('/more');
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/login/);
+	await expect(other).toHaveURL(/\/login/);
+	await signIn(page, 'parent');
+	await expect(page.getByText('Arjun Mehta')).toBeVisible();
+	await expect(other.getByText('Meera Mehta')).toHaveCount(0);
+	await expect(other.getByRole('heading', { name: 'Morning' })).toHaveCount(0);
+});
+
+test('a phone that cannot save ticks warns until it sends them', async ({ page }, info) => {
+	const name = `Storage Sia ${info.project.name}`;
+	await addMember(name, 'Morning');
+	await signIn(page, 'owner');
+	await openMorning(page);
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('Full', 'QuotaExceededError');
+		};
+		window.dispatchEvent(new Event('offline'));
+	});
+	await tick(page, name).click();
+	const warning = page.getByText(/Keep this page open/);
+	await expect(warning).toBeVisible();
+	await expect(page.getByText('All saved')).toHaveCount(0);
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(page.getByText('All saved')).toBeVisible();
+	await expect(warning).toHaveCount(0);
+	await page.reload();
+	await expect(tick(page, name)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('two phones ticking the same person keep one mark and one charge', async ({
 	browser
 }, info) => {

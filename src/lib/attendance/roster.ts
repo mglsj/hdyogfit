@@ -1,5 +1,15 @@
 import type { openRoster } from '#lib/server/services/attendance.ts';
-import type { MarkOutcome, QueuedMark } from './queue';
+import { removeCopies, type KeyValueStore, type MarkOutcome, type QueuedMark } from './queue';
+
+export function forgetDeniedRoster(
+	store: KeyValueStore,
+	userId: string,
+	key: string,
+	status: number
+) {
+	if (status === 401) removeCopies(store, (k) => k.startsWith(`hyf:${userId}:roster:`));
+	if (status === 403) removeCopies(store, (k) => k === key);
+}
 
 export type Roster = Awaited<ReturnType<typeof openRoster>>;
 type Entry = Roster['entries'][number];

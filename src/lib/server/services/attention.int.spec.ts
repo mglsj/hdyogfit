@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
-import { applyMarks, closeSession, openRoster } from './attendance';
+import { applyMarks, closeSession, correctAttendance, openRoster } from './attendance';
 import { attendanceReviews, needsAttention, resolveAttendanceReview } from './attention';
 import { createMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
 import { createBatch } from './schedule';
-import { ForbiddenError } from './errors';
+import { ForbiddenError, RuleError } from './errors';
 import { addDays } from '#lib/format.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -108,6 +108,70 @@ describe('needs attention', () => {
 });
 
 describe('attendance review', () => {
+	const date = '2026-06-01';
+
+	async function lateMark() {
+		const { id: memberId } = await registerMember(database, owner, base);
+		const { session } = await openRoster(database, owner, batchId, date);
+		const op = {
+			opId: crypto.randomUUID(),
+			sessionId: session.id,
+			memberId,
+			intended: 'present' as const,
+			baseVersion: 0
+		};
+		await applyMarks(
+			database,
+			{ ...instructor, batchIds: [batchId] },
+			date,
+			[op],
+			addDays(date, 1)
+		);
+		const [review] = await attendanceReviews(database.db, owner);
+		expect(review.current).toBeNull();
+		return { review, op };
+	}
+
+	it('keeps the correction and leaves the review open if attendance changed', async () => {
+		const { review, op } = await lateMark();
+		await correctAttendance(
+			database,
+			owner,
+			{ memberId: op.memberId, batchId, date, status: 'absent', baseVersion: 0 },
+			date
+		);
+		await expect(resolveAttendanceReview(database, owner, review.id, 'apply', 0)).rejects.toEqual(
+			new RuleError('attendance_changed')
+		);
+		expect(await attendanceReviews(database.db, owner)).toMatchObject([
+			{ id: review.id, current: { status: 'absent', batchName: 'Morning', version: 1 } }
+		]);
+	});
+
+	it('requires a version even when nothing was marked', async () => {
+		const { review } = await lateMark();
+		await expect(resolveAttendanceReview(database, owner, review.id, 'apply')).rejects.toEqual(
+			new RuleError('attendance_changed')
+		);
+		await resolveAttendanceReview(database, owner, review.id, 'apply', 0);
+		expect(await attendanceReviews(database.db, owner)).toEqual([]);
+	});
+
+	it('serializes a review and a phone mark without a deadlock', async () => {
+		const { review, op } = await lateMark();
+		const [decision, [mark]] = await Promise.all([
+			resolveAttendanceReview(database, owner, review.id, 'apply', 0).catch((e: unknown) => e),
+			applyMarks(database, owner, date, [{ ...op, opId: crypto.randomUUID() }])
+		]);
+		if (mark.result === 'applied') expect(decision).toEqual(new RuleError('attendance_changed'));
+		else {
+			expect(mark.result).toBe('unchanged');
+			expect(decision).toBeUndefined();
+		}
+		const { entries } = await openRoster(database, owner, batchId, date);
+		expect(entries[0]).toMatchObject({ status: 'present', version: 1 });
+	});
+
 	it('lets an owner apply a late mark, which then counts and is billed', async () => {
 		const { id: memberId } = await registerMember(database, owner, base);
 		const { session } = await openRoster(database, owner, batchId, '2026-06-01');
@@ -133,10 +197,17 @@ describe('attendance review', () => {
 		expect(review).toMatchObject({
 			fullName: 'Meera Mehta',
 			intended: 'present',
-			detail: 'late_after_close'
+			detail: 'late_after_close',
+			current: { status: 'absent', batchName: 'Morning', version: 1 }
 		});
 
-		await resolveAttendanceReview(database, owner, review.id, 'apply');
+		await resolveAttendanceReview(
+			database,
+			owner,
+			review.id,
+			'apply',
+			review.current?.version ?? 0
+		);
 		const after = await openRoster(database, owner, batchId, '2026-06-01');
 		expect(after.entries[0].status).toBe('present');
 		expect(await attendanceReviews(database.db, owner)).toEqual([]);

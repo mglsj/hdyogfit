@@ -1,16 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-	markSent,
-	readyToSend,
-	clearAllUsers,
-	clearUserData,
-	enqueue,
-	loadQueue,
-	rosterKey,
-	settle,
-	writeCache,
-	type KeyValueStore
-} from './queue';
+import { markSent, readyToSend, enqueue, loadQueue, settle, type KeyValueStore } from './queue';
 
 /** An in-memory stand-in for localStorage. */
 function memoryStore(): KeyValueStore {
@@ -80,15 +69,11 @@ describe('offline attendance queue', () => {
 		expect(left.map((q) => q.memberId)).toEqual(['m2']);
 	});
 
-	it('clears only this user’s data on sign-out', () => {
-		enqueue(store, 'u1', mark('m1', 'present'), ids);
-		writeCache(store, rosterKey('u1', 'b1', '2026-06-01'), { entries: [] });
-		enqueue(store, 'u2', mark('m9', 'present'), ids);
-		clearUserData(store, 'u1');
-		expect(loadQueue(store, 'u1')).toEqual([]);
-		expect(loadQueue(store, 'u2')).toHaveLength(1);
-		expect(clearAllUsers(store)).toBe(1);
-		expect(store.length).toBe(0);
+	it('sends an undo whose earlier tick was answered without this tab hearing', () => {
+		const first = enqueue(store, 'u1', mark('m1', 'present'), ids);
+		markSent(store, 'u1', [first.opId]);
+		const undo = enqueue(store, 'u1', mark('m1', 'absent'), ids);
+		expect(readyToSend([undo])).toEqual([undo]);
 	});
 
 	it('keeps an undo made while the tick was being sent, and sends it after the answer', () => {
@@ -112,6 +97,24 @@ describe('offline attendance queue', () => {
 		expect(left).toEqual([
 			expect.objectContaining({ opId: undo.opId, baseVersion: 1, after: undefined })
 		]);
+	});
+
+	it('bases a waiting undo on the device version even when the roster has moved on', () => {
+		const first = enqueue(store, 'u1', mark('m1', 'present'), ids);
+		markSent(store, 'u1', [first.opId]);
+		enqueue(store, 'u1', mark('m1', 'absent'), ids);
+		const left = settle(store, 'u1', [
+			{
+				opId: first.opId,
+				sessionId: 's1',
+				result: 'applied',
+				detail: null,
+				status: 'present',
+				version: 3,
+				followUp: 1
+			}
+		]);
+		expect(readyToSend(left)).toMatchObject([{ baseVersion: 1 }]);
 	});
 
 	it('keeps marks that failed on the server for the next try', () => {

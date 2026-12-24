@@ -4,6 +4,7 @@ import { attendance, charge, classSession, packagePrice, renewalReview } from '.
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	applyMarks,
+	assertQueueUser,
 	attendanceMonth,
 	classesWithMarking,
 	closeSession,
@@ -189,6 +190,58 @@ describe('roster', () => {
 		expect(result).toMatchObject({ result: 'applied', version: 1 });
 		const after = await openRoster(database, owner, morningId, MONDAY);
 		expect(after.entries[0]).toMatchObject({ status: 'present', here: true, version: 1 });
+	});
+
+	it('sends a queued undo to review after another phone corrected the mark twice', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const op = mark(session.id, parentId);
+		const [first] = await applyMarks(database, owner, MONDAY, [op]);
+		expect(first).toMatchObject({ result: 'applied', version: 1, followUp: 1 });
+		await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId, 'absent', 1),
+			mark(session.id, parentId, 'present', 2)
+		]);
+
+		const [retry] = await applyMarks(database, owner, MONDAY, [op]);
+		expect(retry).toMatchObject({ result: 'applied', status: 'present', version: 3, followUp: 1 });
+		const [undo] = await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId, 'absent', retry.followUp ?? retry.version)
+		]);
+		expect(undo).toMatchObject({ result: 'review', status: 'present', version: 3, followUp: 1 });
+		const { entries } = await openRoster(database, owner, morningId, MONDAY);
+		expect(entries[0]).toMatchObject({ status: 'present', version: 3 });
+	});
+
+	it('applies a queued undo after a retry when nothing changed', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		const op = mark(session.id, parentId);
+		await applyMarks(database, owner, MONDAY, [op]);
+		const [retry] = await applyMarks(database, owner, MONDAY, [op]);
+		expect(retry.followUp).toBe(1);
+		const [undo] = await applyMarks(database, owner, MONDAY, [
+			mark(session.id, parentId, 'absent', retry.followUp ?? retry.version)
+		]);
+		expect(undo).toMatchObject({ result: 'applied', status: 'absent', version: 2, followUp: 2 });
+	});
+
+	it('keeps the original base on retries of marks that wrote nothing', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
+		const ops = [mark(session.id, parentId), mark(session.id, parentId, 'absent')];
+		const first = await applyMarks(database, owner, MONDAY, ops);
+		expect(first).toMatchObject([
+			{ result: 'unchanged', followUp: 0 },
+			{ result: 'review', followUp: 0 }
+		]);
+		expect(await applyMarks(database, owner, MONDAY, ops)).toMatchObject([
+			{ result: 'unchanged', version: 1, followUp: 0 },
+			{ result: 'review', version: 1, followUp: 0 }
+		]);
+		const rejected = mark(session.id, parentId);
+		await applyMarks(database, instructor, MONDAY, [rejected], MONDAY);
+		expect(await applyMarks(database, instructor, MONDAY, [rejected], MONDAY)).toMatchObject([
+			{ result: 'rejected', version: 1, followUp: 0 }
+		]);
 	});
 
 	it('returns the corrected session when retrying a morning mark', async () => {
@@ -511,6 +564,14 @@ describe('renewal review', () => {
 });
 
 describe('safety checks on queued marks', () => {
+	it('refuses a different account but accepts the same account and older phones', () => {
+		expect(() => assertQueueUser(owner, instructor.userId)).toThrow(
+			expect.objectContaining({ status: 409 })
+		);
+		expect(() => assertQueueUser(owner, owner.userId)).not.toThrow();
+		expect(() => assertQueueUser(owner)).not.toThrow();
+	});
+
 	it('never lets an undo in one class clear attendance from another', async () => {
 		const morning = await openRoster(database, owner, morningId, MONDAY);
 		const evening = await openRoster(database, owner, eveningId, MONDAY);

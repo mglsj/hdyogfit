@@ -1,16 +1,17 @@
 import { m } from '#lib/paraglide/messages.js';
-import { clearUserData, loadQueue } from '#lib/attendance/queue.ts';
+import { loadQueue, phoneStore } from '#lib/attendance/queue.ts';
+import { currentSync } from '../../../routes/(app)/attendance/sync.svelte';
 
 /**
- * Runs before the sign-out form is sent. Unsent attendance would be lost: say so. Then forget
- * this person's data on this device.
+ * Runs before the sign-out form is sent. The sign-in page clears this device once signing out
+ * has worked: without signal it doesn't, and this page must go on saving ticks.
  */
 export function beforeSignOut(event: SubmitEvent, userId: string) {
-	const unsent = loadQueue(localStorage, userId).length;
-	if (unsent && !confirm(m.attendance_signout_unsent({ count: unsent }))) {
-		event.preventDefault();
-		return;
-	}
-	clearUserData(localStorage, userId);
-	void globalThis.caches?.delete('pages');
+	const sync = currentSync(userId);
+	const unsent = sync?.queue.length ?? loadQueue(phoneStore, userId).length;
+	if (!unsent) return;
+	const message = sync?.storageFailed
+		? m.attendance_signout_unstored()
+		: m.attendance_signout_unsent({ count: unsent });
+	if (!confirm(message)) event.preventDefault();
 }

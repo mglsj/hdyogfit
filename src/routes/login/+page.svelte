@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { clearDevice } from '#lib/attendance/device.ts';
 	import GoogleButton from '#lib/components/app/GoogleButton.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,6 +9,7 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	onMount(clearDevice);
 
 	const errorMessage = $derived.by(() => {
 		if (!data.error) return null;

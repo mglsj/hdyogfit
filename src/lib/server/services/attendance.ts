@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import { and, asc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
@@ -53,7 +54,17 @@ export type MarkResult = {
 	detail: string | null;
 	status: 'present' | 'absent' | null;
 	version: number;
+	followUp?: number;
 };
+
+export function assertQueueUser(actor: Actor, userId?: string) {
+	// Older phones don't send the account that owns the queue.
+	if (userId !== undefined && userId !== actor.userId) error(409);
+}
+
+export async function lockAttendanceDay(tx: Db, memberId: string, date: StudioDate) {
+	await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${memberId} || ${date}))`);
+}
 
 async function getSession(db: Db, sessionId: string) {
 	const [found] = await db
@@ -488,9 +499,9 @@ async function applyMark(
 ): Promise<MarkResult> {
 	return database.transaction(async (tx) => {
 		// One change at a time per person and day, so devices sending together can't both insert.
-		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${op.memberId} || ${date}))`);
+		await lockAttendanceDay(tx, op.memberId, date);
 		const [seen] = await tx.select().from(attendanceOp).where(eq(attendanceOp.opId, op.opId));
-		if (seen) return answerFor(tx, seen);
+		if (seen) return answerFor(tx, seen, op.baseVersion);
 
 		const finish = async (
 			result: Exclude<MarkResult['result'], 'failed'>,
@@ -521,7 +532,9 @@ async function applyMark(
 				detail,
 				sessionId: current?.sessionId ?? null,
 				status: current?.status ?? null,
-				version: current?.version ?? 0
+				version: current?.version ?? 0,
+				// A waiting mark was made without seeing what others recorded, even when it matched.
+				followUp: result === 'applied' ? (current?.version ?? 0) : op.baseVersion
 			};
 		};
 
@@ -607,7 +620,11 @@ async function applyMark(
 	});
 }
 
-async function answerFor(db: Db, seen: typeof attendanceOp.$inferSelect): Promise<MarkResult> {
+async function answerFor(
+	db: Db,
+	seen: typeof attendanceOp.$inferSelect,
+	baseVersion: number
+): Promise<MarkResult> {
 	const [session] = await db
 		.select({ date: classSession.date })
 		.from(classSession)
@@ -624,7 +641,9 @@ async function answerFor(db: Db, seen: typeof attendanceOp.$inferSelect): Promis
 		detail: seen.detail,
 		sessionId: current?.sessionId ?? null,
 		status: current?.status ?? null,
-		version: current?.version ?? 0
+		version: current?.version ?? 0,
+		// A waiting undo hasn't seen later corrections. Only an applied mark advanced its base.
+		followUp: seen.result === 'applied' ? baseVersion + 1 : baseVersion
 	};
 }
 
@@ -841,9 +860,7 @@ export async function correctAttendance(
 	authorize(actor, 'attendance.correct');
 	if (input.date > today) throw new RuleError('future_day');
 	await database.transaction(async (tx) => {
-		await tx.execute(
-			sql`select pg_advisory_xact_lock(hashtext(${input.memberId} || ${input.date}))`
-		);
+		await lockAttendanceDay(tx, input.memberId, input.date);
 		await assertOpen(tx, input.date);
 		const [person] = await tx
 			.select({ id: member.id, category: member.category, joiningDate: member.joiningDate })

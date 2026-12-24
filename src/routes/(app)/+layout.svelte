@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { activateUser } from '#lib/attendance/device.ts';
+	import { loadQueue, phoneStore } from '#lib/attendance/queue.ts';
+	import { attendanceSync, currentSync } from './attendance/sync.svelte';
 	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import NavUser from '#lib/components/app/NavUser.svelte';
@@ -14,6 +18,12 @@
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
+	onMount(() => {
+		const { userId } = data;
+		const dispose = activateUser(userId, () => currentSync(userId)?.stop());
+		if (loadQueue(phoneStore, userId).length) void attendanceSync(userId).flush();
+		return dispose;
+	});
 	const items = $derived(navFor(data.role, data.userId));
 	/** Where the highlight sits; -1 on a page outside the menu. */
 	const at = $derived(items.findIndex((item) => isActive(item, page.url.pathname)));

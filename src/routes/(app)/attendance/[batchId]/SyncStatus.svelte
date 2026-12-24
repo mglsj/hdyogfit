@@ -32,6 +32,9 @@
 	{#if !sync.online}<CloudOff aria-hidden="true" class="size-5 shrink-0" />{/if}
 	<div class="flex-1 text-base">
 		{#if sync.queue.length}
+			{#if sync.storageFailed}
+				<p class="font-medium">{m.attendance_storage_failed()}</p>
+			{/if}
 			<p class="font-medium">
 				{sync.queue.length === 1
 					? m.attendance_waiting_one()

@@ -32,6 +32,7 @@ export type MarkOutcome = {
 	detail: string | null;
 	status: 'present' | 'absent' | null;
 	version: number;
+	followUp?: number;
 };
 
 /** The little bit of Storage this module needs (localStorage in the browser). */
@@ -52,8 +53,35 @@ function read<T>(store: KeyValueStore, key: string, fallback: T): T {
 	}
 }
 
-export function loadQueue(store: KeyValueStore, userId: string): QueuedMark[] {
-	return read<QueuedMark[]>(store, queueKey(userId), []);
+// Accessing localStorage itself can throw when a browser blocks it.
+export const phoneStore: KeyValueStore = {
+	getItem: (key) => localStorage.getItem(key),
+	setItem: (key, value) => localStorage.setItem(key, value),
+	removeItem: (key) => localStorage.removeItem(key),
+	key: (i) => localStorage.key(i),
+	get length() {
+		return localStorage.length;
+	}
+};
+
+export function removeCopies(store: KeyValueStore, matches: (key: string) => boolean) {
+	try {
+		for (let i = store.length - 1; i >= 0; i--) {
+			const key = store.key(i);
+			if (key && matches(key)) store.removeItem(key);
+		}
+	} catch {
+		// The browser may block storage altogether.
+	}
+}
+
+export function loadQueue(store: KeyValueStore, userId: string, fallback: QueuedMark[] = []) {
+	try {
+		const raw = store.getItem(queueKey(userId));
+		return raw ? (JSON.parse(raw) as QueuedMark[]) : [];
+	} catch {
+		return fallback;
+	}
 }
 
 export function saveQueue(store: KeyValueStore, userId: string, queue: QueuedMark[]) {
@@ -110,9 +138,13 @@ export function enqueueMark(
 	return { queue: [...rest, queued], queued };
 }
 
-/** Marks that can be sent now (not waiting on an earlier one's answer). */
+/**
+ * Marks that can be sent now (not waiting on an earlier one's answer). If the earlier one is gone,
+ * its answer was missed: the server checks the later one against what is recorded.
+ */
 export function readyToSend(queue: QueuedMark[]) {
-	return queue.filter((q) => !q.after);
+	const waiting = new Set(queue.map((q) => q.opId));
+	return queue.filter((q) => !q.after || !waiting.has(q.after));
 }
 
 /** Notes that these marks are on their way to the server. */
@@ -122,11 +154,15 @@ export function markSent(
 	opIds: string[],
 	current = loadQueue(store, userId)
 ) {
-	const sent = new Set(opIds);
-	const now = Date.now();
-	const queue = current.map((q) => (sent.has(q.opId) ? { ...q, sentAt: now } : q));
+	const queue = withSent(current, opIds);
 	saveQueue(store, userId, queue);
 	return queue;
+}
+
+export function withSent(current: QueuedMark[], opIds: string[]) {
+	const sent = new Set(opIds);
+	const now = Date.now();
+	return current.map((q) => (sent.has(q.opId) ? { ...q, sentAt: now } : q));
 }
 
 /**
@@ -139,44 +175,26 @@ export function settle(
 	outcomes: MarkOutcome[],
 	current = loadQueue(store, userId)
 ): QueuedMark[] {
+	const remaining = settled(current, outcomes);
+	if (remaining !== current) saveQueue(store, userId, remaining);
+	return remaining;
+}
+
+export function settled(current: QueuedMark[], outcomes: MarkOutcome[]) {
 	const answers = new Map(outcomes.filter((o) => o.result !== 'failed').map((o) => [o.opId, o]));
 	if (!answers.size) return current;
-	const remaining = current
+	return current
 		.filter((q) => !answers.has(q.opId))
 		.map((q) => {
 			const answer = q.after ? answers.get(q.after) : undefined;
-			return answer ? { ...q, after: undefined, baseVersion: answer.version } : q;
+			return answer
+				? { ...q, after: undefined, baseVersion: answer.followUp ?? answer.version }
+				: q;
 		});
-	saveQueue(store, userId, remaining);
-	return remaining;
 }
 
 export function pendingFor(store: KeyValueStore, userId: string, sessionId: string) {
 	return loadQueue(store, userId).filter((q) => q.sessionId === sessionId);
-}
-
-/** Removes everything this app stored for the user (on sign-out). */
-export function clearUserData(store: KeyValueStore, userId: string) {
-	const keys: string[] = [];
-	for (let i = 0; i < store.length; i++) {
-		const key = store.key(i);
-		if (key?.startsWith(prefix(userId))) keys.push(key);
-	}
-	for (const key of keys) store.removeItem(key);
-}
-
-/** Clears stored data for whoever used this device, returning how many marks were unsent. */
-export function clearAllUsers(store: KeyValueStore): number {
-	let unsent = 0;
-	const keys: string[] = [];
-	for (let i = 0; i < store.length; i++) {
-		const key = store.key(i);
-		if (!key?.startsWith('hyf:')) continue;
-		keys.push(key);
-		if (key.endsWith(':queue')) unsent += read<QueuedMark[]>(store, key, []).length;
-	}
-	for (const key of keys) store.removeItem(key);
-	return unsent;
 }
 
 export function readCache<T>(store: KeyValueStore, key: string): T | null {

@@ -1,5 +1,26 @@
 import { expect, it } from 'vitest';
-import { applyOutcomes } from './roster';
+import { applyOutcomes, forgetDeniedRoster } from './roster';
+import { queueKey, rosterKey } from './queue';
+
+it('forgets the refused class on 403 and all this user’s classes on 401', () => {
+	const one = rosterKey('owner', 'a', '2026-06-01');
+	const two = rosterKey('owner', 'b', '2026-06-01');
+	const other = rosterKey('teacher', 'a', '2026-06-01');
+	const keys = new Set([one, two, other, queueKey('owner')]);
+	const store = {
+		getItem: () => null,
+		setItem: () => {},
+		removeItem: (key: string) => keys.delete(key),
+		key: (i: number) => [...keys][i] ?? null,
+		get length() {
+			return keys.size;
+		}
+	};
+	forgetDeniedRoster(store, 'owner', one, 403);
+	expect([...keys]).toEqual([two, other, queueKey('owner')]);
+	forgetDeniedRoster(store, 'owner', one, 401);
+	expect([...keys]).toEqual([other, queueKey('owner')]);
+});
 
 const entry = {
 	memberId: 'm',

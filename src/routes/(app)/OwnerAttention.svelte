@@ -16,10 +16,12 @@
 	let reason = $state('');
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
+	let changedReview = $state<string | null>(null);
 
 	async function act(fn: () => Promise<unknown>) {
 		busy = true;
 		problem = null;
+		changedReview = null;
 		try {
 			await fn();
 			waiving = null;
@@ -178,12 +180,32 @@
 								{r.fullName}
 							</Button>
 							<p class="text-muted-foreground">{markText(r)}</p>
+							<p>
+								{#if !r.current}
+									{m.mark_now_none()}
+								{:else if r.current.status === 'present'}
+									{m.mark_now_present({ batch: r.current.batchName })}
+								{:else}
+									{m.mark_now_absent({ batch: r.current.batchName })}
+								{/if}
+							</p>
+							{#if changedReview === r.id}
+								<p role="alert" class="text-destructive">{m.err_attendance_changed()}</p>
+							{/if}
 						</div>
 						<div class="paired-grid grid gap-2">
 							<Button
 								size="lg"
 								disabled={busy}
-								onclick={() => act(() => decideMark({ reviewId: r.id, decision: 'apply' }))}
+								onclick={() =>
+									act(async () => {
+										const result = await decideMark({
+											reviewId: r.id,
+											decision: 'apply',
+											seenVersion: r.current?.version ?? 0
+										});
+										if (result.problem === 'attendance_changed') changedReview = r.id;
+									})}
 							>
 								{m.mark_apply()}
 							</Button>
