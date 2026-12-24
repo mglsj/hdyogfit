@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GoogleButton from '#lib/components/app/GoogleButton.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -38,8 +39,10 @@
 	{/if}
 
 	<form method="POST" class="w-full">
-		<Button type="submit" size="xl" class="w-full">
-			{data.provider === 'local' ? m.login_dev() : m.login_google()}
-		</Button>
+		{#if data.provider === 'local'}
+			<Button type="submit" size="xl" class="w-full">{m.login_dev()}</Button>
+		{:else}
+			<GoogleButton />
+		{/if}
 	</form>
 </main>

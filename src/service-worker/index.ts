@@ -9,7 +9,10 @@ import { resolve } from '$app/paths';
 
 const CACHE = `shell-${version}`;
 const PAGES = 'pages';
-const ASSETS = [...immutable.map((a) => resolve(a.path)), ...assets.map((a) => resolve(a.path))];
+// Google's font is only for the sign-in button, which needs a connection anyway.
+const ASSETS = [...immutable, ...assets]
+	.filter((a) => !a.path.includes('google-sans'))
+	.map((a) => resolve(a.path));
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
