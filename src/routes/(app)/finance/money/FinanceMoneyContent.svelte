@@ -16,12 +16,24 @@
 	const f = $derived(addMovement.fields);
 	const kind = $derived(f.kind.value());
 	const needsOwner = $derived(kind === 'investment' || kind === 'withdrawal');
-	// One id per visit: a retried save after a lost answer doesn't move money twice.
-	const opId = crypto.randomUUID();
+	let opId = $state(crypto.randomUUID());
+	let conflict = $state(false);
 	const needsMethod = $derived(needsOwner || kind === 'opening');
 </script>
 
-<form {...addMovement} class="flex flex-col gap-6" novalidate>
+<form
+	{...addMovement.enhance(async ({ submit }) => {
+		conflict = false;
+		await submit();
+		if (f.opId.issues()?.length) {
+			conflict = true;
+			opId = crypto.randomUUID();
+			await setup.refresh();
+		}
+	})}
+	class="flex flex-col gap-6"
+	novalidate
+>
 	<input {...f.opId.as('hidden', opId)} />
 	<ChoiceCards
 		errors={f.kind.issues()}
@@ -107,6 +119,9 @@
 		</Field.Field>
 	</Field.Group>
 
+	{#if conflict}
+		<p role="alert" class="text-destructive">{m.err_request_used()}</p>
+	{/if}
 	<SaveBar
 		pending={addMovement.pending > 0}
 		issues={f.allIssues()?.filter((i) => !i.path?.length)}

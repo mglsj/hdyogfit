@@ -2,6 +2,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 </script>
 
+<svelte:head>
+	<title>भाषा · Language · Heeradhan YogFit</title>
+</svelte:head>
+
 <!-- Shown in both languages, because the person hasn't chosen one yet. -->
 <main
 	class="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-8 p-6 text-center"

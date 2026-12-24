@@ -25,10 +25,12 @@
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
 	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
+	/* Dark enough to read (4.5:1) on the grey and tinted boxes it is used on, not only on white. */
+	--muted-foreground: oklch(0.52 0 0);
 	--accent: oklch(0.95 0.05 145);
 	--accent-foreground: oklch(0.35 0.1 145);
-	--destructive: oklch(0.577 0.245 27.325);
+	/* Read as text on its own pale tint, also while a button is pressed. */
+	--destructive: oklch(0.475 0.195 27.325);
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
 	--ring: oklch(0.6 0.12 235);
@@ -287,7 +289,8 @@
 }
 :where(.report-table :is(th, td):first-child) {
 	max-width: min(14rem, 40vw);
-	overflow-wrap: anywhere;
+	/* Names wrap between words: "anywhere" would let the column shrink to a few letters. */
+	overflow-wrap: break-word;
 	white-space: normal;
 }
 :where(.report-table :is(a, button)) {

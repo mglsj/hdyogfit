@@ -25,6 +25,15 @@ describe('priceOn', () => {
 });
 
 describe('money', () => {
+	it('accepts only complete groups and amounts that fit an integer column', () => {
+		expect(rupeesToPaise('  ₹ 1,00,000.05 ')).toBe(10000005);
+		expect(rupeesToPaise('100,000')).toBe(10000000);
+		expect(rupeesToPaise('21474836.47')).toBe(2147483647);
+		for (const value of ['1,50', '500 00', '1,0000', '1₹2', '21474836.48', '9'.repeat(400)]) {
+			expect(rupeesToPaise(value)).toBeNull();
+		}
+	});
+
 	it('formats paise as Indian rupees without pointless decimals', () => {
 		expect(formatRupees(100000)).toBe('₹1,000');
 		expect(formatRupees(14000000)).toBe('₹1,40,000');

@@ -1,10 +1,19 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { allocation, bill, charge, member, membership, membershipMember, pkg } from '../db/schema';
+import {
+	allocation,
+	bill,
+	charge,
+	journal,
+	member,
+	membership,
+	membershipMember,
+	pkg
+} from '../db/schema';
 import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { addDays } from '#lib/format.ts';
-import { creditOf, nextDocumentNumber, postJournal, type Party } from './ledger';
+import { creditOf, firstOpenDay, nextDocumentNumber, postJournal, type Party } from './ledger';
 import { studioDetails } from './studio';
 import { partyLabel } from './parties';
 
@@ -171,23 +180,53 @@ export function billState(t: { total: number; paid: number; due: number }) {
 	return t.due <= 0 ? ('paid' as const) : t.paid > 0 ? ('partial' as const) : ('due' as const);
 }
 
+/**
+ * When money paid beyond a bill's total becomes credit: from `date` on, but never before it was
+ * paid, so a correction dated in an earlier month can't show an advance nobody had given yet.
+ */
+async function releases(db: Db, billId: string, total: number, date: StudioDate) {
+	const settled = await db
+		.select({ on: journal.postingDate, amount: allocation.amountPaise })
+		.from(allocation)
+		.leftJoin(journal, eq(journal.id, allocation.journalId))
+		.where(eq(allocation.billId, billId));
+	const days = settled.map((s) => (s.on && s.on > date ? s.on : date));
+	const paidBy = (day: StudioDate) =>
+		settled.reduce((sum, s, i) => (days[i] <= day ? sum + s.amount : sum), 0);
+	const order = [...new Set([date, ...days])].sort();
+	const parts: { date: StudioDate; amount: number }[] = [];
+	let released = 0;
+	for (const [i, day] of order.entries()) {
+		// What stays spare from this day on, whatever was taken back later.
+		const spare = Math.min(...order.slice(i).map(paidBy)) - total - released;
+		if (spare <= 0) continue;
+		released += spare;
+		parts.push({ date: day, amount: spare });
+	}
+	return parts;
+}
+
 /** Keeps a bill and the payer's credit in step (see postCharge). */
 export async function settleBill(db: Db, actor: Actor, billId: string, date: StudioDate) {
 	const [target] = await db.select().from(bill).where(eq(bill.id, billId));
-	const { due } = (await billTotals(db, [billId])).get(billId)!;
+	const { total, due } = (await billTotals(db, [billId])).get(billId)!;
 	if (due < 0) {
 		// Paid more than it now costs: the difference becomes the payer's credit.
-		const journalId = await postJournal(db, actor, {
-			date,
-			kind: 'credit_release',
-			sourceType: 'bill',
-			sourceId: billId,
-			lines: [
-				{ account: 'receivables', party: target.party, debit: -due },
-				{ account: 'customer_advances', party: target.party, credit: -due }
-			]
-		});
-		await db.insert(allocation).values({ billId, source: 'release', amountPaise: due, journalId });
+		for (const part of await releases(db, billId, total, date)) {
+			const journalId = await postJournal(db, actor, {
+				date: await firstOpenDay(db, part.date),
+				kind: 'credit_release',
+				sourceType: 'bill',
+				sourceId: billId,
+				lines: [
+					{ account: 'receivables', party: target.party, debit: part.amount },
+					{ account: 'customer_advances', party: target.party, credit: part.amount }
+				]
+			});
+			await db
+				.insert(allocation)
+				.values({ billId, source: 'release', amountPaise: -part.amount, journalId });
+		}
 	} else if (due > 0) {
 		// Credit is used no earlier than it existed: a backdated charge takes today's credit
 		// today, so past month-end balances stay as they were.

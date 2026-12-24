@@ -87,6 +87,10 @@ describe('payment allocation', () => {
 });
 
 describe('split tender', () => {
+	it('checks the combined amount fits the payment column', () => {
+		expect(() => splitTender(2147483647, 1)).toThrow('invalid_amount');
+	});
+
 	it('adds cash and UPI legs, refusing a payment of nothing', () => {
 		expect(splitTender(30000, 20000)).toEqual({
 			total: 50000,

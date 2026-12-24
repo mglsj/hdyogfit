@@ -1,10 +1,14 @@
 <script lang="ts">
+	import LeaveGuard from './LeaveGuard.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	/** Form-wide problems plus a large Save button that stays reachable above the bottom bar. */
+	/**
+	 * Form-wide problems plus a large Save button that stays reachable above the bottom bar.
+	 * Leaving with unsaved changes asks first.
+	 */
 	let {
 		pending,
 		issues,
@@ -30,6 +34,8 @@
 		wasPending = pending;
 	});
 </script>
+
+<LeaveGuard {pending} />
 
 {#if issues?.length}
 	<Alert.Root variant="destructive">

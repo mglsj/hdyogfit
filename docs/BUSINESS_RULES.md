@@ -22,6 +22,12 @@ Nothing is charged to someone who has no plan on the day they come. The visit is
 
 ## Changing a plan
 
+The form shows the rate on the chosen start date, including any agreed rate. If the price changes before saving, check the new price first. Per-class fees still use the rate on each class day.
+
+A class already charged on the day a per-class plan ends stays charged, until a new plan starting that day covers it: then the fee comes off, and money paid on it goes towards the new plan.
+
+Ending a plan keeps any paid months. Repeating the same end has no effect. To change a plan before its scheduled end, use Change Plan.
+
 An owner can change a recorded plan from any date in an open month. From that date the old plan's class fees come off, with every monthly fee whose month runs past it, and the new plan applies, including to classes already attended. Earlier fees stay. Money already paid on fees that come off becomes advance and settles the new plan's bills. The owner sees what will come off before saving. Classes only the removed month had covered are asked about. A replaced plan can't be renewed: those classes are charged singly or let go. A visit an owner let go stays free under any later plan.
 
 ## Correcting a payment
@@ -33,6 +39,10 @@ An owner can correct a payment's amounts, method, date and note. The old receipt
 One subscription, bill and renewal date per individual or pair. Track each attendance independently. No joint attendance requirement. Coverage includes the start date and excludes the next renewal date. Anchor on the original day, clamping only in shorter months. A 31 January start renews 28 or 29 February, then 31 March.
 
 Expiry alone creates no debt. At first attendance after expiry ask an owner to renew from expiry, restart today, charge once or explicitly waive that visit with a reason. A restart establishes a new anchor. A missed month is a lapse, with no freeze or automatic arrears. Flag upcoming renewal within seven days.
+
+Each run of months keeps its own renewal day. Filling an older gap leaves a later restart's day alone.
+
+When a month covers a class already charged on its own, take that fee off for each person covered. Paid amounts become advance before the monthly bill is settled. If the class month is locked, post the correction on the open start date of the new month.
 
 If a sibling leaves, existing coverage stays until renewal unless an owner changes the plan from an earlier date. Record the change once for both members. Never infer a renewal from a blank spreadsheet cell.
 

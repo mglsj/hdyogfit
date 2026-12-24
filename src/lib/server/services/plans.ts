@@ -12,7 +12,7 @@ import {
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
-import { rebillDay } from './billing';
+import { rebillDay, rebillEndedPlans } from './billing';
 import { postCharge } from './bills';
 import { authorize, RuleError } from './errors';
 import { isLocked, partyOfMember } from './ledger';
@@ -25,6 +25,10 @@ import { everRan, insertMembership, lockMembers, type MembershipInput } from './
 export async function startPlan(database: Database, actor: Actor, input: MembershipInput) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
+		// A class their old plan charged on its last day moves to the new one. Before the new
+		// bill, so money already paid on it goes towards that.
+		await lockMembers(tx, input.memberIds);
+		await rebillEndedPlans(tx, actor, input.memberIds, input.startDate, input.memberIds);
 		const created = await insertMembership(tx, actor, input);
 		await rebillSince(tx, actor, input.memberIds, input.startDate);
 		return created;
@@ -51,17 +55,27 @@ export async function changePlan(
 		const people = [...new Set([...before, ...input.memberIds])];
 		await lockMembers(tx, people);
 		const replaced = await plansReplaced(tx, membershipId, from);
-		const [old] = await tx
+		const lockedPlans = await tx
 			.select()
 			.from(membership)
-			.where(eq(membership.id, membershipId))
+			.where(inArray(membership.id, replaced))
+			.orderBy(asc(membership.id))
 			.for('update');
+		const old = lockedPlans.find((p) => p.id === membershipId);
 		if (!old) throw new RuleError('not_found');
 		if (old.endedOn && (old.endedOn <= from || old.endedOn <= old.startDate)) {
 			throw new RuleError('plan_already_ended', 'startDate');
 		}
 
 		const { months, classes } = await feesFrom(tx, replaced, from);
+		const since = months[0] && months[0].from < from ? months[0].from : from;
+		// Lock the visits the replacement may answer before corrections lock the payer.
+		await tx
+			.select({ id: renewalReview.id })
+			.from(renewalReview)
+			.where(and(inArray(renewalReview.memberId, people), gte(renewalReview.date, since)))
+			.orderBy(asc(renewalReview.id))
+			.for('update');
 		for (const month of months) {
 			// A paid month that began in a locked month is taken off in the open month of
 			// the change, so the locked books stay as they were.
@@ -82,6 +96,7 @@ export async function changePlan(
 				membershipId: c.membershipId,
 				kind: c.kind,
 				date: c.date,
+				postOn: c.kind === 'visit' && (await isLocked(tx, c.date)) ? from : c.date,
 				// Visit charges carry whose visit it was in the note (see rebillDay).
 				memberId: c.kind === 'visit' ? c.note! : undefined,
 				note: c.kind === 'visit' ? c.note : null,
@@ -118,6 +133,8 @@ export async function changePlan(
 				);
 		}
 
+		// A class someone joining was charged on their own plan's last day, as in startPlan.
+		await rebillEndedPlans(tx, actor, input.memberIds, from, input.memberIds);
 		const parties = [];
 		for (const id of input.memberIds) parties.push(await partyOfMember(tx, id));
 		const created = await insertMembership(
@@ -128,7 +145,6 @@ export async function changePlan(
 		);
 		// Everyone from both plans: a partner left out now needs a plan of their own. A month
 		// taken off may also have covered classes before the change, which are asked about.
-		const since = months[0] && months[0].from < from ? months[0].from : from;
 		await rebillSince(tx, actor, people, since);
 		await audit(tx, actor, {
 			action: 'membership.change',

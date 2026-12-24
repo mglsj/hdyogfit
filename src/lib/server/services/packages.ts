@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, lte } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import { packagePrice, pkg } from '../db/schema';
 import type { StudioDate } from '#lib/domain/calendar.ts';
@@ -84,6 +84,19 @@ export async function listPackages(db: Db, today: StudioDate) {
 		upcoming: prices.find((price) => price.effectiveFrom > today),
 		history: prices
 	}));
+}
+
+/** Only the rates need refreshing when an owner changes the start date. */
+export function planPrices(db: Db, start: StudioDate) {
+	return db
+		.selectDistinctOn([packagePrice.packageId], {
+			packageId: packagePrice.packageId,
+			perClassPaise: packagePrice.perClassPaise,
+			monthlyPaise: packagePrice.monthlyPaise
+		})
+		.from(packagePrice)
+		.where(lte(packagePrice.effectiveFrom, start))
+		.orderBy(asc(packagePrice.packageId), desc(packagePrice.effectiveFrom));
 }
 
 export type PriceInput = {

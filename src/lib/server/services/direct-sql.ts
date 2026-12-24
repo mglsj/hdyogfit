@@ -1,3 +1,4 @@
+import { logError } from '../error-log';
 import { Pool, type PoolClient } from '@neondatabase/serverless';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '#lib/domain/permissions.ts';
@@ -134,6 +135,6 @@ export async function changeSql(
 		.update(auditEvent)
 		.set({ action: 'database.change' })
 		.where(eq(auditEvent.id, eventId))
-		.catch((e: unknown) => console.error('A direct change stays logged as tried', e));
+		.catch((e: unknown) => logError('a direct change stays logged as tried', e));
 	return result;
 }

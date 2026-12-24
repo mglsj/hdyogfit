@@ -21,6 +21,10 @@
 	});
 </script>
 
+<svelte:head>
+	<title>{m.login_title()} · {m.app_name()}</title>
+</svelte:head>
+
 <main
 	class="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-8 p-6 text-center"
 >

@@ -12,6 +12,9 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import WhatsAppShare from '#lib/components/app/WhatsAppShare.svelte';
+	import DocumentView from '#lib/components/app/DocumentView.svelte';
+	import { statementModel } from '#lib/components/app/documents.ts';
+	import { studioToday } from '#lib/domain/calendar.ts';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { billLabel, billState, methodLabel, stateTone } from '#lib/components/app/money.ts';
@@ -24,6 +27,9 @@
 	let { params }: Pick<PageProps, 'params'> = $props();
 	const [payer, studio] = $derived(await Promise.all([getPayer(params.party), getStudio()]));
 
+	const today = studioToday();
+	const statement = $derived(statementModel({ ...payer, studio }, today));
+	let showStatement = $state(false);
 	let refunding = $state(false);
 	// One id per refund: a retry after a lost answer can't pay out twice.
 	let refundOp = $state(crypto.randomUUID());
@@ -42,8 +48,13 @@
 			refunding = false;
 			amount = reason = '';
 		} catch (e) {
-			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
-			if ((e as { status?: number }).status === 400) refundOp = crypto.randomUUID();
+			const body = (e as { body?: { code?: string; message?: string } }).body;
+			problem = body?.message ?? m.something_wrong();
+			if (body?.code === 'request_used') {
+				refundOp = crypto.randomUUID();
+				amount = '';
+				await getPayer(params.party).refresh();
+			}
 		} finally {
 			busy = false;
 		}
@@ -159,6 +170,30 @@
 			</Empty.Header>
 		</Empty.Root>
 	{/each}
+</Section>
+
+<Section title={m.doc_statement()}>
+	{#each payer.refunds as refund, i (i)}
+		<div class="flex justify-between gap-2">
+			<span>{m.statement_refund()} · {formatDate(refund.movedOn)}</span>
+			<span class="tabular-nums">{formatRupees(refund.amountPaise)}</span>
+		</div>
+	{/each}
+	<dl class="rounded-xl border bg-card p-3">
+		{#each statement.totals as row (row.label)}
+			<div class="flex justify-between gap-2 py-1">
+				<dt>{row.label}</dt>
+				<dd class="font-semibold tabular-nums">{row.amount}</dd>
+			</div>
+		{/each}
+	</dl>
+	{#if showStatement}
+		<DocumentView doc={statement} fileName={`statement-${today}.pdf`} />
+	{:else}
+		<Button variant="outline" size="lg" onclick={() => (showStatement = true)}>
+			{m.statement_view()}
+		</Button>
+	{/if}
 </Section>
 
 <AlertDialog.Root bind:open={refunding}>

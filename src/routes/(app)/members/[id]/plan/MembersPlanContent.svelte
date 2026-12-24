@@ -12,11 +12,11 @@
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { categoryLabel, setField } from '#lib/components/app/labels.ts';
 	import { coverageOn } from '#lib/domain/billing.ts';
-	import { formatRupees } from '#lib/domain/pricing.ts';
+	import { formatRupees, rupeesToPaise } from '#lib/domain/pricing.ts';
 	import { addDays, formatDate } from '#lib/format.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getMemberPlans, getPlanChange, startPlan } from '../../../billing.remote';
+	import { getMemberPlans, getPlanChange, getPlanPrices, startPlan } from '../../../billing.remote';
 	import type { PageProps } from './$types';
 
 	let { params }: Pick<PageProps, 'params'> = $props();
@@ -55,7 +55,8 @@
 		f.customRate.set(rateText(old));
 	});
 	const start = $derived(f.startDate.value() ?? '');
-	const previewed = $derived(old && /^\d{4}-\d{2}-\d{2}$/.test(start) ? old.id : null);
+	const prices = $derived(/^\d{4}-\d{2}-\d{2}$/.test(start) ? getPlanPrices(start) : null);
+	const previewed = $derived(old && prices ? old.id : null);
 	const effect = $derived(
 		previewed
 			? await getPlanChange({ membershipId: previewed, from: start }).catch(() => null)
@@ -71,10 +72,14 @@
 	const name = (p: { nameEn: string; nameHi: string }) =>
 		getLocale() === 'hi' ? p.nameHi : p.nameEn;
 	const kind = $derived(f.kind.value() ?? 'per_class');
-	const priceText = (p: NonNullable<typeof plans>['packages'][number]) =>
-		p.current
-			? formatRupees(kind === 'monthly' ? p.current.monthlyPaise : p.current.perClassPaise)
-			: '';
+	const selected = $derived(f.packageId.value());
+	const custom = $derived(f.customRate.value()?.trim() ?? '');
+	function rate(id: string) {
+		if (id === selected && custom) return rupeesToPaise(custom);
+		const price = prices?.current?.find((p) => p.packageId === id);
+		return kind === 'monthly' ? price?.monthlyPaise : price?.perClassPaise;
+	}
+	const quote = $derived(rate(selected ?? ''));
 </script>
 
 <PageHeader title={old ? m.plan_change() : m.plan_set_up()} back="/members/{params.id}" />
@@ -95,6 +100,7 @@
 	<form {...form} class="flex flex-col gap-6" novalidate>
 		<input {...f.memberId.as('hidden', params.id)} />
 		<input {...f.replaces.as('hidden', old?.id ?? '')} />
+		<input {...f.quotedPaise.as('hidden', String(quote ?? ''))} />
 
 		<ChoiceCards
 			errors={f.kind.issues()}
@@ -114,11 +120,30 @@
 					id="packageId"
 					aria-describedby={f.packageId.issues() ? 'packageId-error' : undefined}
 					{...f.packageId.as('select')}
-					options={plans.packages.map((p) => ({
-						value: p.id,
-						label: `${name(p)} · ${priceText(p)}`
-					}))}
+					options={plans.packages.map((p) => {
+						const amount = rate(p.id);
+						return {
+							value: p.id,
+							label: amount == null ? name(p) : `${name(p)} · ${formatRupees(amount)}`
+						};
+					})}
 				/>
+				{#if prices?.error}
+					<Alert.Root variant="destructive">
+						<Alert.Description>
+							{m.plan_price_failed()}
+							<Button
+								type="button"
+								variant="outline"
+								onclick={() => prices?.refresh().catch(() => {})}
+							>
+								{m.retry()}
+							</Button>
+						</Alert.Description>
+					</Alert.Root>
+				{:else if prices?.ready && selected && !custom && quote == null}
+					<Field.Description>{m.err_no_price()}</Field.Description>
+				{/if}
 				<Field.Error id="packageId-error" errors={f.packageId.issues()} />
 			</Field.Field>
 
@@ -224,7 +249,7 @@
 		{/if}
 
 		<SaveBar
-			disabled={!!old && !effect}
+			disabled={(!!old && !effect) || (!custom && quote == null)}
 			pending={form.pending > 0}
 			issues={f.allIssues()?.filter((i) => !i.path?.length)}
 		/>

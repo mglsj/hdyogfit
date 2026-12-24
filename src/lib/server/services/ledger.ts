@@ -1,3 +1,4 @@
+import { addMonthsAnchored } from '#lib/domain/billing.ts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
@@ -96,12 +97,33 @@ export async function ensureOwnerAccounts(db: Db, ownerUserId: string, name: str
 		.onConflictDoNothing();
 }
 
+/** Take this before any row or payer lock, even when a retry changes payer. */
+export async function lockOperation(
+	db: Db,
+	opId: string,
+	kind: 'payment' | 'expense' | 'movement'
+) {
+	await db.execute(sql`select pg_advisory_xact_lock(1, hashtext(${opId}::uuid::text))`);
+	const [used] = await db.select({ found: sql`1` }).from(sql`(
+		select 1 from payment where op_id = ${opId} and ${kind} <> 'payment'
+		union all select 1 from expense where op_id = ${opId} and ${kind} <> 'expense'
+		union all select 1 from money_movement where op_id = ${opId} and ${kind} <> 'movement'
+	) as other_request`);
+	if (used) throw new RuleError('request_used');
+}
+
 export async function isLocked(db: Db, date: StudioDate) {
 	const [found] = await db
 		.select({ month: periodLock.month })
 		.from(periodLock)
 		.where(eq(periodLock.month, monthOf(date)));
 	return Boolean(found);
+}
+
+/** The day itself, or the first one after it whose month is not locked. */
+export async function firstOpenDay(tx: Db, date: StudioDate) {
+	while (await isLocked(tx, date)) date = addMonthsAnchored(`${date.slice(0, 7)}-01`, 1);
+	return date;
 }
 
 /** Changes dated in a locked month are refused until an owner reopens it. */
@@ -221,6 +243,27 @@ export async function balanceOf(
 			)
 		);
 	return row.total;
+}
+
+/** Check day ends, so a reversal and its replacement on the same day count together. */
+export async function assertCreditCovered(db: Db, party: Party, code = 'credit_already_used') {
+	const daily = db
+		.select({
+			balance: sql`sum(sum(${journalLine.creditPaise} - ${journalLine.debitPaise}))
+				over (order by ${journal.postingDate})`.as('balance')
+		})
+		.from(journalLine)
+		.innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+		.innerJoin(journal, eq(journal.id, journalLine.journalId))
+		.where(and(eq(ledgerAccount.code, 'customer_advances'), eq(journalLine.party, party)))
+		.groupBy(journal.postingDate)
+		.as('daily');
+	const [short] = await db
+		.select()
+		.from(daily)
+		.where(sql`${daily.balance} < 0`)
+		.limit(1);
+	if (short) throw new RuleError(code);
 }
 
 /** Read advances for all of a family's payers together, grouped by ledger party. */

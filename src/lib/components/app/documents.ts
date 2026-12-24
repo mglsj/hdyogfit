@@ -44,9 +44,11 @@ export function billModel(bill: BillDoc): DocumentModel {
 			{ label: m.doc_due(), amount: formatRupees(Math.max(bill.due, 0)), strong: true }
 		],
 		stamp:
-			bill.due <= 0
-				? { text: m.doc_stamp_paid(), tone: 'paid' }
-				: { text: m.doc_stamp_due(), tone: 'due' },
+			bill.state === 'cancelled'
+				? { text: m.doc_stamp_void(), tone: 'void' }
+				: bill.state === 'paid'
+					? { text: m.doc_stamp_paid(), tone: 'paid' }
+					: { text: m.doc_stamp_due(), tone: 'due' },
 		notes: bill.adjusted ? [m.doc_adjusted()] : [],
 		qr:
 			bill.due > 0 && bill.studio.upiId
@@ -115,6 +117,8 @@ export type StatementDoc = Awaited<ReturnType<typeof portalStatement>>;
 /** A payer's statement: every bill and payment by date, then what's billed, paid, due and ahead. */
 export function statementModel(s: StatementDoc, today: string): DocumentModel {
 	const payments = s.payments.filter((p) => !p.voidedAt);
+	const paid = payments.reduce((sum, p) => sum + p.totalPaise, 0);
+	const refunded = s.refunds.reduce((sum, r) => sum + r.amountPaise, 0);
 	const lines = [
 		...s.bills.map((b) => ({
 			on: b.serviceFrom,
@@ -127,6 +131,12 @@ export function statementModel(s: StatementDoc, today: string): DocumentModel {
 			label: plain(p.receivedOn),
 			detail: m.doc_statement_paid({ number: p.receiptNumber }),
 			amount: `− ${formatRupees(p.totalPaise)}`
+		})),
+		...s.refunds.map((r) => ({
+			on: r.movedOn,
+			label: plain(r.movedOn),
+			detail: m.statement_refund(),
+			amount: formatRupees(r.amountPaise)
 		}))
 	].sort((a, b) => a.on.localeCompare(b.on));
 	return {
@@ -145,10 +155,13 @@ export function statementModel(s: StatementDoc, today: string): DocumentModel {
 		rows: lines.map(({ label, detail, amount }) => ({ label, detail, amount })),
 		totals: [
 			{ label: m.doc_billed(), amount: formatRupees(s.bills.reduce((t, b) => t + b.total, 0)) },
-			{
-				label: m.doc_paid_total(),
-				amount: formatRupees(payments.reduce((t, p) => t + p.totalPaise, 0))
-			},
+			{ label: m.doc_paid_total(), amount: formatRupees(paid) },
+			...(refunded > 0
+				? [
+						{ label: m.statement_refunded(), amount: formatRupees(refunded) },
+						{ label: m.statement_net(), amount: formatRupees(paid - refunded) }
+					]
+				: []),
 			...(s.credit > 0 ? [{ label: m.doc_advance(), amount: formatRupees(s.credit) }] : []),
 			{ label: m.doc_due(), amount: formatRupees(s.due), strong: true }
 		],

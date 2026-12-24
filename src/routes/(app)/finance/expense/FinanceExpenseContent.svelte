@@ -38,8 +38,8 @@
 		if (reminder && !f.category.value()) f.category.set(reminder.category);
 	});
 
-	// One id per visit: a retried save after a lost answer doesn't record the expense twice.
-	const opId = crypto.randomUUID();
+	let opId = $state(crypto.randomUUID());
+	let conflict = $state(false);
 
 	let adding = $state(false);
 	let newName = $state('');
@@ -71,7 +71,19 @@
 		]}
 	/>
 {:else}
-	<form {...addExpense} class="flex flex-col gap-6" novalidate>
+	<form
+		{...addExpense.enhance(async ({ submit }) => {
+			conflict = false;
+			await submit();
+			if (f.opId.issues()?.length) {
+				conflict = true;
+				opId = crypto.randomUUID();
+				await setupQuery.refresh();
+			}
+		})}
+		class="flex flex-col gap-6"
+		novalidate
+	>
 		<input {...f.reminderId.as('hidden', reminder?.id ?? '')} />
 		<input {...f.opId.as('hidden', opId)} />
 		<div class="flex flex-col gap-2">
@@ -219,6 +231,9 @@
 			</Field.Field>
 		</Field.Group>
 
+		{#if conflict}
+			<p role="alert" class="text-destructive">{m.err_request_used()}</p>
+		{/if}
 		<SaveBar
 			pending={addExpense.pending > 0}
 			issues={f.allIssues()?.filter((i) => !i.path?.length)}

@@ -741,6 +741,26 @@ describe('renewal review corrections', () => {
 		expect(visits.map((v) => v.amountPaise)).toEqual([5000, -5000]);
 	});
 
+	it('keeps both renewal days when answering the later restart first', async () => {
+		for (const date of ['2026-05-18', '2026-06-18', '2026-08-10', '2026-09-10']) {
+			await visit(date);
+		}
+		const [may, june, august, september] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, august.id, { decision: 'restart' });
+		await resolveRenewal(database, owner, may.id, { decision: 'restart' });
+		await resolveRenewal(database, owner, june.id, { decision: 'renew_from_expiry' });
+		await resolveRenewal(database, owner, september.id, { decision: 'renew_from_expiry' });
+		const [plan] = await membershipsOf(database.db, parentId);
+		expect(plan.anchorDate).toBe('2026-08-10');
+		expect(plan.periods.map((p) => p.to)).toEqual([
+			'2026-05-15',
+			'2026-06-18',
+			'2026-07-18',
+			'2026-09-10',
+			'2026-10-10'
+		]);
+	});
+
 	it('never adds a month that overlaps one already paid', async () => {
 		await visit('2026-05-18');
 		await visit(MONDAY);

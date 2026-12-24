@@ -497,7 +497,7 @@ describe('the address Claude connects to', () => {
 		for (const other of [{ cash: 700 }, { upi: 1 }, { receivedOn: '2026-06-02' }, { note: 'x' }])
 			expect(await call('record_payment', { ...payment, ...other })).toEqual({
 				failed: true,
-				text: expect.stringContaining('already used')
+				text: expect.stringContaining('earlier details')
 			});
 		const rent = {
 			requestId: crypto.randomUUID(),

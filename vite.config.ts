@@ -37,6 +37,19 @@ export default defineConfig({
 				experimental: { async: true }
 			},
 			adapter: adapter(),
+			// Only the app's own scripts run, and no other site can show the app inside its page.
+			csp: {
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					// Svelte's transitions and the drawers set styles as they move.
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'data:', 'blob:'],
+					'object-src': ['none'],
+					'base-uri': ['self'],
+					'frame-ancestors': ['none']
+				}
+			},
 			experimental: { remoteFunctions: true }
 		}),
 

@@ -73,7 +73,8 @@ test('every owner screen fits from 320px phones to 1440px screens', async ({ pag
 	await page.goto(`/members/${arjun.id}/plan`);
 	await page.getByRole('radio', { name: /^Monthly/ }).check();
 	await page.getByRole('button', { name: 'Save' }).click();
-	await page.waitForURL(`**/members/${arjun.id}`);
+	// The whole test may take ten minutes; a save that failed should say so in seconds.
+	await page.waitForURL(`**/members/${arjun.id}`, { timeout: 15_000 });
 	await page.goto('/finance');
 	await page.getByRole('link', { name: 'Record a payment' }).click();
 	await page.getByRole('searchbox', { name: 'Search a name or family' }).fill('Mehta');

@@ -1,6 +1,15 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
-import { allocation, bill, family, member, moneyMovement, payment, paymentLeg } from '../db/schema';
+import {
+	allocation,
+	bill,
+	family,
+	journal,
+	member,
+	moneyMovement,
+	payment,
+	paymentLeg
+} from '../db/schema';
 import { studioToday, type StudioDate } from '#lib/domain/calendar.ts';
 import { allocateOldestFirst, splitTender, type Allocation } from '#lib/domain/ledger.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
@@ -8,10 +17,13 @@ import { audit } from './audit';
 import { billState, billTotals, lockParty, openBills } from './bills';
 import { authorize, RuleError } from './errors';
 import {
+	assertCreditCovered,
 	assertOpen,
 	creditOf,
 	creditsOf,
+	firstOpenDay,
 	isLocked,
+	lockOperation,
 	nextDocumentNumber,
 	postJournal,
 	partyOfMember,
@@ -25,10 +37,9 @@ export type PaymentInput = {
 	receivedOn: StudioDate;
 	cashPaise: number;
 	upiPaise: number;
-	/**
-	 * The owner's own choice of bills (an empty list keeps it all as credit); left out, the
-	 * oldest bills are settled first.
-	 */
+	/** Selected bills, oldest first. Omit to pay all open bills in order. */
+	billIds?: string[];
+	/** Explicit splits, including an empty list to keep everything as advance. */
 	allocations?: Allocation[];
 	note?: string | null;
 };
@@ -49,6 +60,7 @@ function tender(cash: number, upi: number) {
 export async function recordPayment(database: Database, actor: Actor, input: PaymentInput) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
+		await lockOperation(tx, input.opId, 'payment');
 		await lockParty(tx, input.party);
 		return savePayment(tx, actor, input);
 	});
@@ -62,6 +74,7 @@ export async function recordMemberPayment(
 ) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
+		await lockOperation(tx, input.opId, 'payment');
 		// Held, so they can't move to another family until the payment is in.
 		await tx
 			.select({ id: member.id })
@@ -74,29 +87,43 @@ export async function recordMemberPayment(
 	});
 }
 
-async function savePayment(tx: Db, actor: Actor, input: PaymentInput) {
-	const [earlier] = await tx.select().from(payment).where(eq(payment.opId, input.opId));
-	if (!earlier) return insertPayment(tx, actor, input);
-	if (actor.via) {
-		// Claude makes up these ids: one used again for something else must not pass as saved.
-		const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, earlier.id));
-		const paid = (method: string) => legs.find((l) => l.method === method)?.amountPaise ?? 0;
-		const same =
-			earlier.party === input.party &&
-			earlier.receivedOn === input.receivedOn &&
-			earlier.note === (input.note?.trim() || null) &&
-			paid('cash') === input.cashPaise &&
-			paid('upi') === input.upiPaise;
-		if (!same) throw new RuleError('request_used');
+// Keep the choice, including bills the money didn't reach, alongside the receipt.
+function paymentChoice(input: Omit<PaymentInput, 'party'>, replaces?: string) {
+	if (replaces) return `correction:${replaces}`;
+	if (input.billIds && input.allocations) throw new RuleError('over_allocation');
+	if (input.billIds) return 'bills:' + JSON.stringify([...new Set(input.billIds)].sort());
+	if (input.allocations) {
+		return JSON.stringify(input.allocations.map((a) => [a.billId, a.amount]).sort());
 	}
+	return 'oldest';
+}
+
+async function previousPayment(tx: Db, input: PaymentInput | PaymentCorrection, replaces?: string) {
+	const [earlier] = await tx.select().from(payment).where(eq(payment.opId, input.opId));
+	if (!earlier) return;
+	const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, earlier.id));
+	const paid = (method: string) => legs.find((l) => l.method === method)?.amountPaise ?? 0;
+	const same =
+		(!('party' in input) || earlier.party === input.party) &&
+		earlier.receivedOn === input.receivedOn &&
+		earlier.note === (input.note?.trim() || null) &&
+		paid('cash') === input.cashPaise &&
+		paid('upi') === input.upiPaise &&
+		(earlier.snapshot as { choice?: string }).choice === paymentChoice(input, replaces);
+	if (!same) throw new RuleError('request_used');
 	return earlier;
 }
 
+async function savePayment(tx: Db, actor: Actor, input: PaymentInput) {
+	return (await previousPayment(tx, input)) ?? insertPayment(tx, actor, input);
+}
+
 /** How a payment being corrected was used: what each bill got, and what stayed as advance. */
-type EarlierUse = { bills: Allocation[]; advance: number };
+type EarlierUse = { paymentId: string; bills: Allocation[]; advance: number };
 
 /** Writes a payment, its receipt and what it settles. The payer must be locked. */
 async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?: EarlierUse) {
+	const choice = paymentChoice(input, earlier?.paymentId);
 	const { total, legs } = tender(input.cashPaise, input.upiPaise);
 	await assertOpen(tx, input.receivedOn);
 
@@ -117,14 +144,28 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?
 
 	const open = await openBills(tx, input.party);
 	let chosen: Allocation[];
-	if (input.allocations) {
+	if (input.billIds) {
+		if (!input.billIds.length) throw new RuleError('choose_bills');
+		const selected = new Set(input.billIds);
+		chosen = [];
+		let left = total;
+		for (const b of open) {
+			if (!left) break;
+			if (!selected.has(b.id)) continue;
+			const amount = Math.min(b.due, left);
+			chosen.push({ billId: b.id, amount });
+			left -= amount;
+		}
+		if (!chosen.length) throw new RuleError('bills_already_paid');
+	} else if (input.allocations) {
 		chosen = input.allocations.filter((a) => a.amount !== 0);
 		const sum = chosen.reduce((s, a) => s + a.amount, 0);
 		const fits = chosen.every((a) => {
 			const target = open.find((b) => b.id === a.billId);
 			return target && Number.isInteger(a.amount) && a.amount > 0 && a.amount <= target.due;
 		});
-		if (!fits || sum > total) throw new RuleError('over_allocation');
+		const distinct = new Set(chosen.map((a) => a.billId)).size === chosen.length;
+		if (!distinct || !fits || sum > total) throw new RuleError('over_allocation');
 	} else {
 		// Money to fill a gap in the payer's advance first goes there, not to bills.
 		const gap = Math.max(0, -(await creditOf(tx, input.party)));
@@ -158,6 +199,9 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?
 	}
 	const allocated = chosen.reduce((s, a) => s + a.amount, 0);
 	const excess = total - allocated;
+	const service = new Map(open.map((b) => [b.id, b.serviceFrom]));
+	const later = chosen.filter((a) => service.get(a.billId)! > input.receivedOn);
+	const reserved = later.reduce((sum, a) => sum + a.amount, 0);
 
 	const journalId = await postJournal(tx, actor, {
 		date: input.receivedOn,
@@ -167,13 +211,29 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?
 		memo: receiptNumber,
 		lines: [
 			...legs.map((l) => ({ account: l.method === 'cash' ? 'cash' : 'bank', debit: l.amount })),
-			{ account: 'receivables', party: input.party, credit: allocated },
-			{ account: 'customer_advances', party: input.party, credit: excess }
+			{ account: 'receivables', party: input.party, credit: allocated - reserved },
+			{ account: 'customer_advances', party: input.party, credit: excess + reserved }
 		]
 	});
 	await tx
 		.insert(paymentLeg)
 		.values(legs.map((l) => ({ paymentId: created.id, method: l.method, amountPaise: l.amount })));
+	// Reserve these amounts now, but settle receivables only when the charges exist.
+	const applications = new Map<string, string>();
+	for (const a of later) {
+		const applied = await postJournal(tx, actor, {
+			date: await firstOpenDay(tx, service.get(a.billId)!),
+			kind: 'credit_apply',
+			sourceType: 'payment',
+			sourceId: created.id,
+			memo: receiptNumber,
+			lines: [
+				{ account: 'customer_advances', party: input.party, debit: a.amount },
+				{ account: 'receivables', party: input.party, credit: a.amount }
+			]
+		});
+		applications.set(a.billId, applied);
+	}
 	if (chosen.length) {
 		await tx.insert(allocation).values(
 			chosen.map((a) => ({
@@ -181,13 +241,14 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?
 				paymentId: created.id,
 				source: 'payment' as const,
 				amountPaise: a.amount,
-				journalId
+				journalId: applications.get(a.billId) ?? journalId
 			}))
 		);
 	}
 
 	const payer = await partyLabel(tx, input.party);
 	const snapshot = {
+		choice,
 		receiptNumber,
 		receivedOn: input.receivedOn,
 		payer: payer.name,
@@ -228,8 +289,8 @@ export async function voidPayment(
 	if (!reason.trim()) throw new RuleError('reason_required', 'reason');
 	await database.transaction(async (tx) => {
 		const found = await lockPayment(tx, paymentId);
-		const { credit } = await undoPayment(tx, actor, found, reason.trim(), today);
-		if (credit < 0) throw new RuleError('credit_already_used');
+		await undoPayment(tx, actor, found, reason.trim(), today);
+		await assertCreditCovered(tx, found.party);
 		await audit(tx, actor, {
 			action: 'payment.void',
 			entity: 'payment',
@@ -257,16 +318,15 @@ export async function correctPayment(
 ) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
-		const [known] = await tx.select().from(payment).where(eq(payment.id, paymentId));
-		if (!known) throw new RuleError('not_found');
-		await lockParty(tx, known.party);
-		const [earlier] = await tx.select().from(payment).where(eq(payment.opId, input.opId));
+		await lockOperation(tx, input.opId, 'payment');
+		const earlier = await previousPayment(tx, input, paymentId);
 		if (earlier) return earlier;
 		const found = await lockPayment(tx, paymentId);
 		// Undone on its own day, so that day's cash is right; today when its month is locked.
 		const on = (await isLocked(tx, found.receivedOn)) ? today : found.receivedOn;
-		const { use } = await undoPayment(tx, actor, found, 'Corrected', on);
+		const use = await undoPayment(tx, actor, found, 'Corrected', on);
 		const saved = await insertPayment(tx, actor, { ...input, party: found.party }, use);
+		await assertCreditCovered(tx, found.party);
 		await tx.update(payment).set({ replacedById: saved.id }).where(eq(payment.id, paymentId));
 		await audit(tx, actor, {
 			action: 'payment.correct',
@@ -294,11 +354,7 @@ async function lockPayment(tx: Db, paymentId: string) {
 	return current;
 }
 
-/**
- * Reverses a payment's entries on a day. Answers with how it had been used and the payer's
- * advance left, which is below zero when some of this payment's advance was already used:
- * the caller must refuse that, or make it up in the same step.
- */
+/** Undo each settlement no earlier than its posting and keep the split for corrections. */
 async function undoPayment(
 	tx: Db,
 	actor: Actor,
@@ -308,8 +364,14 @@ async function undoPayment(
 ) {
 	const paymentId = found.id;
 	const settled = await tx
-		.select()
+		.select({
+			billId: allocation.billId,
+			amountPaise: allocation.amountPaise,
+			journalId: allocation.journalId,
+			on: journal.postingDate
+		})
 		.from(allocation)
+		.leftJoin(journal, eq(journal.id, allocation.journalId))
 		.where(and(eq(allocation.paymentId, paymentId), eq(allocation.source, 'payment')));
 	// Take back from each bill only what is still paid on it: if a bill went down after
 	// this payment, the difference was moved to credit and must come back from there.
@@ -321,10 +383,28 @@ async function undoPayment(
 		const totals = paidNow.get(a.billId)!;
 		const amount = Math.max(0, Math.min(a.amountPaise, totals.paid));
 		totals.paid -= amount;
-		return { billId: a.billId, amount };
+		return { ...a, amount };
 	});
 	const fromReceivables = fromBills.reduce((sum, b) => sum + b.amount, 0);
 	const fromCredit = found.totalPaise - fromReceivables;
+	const voided = fromBills.filter((b) => b.amount > 0);
+	let reserved = 0;
+	for (const b of voided) {
+		if (!b.journalId || b.journalId === found.journalId || !b.on) continue;
+		reserved += b.amount;
+		b.journalId = await postJournal(tx, actor, {
+			date: await firstOpenDay(tx, b.on > date ? b.on : date),
+			kind: 'reversal',
+			sourceType: 'payment',
+			sourceId: paymentId,
+			memo: reason,
+			reversesId: b.journalId,
+			lines: [
+				{ account: 'receivables', party: found.party, debit: b.amount },
+				{ account: 'customer_advances', party: found.party, credit: b.amount }
+			]
+		});
+	}
 	const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, paymentId));
 	const journalId = await postJournal(tx, actor, {
 		date,
@@ -334,15 +414,14 @@ async function undoPayment(
 		memo: reason,
 		reversesId: found.journalId,
 		lines: [
-			{ account: 'receivables', party: found.party, debit: fromReceivables },
-			{ account: 'customer_advances', party: found.party, debit: fromCredit },
+			{ account: 'receivables', party: found.party, debit: fromReceivables - reserved },
+			{ account: 'customer_advances', party: found.party, debit: fromCredit + reserved },
 			...legs.map((l) => ({
 				account: l.method === 'cash' ? 'cash' : 'bank',
 				credit: l.amountPaise
 			}))
 		]
 	});
-	const voided = fromBills.filter((b) => b.amount > 0);
 	if (voided.length) {
 		await tx.insert(allocation).values(
 			voided.map((b) => ({
@@ -350,7 +429,7 @@ async function undoPayment(
 				paymentId,
 				source: 'void' as const,
 				amountPaise: -b.amount,
-				journalId
+				journalId: b.journalId === found.journalId ? journalId : (b.journalId ?? journalId)
 			}))
 		);
 	}
@@ -358,10 +437,7 @@ async function undoPayment(
 		.update(payment)
 		.set({ voidedAt: new Date(), voidedBy: actor.userId, voidReason: reason })
 		.where(eq(payment.id, paymentId));
-	return {
-		use: { bills: voided, advance: fromCredit } satisfies EarlierUse,
-		credit: await creditOf(tx, found.party)
-	};
+	return { paymentId, bills: voided, advance: fromCredit } satisfies EarlierUse;
 }
 
 /** Gives back unused credit in cash or from the bank. */
@@ -379,17 +455,28 @@ export async function refundCredit(
 	}
 ) {
 	authorize(actor, 'billing.manage');
-	if (!input.reason.trim()) throw new RuleError('reason_required', 'reason');
-	if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) {
-		throw new RuleError('invalid_amount', 'amountPaise');
-	}
 	await database.transaction(async (tx) => {
+		await lockOperation(tx, input.opId, 'movement');
 		await lockParty(tx, input.party);
 		const [earlier] = await tx
-			.select({ id: moneyMovement.id })
+			.select()
 			.from(moneyMovement)
 			.where(eq(moneyMovement.opId, input.opId));
-		if (earlier) return;
+		if (earlier) {
+			const same =
+				earlier.kind === 'refund' &&
+				earlier.party === input.party &&
+				earlier.amountPaise === input.amountPaise &&
+				earlier.method === input.method &&
+				earlier.note === input.reason.trim();
+			// The date is ours, not the owner's: a retry just after midnight is the same refund.
+			if (!same) throw new RuleError('request_used');
+			return;
+		}
+		if (!input.reason.trim()) throw new RuleError('reason_required', 'reason');
+		if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) {
+			throw new RuleError('invalid_amount', 'amountPaise');
+		}
 		if ((await creditOf(tx, input.party)) < input.amountPaise) {
 			throw new RuleError('not_enough_credit');
 		}
@@ -417,6 +504,7 @@ export async function refundCredit(
 				{ account: input.method, credit: input.amountPaise }
 			]
 		});
+		await assertCreditCovered(tx, input.party, 'not_enough_credit');
 		await tx.update(moneyMovement).set({ journalId }).where(eq(moneyMovement.id, movement.id));
 		await audit(tx, actor, {
 			action: 'credit.refund',
@@ -445,7 +533,7 @@ export async function summaryOf(db: Db, party: Party) {
 /** Scope the queries to authorized payers before combining their histories. */
 export async function summariesOf(db: Db, parties: Party[]) {
 	if (!parties.length) return [];
-	const [bills, payments, labels, credits] = await Promise.all([
+	const [bills, payments, refunds, labels, credits] = await Promise.all([
 		db
 			.select()
 			.from(bill)
@@ -456,6 +544,15 @@ export async function summariesOf(db: Db, parties: Party[]) {
 			.from(payment)
 			.where(inArray(payment.party, parties))
 			.orderBy(desc(payment.receivedOn), desc(payment.receiptNumber)),
+		db
+			.select({
+				party: moneyMovement.party,
+				movedOn: moneyMovement.movedOn,
+				amountPaise: moneyMovement.amountPaise
+			})
+			.from(moneyMovement)
+			.where(and(eq(moneyMovement.kind, 'refund'), inArray(moneyMovement.party, parties)))
+			.orderBy(desc(moneyMovement.movedOn)),
 		partyLabels(db, parties),
 		creditsOf(db, parties)
 	]);
@@ -497,6 +594,9 @@ export async function summariesOf(db: Db, parties: Party[]) {
 			party,
 			...labels.get(party)!,
 			bills: rows,
+			refunds: refunds
+				.filter((r) => r.party === party)
+				.map(({ movedOn, amountPaise }) => ({ movedOn, amountPaise })),
 			payments: payments
 				.filter((p) => p.party === party)
 				.map((p) => ({ ...p, legs: legs.filter((l) => l.paymentId === p.id) })),

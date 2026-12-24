@@ -184,10 +184,18 @@ export const createMember = form(memberForm, async (data, issue) => {
 });
 
 export const editMember = form(
-	v.object({ ...memberForm.entries, id: v.pipe(v.string(), v.uuid()) }),
-	async ({ id, ...data }, issue) => {
+	v.object({
+		...memberForm.entries,
+		id: v.pipe(v.string(), v.uuid()),
+		/** The record as it was when the form opened. A page from before this check sends none. */
+		revision: optionalText
+	}),
+	async ({ id, revision, ...data }, issue) => {
 		const actor = requireActor();
-		await guard(() => updateMember(database, actor, id, toInput(data)), memberIssues(issue));
+		await guard(
+			() => updateMember(database, actor, id, toInput(data), revision),
+			memberIssues(issue)
+		);
 		redirect(303, `/members/${id}`);
 	}
 );

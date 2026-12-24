@@ -16,6 +16,12 @@ Use INR integer paise. Record service period, posting date and payment date inde
 | Cash deposited       | Bank              | Cash              |
 | Refund of credit     | Customer advances | Cash or bank      |
 
+When payment comes before service, credit the reserved part to customer advances on receipt. Apply it to receivables on the bill's service date, moving forward to the first open day if locked. The allocation links the receipt to that application, so the bill shows as settled immediately. A dated `creditOf` includes the reservation until application. Without a date, `creditOf` includes future applications and returns only unused money. This keeps reserved money out of later refunds and other bills.
+
+Reverse each application no earlier than both its posting and the cancellation. Check each day's closing advance after corrections, voids and refunds. A negative day rolls back the whole change.
+
+Statements show payments before refunds, each refund on its own date and the amount kept after refunds. Cancelled receipts do not count.
+
 Reverse original entries for errors and post replacements with reason, actor and timestamp. Move paid amounts released by a bill reduction into customer credit. Keep each journal balanced and linked to its source. Separate fee income from cash collected. Exclude capital, drawings and internal transfers from operating performance. Track individual owners and opening balances.
 
 Maintain configurable expense categories, recurring reminders and private bill photos. No daily closing workflow. Owners may lock a calendar month. Reject backdated changes into locked periods until an owner explicitly reopens with a logged reason.

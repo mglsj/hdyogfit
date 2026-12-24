@@ -107,6 +107,31 @@ async function monthlyBills() {
 }
 
 describe('recording payments', () => {
+	it('replays the original selection even after the chosen bill is paid', async () => {
+		await monthlyBills();
+		const { bills } = await payerSummary(database.db, owner, family);
+		const input = { opId: crypto.randomUUID(), billIds: [bills[1].id] };
+		const [first, again] = await Promise.all([pay(100000, 0, input), pay(100000, 0, input)]);
+		expect(again.id).toBe(first.id);
+		expect(first.snapshot).toMatchObject({ bills: [{ number: bills[1].number }] });
+		for (const change of [
+			{ billIds: undefined },
+			{ billIds: bills.map((b) => b.id) },
+			{ note: 'Changed' },
+			{ party: `member:${parentId}` },
+			{ receivedOn: '2026-06-02' },
+			{ cashPaise: 90000 }
+		]) {
+			await expect(pay(100000, 0, { ...input, ...change })).rejects.toEqual(
+				new RuleError('request_used')
+			);
+		}
+		await expect(pay(100000, 0, { billIds: input.billIds })).rejects.toEqual(
+			new RuleError('bills_already_paid')
+		);
+		expect((await payerSummary(database.db, owner, family)).payments).toHaveLength(1);
+	});
+
 	it('settles the oldest bills first: ₹1,200 against ₹500 and ₹1,000 leaves ₹300 due', async () => {
 		await monthlyBills();
 		const receipt = await pay(70000, 50000);
@@ -246,6 +271,42 @@ describe('day rates and payments', () => {
 });
 
 describe('corrections', () => {
+	it('checks the original receipt and refund details on retries', async () => {
+		const first = await pay(10000);
+		const input = { opId: crypto.randomUUID(), receivedOn: MONDAY, cashPaise: 9000, upiPaise: 0 };
+		const correct = () => correctPayment(database, owner, first.id, input);
+		const [saved, replay] = await Promise.all([correct(), correct()]);
+		expect(replay.id).toBe(saved.id);
+		await expect(correctPayment(database, owner, crypto.randomUUID(), input)).rejects.toEqual(
+			new RuleError('request_used')
+		);
+		await expect(correctPayment(database, owner, saved.id, input)).rejects.toEqual(
+			new RuleError('request_used')
+		);
+		await expect(
+			correctPayment(database, owner, first.id, { ...input, note: 'New' })
+		).rejects.toEqual(new RuleError('request_used'));
+		await expect(pay(9000, 0, input)).rejects.toEqual(new RuleError('request_used'));
+		const refund = {
+			opId: crypto.randomUUID(),
+			party: family,
+			date: MONDAY,
+			amountPaise: 5000,
+			method: 'cash' as const,
+			reason: 'Leaving'
+		};
+		await Promise.all([
+			refundCredit(database, owner, refund),
+			refundCredit(database, owner, refund)
+		]);
+		// A retry that arrives after midnight is dated the next day, and is still the same refund.
+		await refundCredit(database, owner, { ...refund, date: '2026-12-31' });
+		await expect(refundCredit(database, owner, { ...refund, amountPaise: 8000 })).rejects.toEqual(
+			new RuleError('request_used')
+		);
+		expect(await creditOf(database.db, family)).toBe(4000);
+	});
+
 	it('voids a payment by reversing it, never reusing its receipt number', async () => {
 		await monthlyBills();
 		const first = await pay(150000);
@@ -293,6 +354,66 @@ describe('corrections', () => {
 		);
 		await reopenMonth(database, owner, '2026-06', 'Missed a cash payment');
 		expect((await pay(1000)).receiptNumber).toBe('HYF/2026-27/0001');
+	});
+});
+
+describe('payments before service', () => {
+	it('moves only the scheduled part out of advance on each bill date and undoes both', async () => {
+		await monthlyBills();
+		const paid = await pay(120000, 40000, { receivedOn: '2026-04-30' });
+		const credit = (date: string) => creditOf(database.db, family, date);
+		expect(await credit('2026-04-30')).toBe(160000);
+		expect(await balanceOf(database.db, 'receivables', { upTo: '2026-04-30' })).toBe(0);
+		expect(await credit('2026-05-01')).toBe(110000);
+		expect(await credit('2026-05-10')).toBe(10000);
+		expect(paid.snapshot).toMatchObject({ credit: 10000 });
+		expect((await payerSummary(database.db, owner, family)).due).toBe(0);
+
+		const replacement = await correctPayment(database, owner, paid.id, {
+			opId: crypto.randomUUID(),
+			receivedOn: '2026-05-05',
+			cashPaise: 120000,
+			upiPaise: 0
+		});
+		expect(await credit('2026-04-30')).toBe(0);
+		expect(await credit('2026-05-05')).toBe(70000);
+		expect(await credit('2026-05-10')).toBe(0);
+		await voidPayment(database, owner, replacement.id, 'Duplicate', '2026-05-06');
+		expect(await credit('2026-05-06')).toBe(0);
+		expect(await credit('2026-05-10')).toBe(0);
+		expect((await payerSummary(database.db, owner, family)).due).toBe(150000);
+	});
+
+	it('reserves a future payment and only refunds the unclaimed part', async () => {
+		await createMembership(database, owner, {
+			kind: 'monthly',
+			packageId: 'senior',
+			memberIds: [parentId],
+			startDate: '2030-06-01'
+		});
+		const [bill] = (await payerSummary(database.db, owner, family)).bills;
+		await pay(105000, 0, { billIds: [bill.id] });
+		expect(await creditOf(database.db, family, MONDAY)).toBe(105000);
+		expect(await creditOf(database.db, family)).toBe(5000);
+		await expect(
+			refundCredit(database, owner, {
+				opId: crypto.randomUUID(),
+				party: family,
+				amountPaise: 6000,
+				method: 'cash',
+				date: MONDAY,
+				reason: 'Leaving'
+			})
+		).rejects.toEqual(new RuleError('not_enough_credit'));
+	});
+
+	it('applies a chosen bill in the first open month after its locked date', async () => {
+		await monthlyBills();
+		const [bill] = (await payerSummary(database.db, owner, family)).bills;
+		await lockMonth(database, owner, '2026-05');
+		await pay(50000, 0, { receivedOn: '2026-04-30', billIds: [bill.id] });
+		expect(await creditOf(database.db, family, '2026-05-31')).toBe(50000);
+		expect(await creditOf(database.db, family, MONDAY)).toBe(0);
 	});
 });
 
@@ -450,6 +571,25 @@ describe('review fixes', () => {
 });
 
 describe('correcting a payment', () => {
+	it('keeps the advance funded on the refund date even when the final balance is zero', async () => {
+		const advance = await pay(100000, 0, { receivedOn: '2026-05-01' });
+		await refundCredit(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			amountPaise: 100000,
+			method: 'cash',
+			date: '2026-05-10',
+			reason: 'Leaving'
+		});
+		await expect(correct(advance.id, 100000)).rejects.toEqual(new RuleError('credit_already_used'));
+		expect(await creditOf(database.db, family, '2026-05-01')).toBe(100000);
+		expect((await payerSummary(database.db, owner, family)).payments).toHaveLength(1);
+		await pay(20000);
+		await expect(correct(advance.id, 80000, 0, '2026-05-01')).rejects.toEqual(
+			new RuleError('credit_already_used')
+		);
+	});
+
 	const correct = (id: string, cash: number, upi = 0, receivedOn = MONDAY) =>
 		correctPayment(
 			database,

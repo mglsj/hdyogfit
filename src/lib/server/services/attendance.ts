@@ -1,3 +1,4 @@
+import { logError } from '../error-log';
 import { error } from '@sveltejs/kit';
 import { and, asc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
@@ -476,7 +477,7 @@ export async function applyMarks(
 			results.push(await applyMark(database, actor, date, op, today));
 		} catch (error) {
 			// Nothing was recorded for this one; answer the rest and let the device retry it.
-			console.error('attendance mark failed', op.opId, error);
+			logError('attendance mark failed', error, { opId: op.opId });
 			results.push({
 				opId: op.opId,
 				result: 'failed',

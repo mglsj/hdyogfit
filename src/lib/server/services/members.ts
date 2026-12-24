@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
@@ -240,13 +241,22 @@ export async function registerMember(database: Database, actor: Actor, input: Re
 	});
 }
 
-/** Saves the whole record as the form shows it. */
+/**
+ * Saves the whole record as the form shows it. `seen` is the revision the form was opened with:
+ * if anyone has changed the record since, nothing is saved, so an old form can't bring back a
+ * removed guardian (who could then sign in) or an earlier health note.
+ */
 export const updateMember = (
 	database: Database,
 	actor: Actor,
 	id: string,
-	input: RegisterMemberInput
-) => saveMember(database, actor, id, () => input);
+	input: RegisterMemberInput,
+	seen?: string
+) =>
+	saveMember(database, actor, id, (now, revision) => {
+		if (seen !== undefined && seen !== revision) throw new RuleError('record_changed');
+		return input;
+	});
 
 /** Changes only what is given. The rest stays as it is, even if someone has just changed it. */
 export const editMember = (
@@ -275,11 +285,38 @@ type SavedMember = typeof member.$inferSelect & {
 	guardians: (typeof memberGuardian.$inferSelect)[];
 };
 
+/** A fingerprint of everything the edit form saves, to notice a change made in between. */
+function revisionOf(saved: SavedMember, privateNote: string | null) {
+	const contents = [
+		saved.fullName,
+		saved.phone,
+		saved.email,
+		saved.joiningDate,
+		saved.category,
+		saved.defaultBatchId,
+		saved.familyId,
+		saved.dateOfBirth,
+		saved.gender,
+		saved.address,
+		saved.guardians.map((g) => [g.guardianMemberId, g.name, g.phone, g.email, g.relation]),
+		privateNote
+	];
+	return createHash('sha256').update(JSON.stringify(contents)).digest('hex');
+}
+
+async function privateNoteOf(db: Db, memberId: string) {
+	const [found] = await db
+		.select({ note: memberPrivateNote.note })
+		.from(memberPrivateNote)
+		.where(eq(memberPrivateNote.memberId, memberId));
+	return found?.note ?? null;
+}
+
 async function saveMember(
 	database: Database,
 	actor: Actor,
 	id: string,
-	change: (now: SavedMember) => RegisterMemberInput
+	change: (now: SavedMember, revision: string) => RegisterMemberInput
 ) {
 	authorize(actor, 'member.edit');
 	await database.transaction(async (tx) => {
@@ -290,7 +327,7 @@ async function saveMember(
 			where: eq(member.id, id)
 		});
 		if (!existing) throw new RuleError('not_found');
-		const input = change(existing);
+		const input = change(existing, revisionOf(existing, await privateNoteOf(tx, id)));
 		if (input.guardians !== existing.guardians) keepAllOfContacts(actor, input);
 		keepSignIns(actor, existing, input);
 		await validate(tx, actor, input, id);
@@ -532,14 +569,12 @@ export async function getMember(
 
 	let privateNote: string | null = null;
 	if (can(actor, 'member.privateNotes', { memberId: id, defaultBatchId: found.defaultBatchId })) {
-		const [note] = await db
-			.select()
-			.from(memberPrivateNote)
-			.where(eq(memberPrivateNote.memberId, id));
-		privateNote = note?.note ?? null;
+		privateNote = await privateNoteOf(db, id);
 	}
 	const age = found.dateOfBirth ? ageOn(found.dateOfBirth, today) : null;
-	const whole = { ...found, guardians, privateNote, age };
+	/** What the edit form hands back, so it can't overwrite a newer change (see updateMember). */
+	const revision = can(actor, 'member.edit') ? revisionOf(found, privateNote) : null;
+	const whole = { ...found, guardians, privateNote, age, revision };
 	if (!teacher) return whole;
 	return {
 		...whole,

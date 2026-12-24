@@ -11,10 +11,6 @@
 	let online = $state(true);
 </script>
 
-<svelte:head>
-	<title>{m.app_name()}</title>
-</svelte:head>
-
 <svelte:window bind:online />
 <svelte:document onclickcapture={playIcons} />
 

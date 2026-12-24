@@ -8,7 +8,7 @@ import { ForbiddenError } from './errors';
 import { createMembership, endMembership } from './memberships';
 import { registerMember, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
-import { recordPayment } from './payments';
+import { payerSummary, recordPayment, refundCredit } from './payments';
 import { attendanceMonth } from './attendance';
 import { portalFees, portalHome, portalStatement } from './portal';
 import { addCalendarException, createBatch } from './schedule';
@@ -130,6 +130,24 @@ const pay = (party: string, cash: number) =>
 	});
 
 describe('family portal', () => {
+	it('shows only this payer’s refunds to the family and the owner', async () => {
+		for (const party of [mehta, rao]) {
+			await pay(party, 150000);
+			await refundCredit(database, owner, {
+				opId: crypto.randomUUID(),
+				party,
+				date: TODAY,
+				method: 'bank',
+				amountPaise: 50000,
+				reason: 'Private note'
+			});
+		}
+		const statement = await portalStatement(database.db, parent, mehta);
+		expect(statement.refunds).toEqual([{ movedOn: TODAY, amountPaise: 50000 }]);
+		expect((await payerSummary(database.db, owner, mehta)).refunds).toEqual(statement.refunds);
+		expect(statement.credit).toBe(100000);
+	});
+
 	it('keeps advances and receipts separate when a parent has two payers', async () => {
 		const personal = `member:${arjunId}`;
 		const first = await pay(personal, 1200);
@@ -268,7 +286,20 @@ describe('family portal review fixes', () => {
 		expect(fees.bills[0].members).toContain('Arjun Mehta');
 		expect(fees.accounts.map((a) => a.party)).not.toContain(rao);
 		expect(fees.receipts.map((r) => r.id)).not.toContain(raoReceipt.id);
-		await expect(billDocument(database.db, parent, fees.bills[0].id)).resolves.toBeTruthy();
+		// The bill itself, without who else is in the paying family or how they paid.
+		const seen = await billDocument(database.db, parent, fees.bills[0].id);
+		expect(seen).toMatchObject({
+			total: fees.bills[0].total,
+			paid: fees.bills[0].paid,
+			payer: { name: 'Arjun Mehta', members: [] },
+			party: '',
+			settlements: []
+		});
+		expect(seen.snapshot).not.toHaveProperty('payer');
+		expect(JSON.stringify(seen)).not.toContain(raoReceipt.receiptNumber);
+		const whole = await billDocument(database.db, owner, fees.bills[0].id);
+		expect(whole.party).toBe(rao);
+		expect(whole.settlements.length).toBeGreaterThan(0);
 		await expect(receiptDocument(database.db, parent, raoReceipt.id)).rejects.toBeInstanceOf(
 			ForbiddenError
 		);

@@ -3,7 +3,7 @@ import { invalid, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
 import { asc, eq, ne } from 'drizzle-orm';
 import { database, db } from '#lib/server/db/index.ts';
-import { member } from '#lib/server/db/schema.ts';
+import { member, pkg } from '#lib/server/db/schema.ts';
 import { formIssues, guard, guardCall, requireActor, ruleMessage } from '#lib/server/guard.ts';
 import {
 	attendanceReviews,
@@ -19,7 +19,7 @@ import {
 import * as plans from '#lib/server/services/plans.ts';
 import { authorize, RuleError } from '#lib/server/services/errors.ts';
 import { endMembership, membershipsOf, splitPlans } from '#lib/server/services/memberships.ts';
-import { listPackages } from '#lib/server/services/packages.ts';
+import { planPrices } from '#lib/server/services/packages.ts';
 import { partyOfMember } from '#lib/server/services/payments.ts';
 import { studioToday } from '#lib/domain/calendar.ts';
 import { can } from '#lib/domain/permissions.ts';
@@ -95,7 +95,10 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 	const today = studioToday();
 	const [memberships, packages, partners, [self], planless] = await Promise.all([
 		membershipsOf(db, memberId),
-		listPackages(db, today),
+		db
+			.select({ id: pkg.id, nameEn: pkg.nameEn, nameHi: pkg.nameHi })
+			.from(pkg)
+			.orderBy(asc(pkg.sort)),
 		db
 			.select({ id: member.id, fullName: member.fullName, category: member.category })
 			.from(member)
@@ -122,6 +125,13 @@ export const getMemberPlans = query(uuid, async (memberId) => {
 	};
 });
 
+export const getPlanPrices = query(v.pipe(v.string(), v.isoDate()), (start) =>
+	guardCall(() => {
+		authorize(requireActor(), 'billing.manage');
+		return planPrices(db, start);
+	})
+);
+
 const planForm = v.object({
 	memberId: uuid,
 	/** The plan this one replaces, if they're already on one. */
@@ -130,6 +140,7 @@ const planForm = v.object({
 	packageId: v.pipe(v.string(), v.minLength(1)),
 	partnerId: v.optional(v.string(), ''),
 	startDate: v.pipe(v.string(), v.isoDate()),
+	quotedPaise: v.string(),
 	customRate: v.optional(v.string(), '')
 });
 
@@ -141,7 +152,9 @@ export const startPlan = form(planForm, async (input, issue) => {
 		customRatePaise = rupeesToPaise(input.customRate);
 		if (customRatePaise === null) invalid(issue.customRate(ruleMessage('invalid_amount')));
 	}
+	if (!/^\d+$/.test(input.quotedPaise)) invalid(issue.packageId(ruleMessage('no_price')));
 	const plan = {
+		quotedPaise: Number(input.quotedPaise),
 		kind: input.kind,
 		packageId: input.packageId,
 		memberIds: input.partnerId ? [input.memberId, input.partnerId] : [input.memberId],
@@ -154,9 +167,16 @@ export const startPlan = form(planForm, async (input, issue) => {
 				? (await membershipsOf(db, input.memberId)).find((p) => p.id === input.replaces)
 				: undefined;
 			// A plan already ending by then stays as it is; the new one simply follows it.
-			if (old && (!old.endedOn || old.endedOn > input.startDate)) {
-				await plans.changePlan(database, actor, old.id, plan);
-			} else await plans.startPlan(database, actor, plan);
+			try {
+				if (old && (!old.endedOn || old.endedOn > input.startDate)) {
+					await plans.changePlan(database, actor, old.id, plan);
+				} else await plans.startPlan(database, actor, plan);
+			} catch (e) {
+				if (e instanceof RuleError && e.code === 'plan_price_changed') {
+					await getPlanPrices(input.startDate).refresh();
+				}
+				throw e;
+			}
 		},
 		formIssues(issue, planForm, { memberIds: 'partnerId', customRatePaise: 'customRate' })
 	);

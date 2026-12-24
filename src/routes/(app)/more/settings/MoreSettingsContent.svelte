@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { setField } from '#lib/components/app/labels.ts';
 	import ChoiceCards from '#lib/components/app/ChoiceCards.svelte';
+	import { leaveFreely } from '#lib/components/app/leaving.ts';
 	import SaveBar from '#lib/components/app/SaveBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getSettings, saveSettings } from './settings.remote';
@@ -11,7 +12,9 @@
 
 <form
 	{...saveSettings.enhance(async ({ submit }) => {
-		if (await submit()) location.reload();
+		if (!(await submit())) return;
+		leaveFreely();
+		location.reload();
 	})}
 	class="flex flex-col gap-6"
 >

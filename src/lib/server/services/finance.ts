@@ -15,7 +15,13 @@ import { monthOf } from '#lib/domain/ledger.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { authorize, RuleError } from './errors';
-import { assertOpen, ensureOwnerAccounts, postJournal, reverseJournal } from './ledger';
+import {
+	assertOpen,
+	ensureOwnerAccounts,
+	lockOperation,
+	postJournal,
+	reverseJournal
+} from './ledger';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -153,20 +159,19 @@ async function payTeacher(tx: Db, input: ExpenseInput) {
 
 export async function recordExpense(database: Database, actor: Actor, input: ExpenseInput) {
 	authorize(actor, 'billing.manage');
-	assertAmount(input.amountPaise);
 	return database.transaction(async (tx) => {
+		if (input.opId) await lockOperation(tx, input.opId, 'expense');
 		const [category] = await tx
 			.select({ id: ledgerAccount.id, kind: ledgerAccount.kind })
 			.from(ledgerAccount)
 			.where(eq(ledgerAccount.code, input.category));
-		if (category?.kind !== 'expense') throw new RuleError('unknown_category', 'category');
 		if (input.opId) {
 			const [earlier] = await tx.select().from(expense).where(eq(expense.opId, input.opId));
 			if (earlier) {
-				// Claude makes up these ids: one used again for something else must not pass as saved.
 				const same =
 					earlier.spentOn === input.spentOn &&
-					earlier.accountId === category.id &&
+					earlier.accountId === category?.id &&
+					earlier.reminderId === (input.reminderId ?? null) &&
 					earlier.amountPaise === input.amountPaise &&
 					earlier.method === input.method &&
 					earlier.note === (input.note?.trim() || null) &&
@@ -174,10 +179,12 @@ export async function recordExpense(database: Database, actor: Actor, input: Exp
 					(earlier.teacherUserId
 						? earlier.forMonth === input.forMonth
 						: earlier.payee === (input.payee?.trim() || null));
-				if (actor.via && !same) throw new RuleError('request_used');
+				if (!same) throw new RuleError('request_used');
 				return earlier;
 			}
 		}
+		assertAmount(input.amountPaise);
+		if (category?.kind !== 'expense') throw new RuleError('unknown_category', 'category');
 		await assertOpen(tx, input.spentOn);
 		const teacher = await payTeacher(tx, input);
 		// Pay always names the teacher it is linked to, so the books and their page agree.
@@ -384,16 +391,28 @@ export type MovementInput = {
 
 export async function recordMoneyMovement(database: Database, actor: Actor, input: MovementInput) {
 	authorize(actor, 'billing.manage');
-	assertAmount(input.amountPaise);
 	const method = input.method ?? 'cash';
+	const storedMethod = input.kind === 'deposit' || input.kind === 'cash_withdrawal' ? null : method;
 	return database.transaction(async (tx) => {
 		if (input.opId) {
+			await lockOperation(tx, input.opId, 'movement');
 			const [earlier] = await tx
 				.select()
 				.from(moneyMovement)
 				.where(eq(moneyMovement.opId, input.opId));
-			if (earlier) return earlier;
+			if (earlier) {
+				const same =
+					earlier.kind === input.kind &&
+					earlier.movedOn === input.date &&
+					earlier.amountPaise === input.amountPaise &&
+					earlier.method === storedMethod &&
+					earlier.ownerUserId === (input.ownerUserId ?? null) &&
+					earlier.note === (input.note?.trim() || null);
+				if (!same) throw new RuleError('request_used');
+				return earlier;
+			}
 		}
+		assertAmount(input.amountPaise);
 		const amount = input.amountPaise;
 		let lines: { account: string; debit?: number; credit?: number }[];
 		if (input.kind === 'investment' || input.kind === 'withdrawal') {
@@ -437,7 +456,7 @@ export async function recordMoneyMovement(database: Database, actor: Actor, inpu
 				kind: input.kind,
 				movedOn: input.date,
 				amountPaise: amount,
-				method: input.kind === 'deposit' || input.kind === 'cash_withdrawal' ? null : method,
+				method: storedMethod,
 				ownerUserId: input.ownerUserId ?? null,
 				note: input.note?.trim() || null,
 				createdBy: actor.userId
@@ -451,14 +470,18 @@ export async function recordMoneyMovement(database: Database, actor: Actor, inpu
 			memo: input.note?.trim() || null,
 			lines
 		});
-		await tx.update(moneyMovement).set({ journalId }).where(eq(moneyMovement.id, created.id));
+		const [saved] = await tx
+			.update(moneyMovement)
+			.set({ journalId })
+			.where(eq(moneyMovement.id, created.id))
+			.returning();
 		await audit(tx, actor, {
 			action: `money.${input.kind}`,
 			entity: 'money_movement',
 			entityId: created.id,
 			data: { amount, method }
 		});
-		return created;
+		return saved;
 	});
 }
 

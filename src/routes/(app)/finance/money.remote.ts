@@ -8,7 +8,7 @@ import { userProfile } from '#lib/server/db/schema.ts';
 import { formIssues, guard, guardCall, requireActor, ruleMessage } from '#lib/server/guard.ts';
 import { billDocument, receiptDocument } from '#lib/server/services/documents.ts';
 import { saveStudioDetails, studioDetails } from '#lib/server/services/studio.ts';
-import { authorize } from '#lib/server/services/errors.ts';
+import { authorize, RuleError } from '#lib/server/services/errors.ts';
 import { listTeachers } from '#lib/server/services/teachers.ts';
 import {
 	addExpenseCategory,
@@ -121,6 +121,21 @@ export const getMemberParty = query(uuid, async (memberId) => {
 	return guardCall(() => partyOfMember(db, memberId));
 });
 
+// Only a confirmed earlier save lets the phone start another request.
+async function moneyCommand<T>(save: () => Promise<T>) {
+	return guardCall(async () => {
+		try {
+			return await save();
+		} catch (e) {
+			if (e instanceof RuleError && e.code === 'request_used') {
+				const conflict = { code: e.code, message: ruleMessage(e.code) };
+				error(409, conflict);
+			}
+			throw e;
+		}
+	});
+}
+
 export const savePayment = command(
 	v.object({
 		opId: uuid,
@@ -139,30 +154,14 @@ export const savePayment = command(
 		const upiPaise = paiseOrZero(input.upi);
 		if (cashPaise === null || upiPaise === null) error(400, ruleMessage('invalid_amount'));
 		if (input.receivedOn > studioToday()) error(400, ruleMessage('future_date'));
-		let allocations: { billId: string; amount: number }[] | undefined;
-		if (input.choose) {
-			if (!input.billIds.length) error(400, ruleMessage('choose_bills'));
-			// Settle the chosen bills in the order shown (oldest first), as far as the money goes.
-			const { bills } = await guardCall(() => payerSummary(db, actor, input.party));
-			let left = cashPaise + upiPaise;
-			allocations = [];
-			for (const b of bills) {
-				if (!input.billIds.includes(b.id) || b.due <= 0 || left <= 0) continue;
-				const amount = Math.min(b.due, left);
-				allocations.push({ billId: b.id, amount });
-				left -= amount;
-			}
-			// Everything chosen was paid meanwhile: don't quietly turn it all into credit.
-			if (!allocations.length) error(400, ruleMessage('bills_already_paid'));
-		}
-		const saved = await guardCall(() =>
+		const saved = await moneyCommand(() =>
 			recordPayment(database, actor, {
 				opId: input.opId,
 				party: input.party,
 				receivedOn: input.receivedOn,
 				cashPaise,
 				upiPaise,
-				allocations,
+				billIds: input.choose ? input.billIds : undefined,
 				note: input.note
 			})
 		);
@@ -187,7 +186,7 @@ export const editPayment = command(
 		const upiPaise = paiseOrZero(input.upi);
 		if (cashPaise === null || upiPaise === null) error(400, ruleMessage('invalid_amount'));
 		if (input.receivedOn > studioToday()) error(400, ruleMessage('future_date'));
-		const saved = await guardCall(() =>
+		const saved = await moneyCommand(() =>
 			correctPayment(database, actor, input.paymentId, {
 				opId: input.opId,
 				receivedOn: input.receivedOn,
@@ -243,7 +242,7 @@ export const giveRefund = command(
 		const actor = requireActor();
 		const amountPaise = rupeesToPaise(input.amount);
 		if (!amountPaise) error(400, ruleMessage('invalid_amount'));
-		await guardCall(() =>
+		await moneyCommand(() =>
 			refundCredit(database, actor, {
 				opId: input.opId,
 				party: input.party,
@@ -281,6 +280,17 @@ export const getExpenseSetup = query(async () => {
 	return { today: studioToday(), categories, teachers, reminders };
 });
 
+async function moneyForm<T>(save: () => Promise<T>, issues: ReturnType<typeof formIssues>) {
+	return guard(async () => {
+		try {
+			return await save();
+		} catch (e) {
+			if (e instanceof RuleError && e.code === 'request_used') throw new RuleError(e.code, 'opId');
+			throw e;
+		}
+	}, issues);
+}
+
 const expenseSchema = v.object({
 	opId: uuid,
 	spentOn: isoDate,
@@ -300,7 +310,7 @@ export const addExpense = form(expenseSchema, async (input, issue) => {
 	const amountPaise = rupeesToPaise(input.amount);
 	if (!amountPaise) invalid(issue.amount(ruleMessage('invalid_amount')));
 	if (input.spentOn > studioToday()) invalid(issue.spentOn(ruleMessage('future_date')));
-	await guard(
+	await moneyForm(
 		() =>
 			recordExpense(database, actor, {
 				opId: input.opId,
@@ -391,7 +401,7 @@ export const addMovement = form(movementSchema, async (input, issue) => {
 	const amountPaise = rupeesToPaise(input.amount);
 	if (!amountPaise) invalid(issue.amount(ruleMessage('invalid_amount')));
 	if (input.date > studioToday()) invalid(issue.date(ruleMessage('future_date')));
-	await guard(
+	await moneyForm(
 		() =>
 			recordMoneyMovement(database, actor, {
 				opId: input.opId,

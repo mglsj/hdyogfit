@@ -9,11 +9,14 @@
 
 	let {
 		title,
+		tabTitle = title,
 		back,
 		eyebrow,
 		actions
 	}: {
 		title: string;
+		/** The name in the browser's tab and history, when the heading doesn't say which page it is. */
+		tabTitle?: string;
 		/** The page's parent, used when there is no earlier page in this tab to return to. */
 		back?: string;
 		/** A small line above the title, such as today's date. */
@@ -37,6 +40,10 @@
 		goBack(back!);
 	}
 </script>
+
+<svelte:head>
+	<title>{tabTitle} · {m.app_name()}</title>
+</svelte:head>
 
 <svelte:window onscroll={() => (scrolled = scrollY > 4)} />
 

@@ -18,6 +18,7 @@
 
 	form.fields.set({
 		id: member.id,
+		revision: member.revision ?? '',
 		fullName: member.fullName,
 		phone: member.phone ?? '',
 		joiningDate: member.joiningDate,
@@ -39,10 +40,20 @@
 		address: member.address ?? '',
 		privateNote: member.privateNote ?? ''
 	});
+
+	// A refused save may mean someone else changed the record: opening Edit again must start from
+	// what is saved now, not from the copy the app remembers. (A refusal can't carry it back.)
+	let saving = false;
+	$effect(() => {
+		const now = form.pending > 0;
+		if (saving && !now) untrack(() => void getMemberProfile(id).refresh());
+		saving = now;
+	});
 </script>
 
 <MemberForm form={form as unknown as typeof createMember} {options} selfId={member.id} showReason>
 	{#snippet extra()}
 		<input {...form.fields.id.as('hidden', member.id)} />
+		<input {...form.fields.revision.as('hidden', member.revision ?? '')} />
 	{/snippet}
 </MemberForm>

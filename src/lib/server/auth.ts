@@ -9,6 +9,7 @@ import { betterAuth } from 'better-auth/minimal';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { getRequestEvent } from '$app/server';
+import { logError } from '#lib/server/error-log.ts';
 import { database, db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
 import {
@@ -30,7 +31,7 @@ export const authProvider = AUTH_PROVIDER;
 
 /** Lets work finish after the response on Cloudflare; elsewhere it simply runs on. */
 function runAfterResponse(promise: Promise<unknown>) {
-	const settled = promise.catch((e: unknown) => console.error('Background auth task failed', e));
+	const settled = promise.catch((e: unknown) => logError('background sign-in task failed', e));
 	try {
 		const ctx = getRequestEvent().platform?.ctx;
 		ctx?.waitUntil(settled);
@@ -48,6 +49,15 @@ function createAuth() {
 		baseURL: ORIGIN,
 		secret: BETTER_AUTH_SECRET,
 		disabledPaths: CLOSED_AUTH_PATHS,
+		logger: {
+			level: 'error',
+			// Its messages can quote a failed query, so only what kind of problem it was is kept.
+			log: (_level, message, ...details) =>
+				logError(
+					`sign-in: ${String(message).split(/[\n:]/)[0].slice(0, 100)}`,
+					details.find((d) => d instanceof Error)
+				)
+		},
 		database: drizzleAdapter(db, { provider: 'pg', schema }),
 		advanced: {
 			database: { generateId: 'uuid' },
@@ -83,7 +93,7 @@ function createAuth() {
 						} catch (e) {
 							// The user row already exists. Don't fail the sign-in here: the session
 							// hook below retries the claim, so a hiccup can't lock them out for good.
-							console.error('Claiming invitation failed; will retry at session start', e);
+							logError('claiming an invitation failed; it is tried again at sign-in', e);
 						}
 					}
 				}

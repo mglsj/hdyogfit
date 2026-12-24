@@ -73,5 +73,7 @@ export function splitTender(cashPaise: number, upiPaise: number) {
 	if (cashPaise > 0) legs.push({ method: 'cash', amount: cashPaise });
 	if (upiPaise > 0) legs.push({ method: 'upi', amount: upiPaise });
 	if (legs.length === 0) throw new Error('payment_empty');
-	return { total: cashPaise + upiPaise, legs };
+	const total = cashPaise + upiPaise;
+	if (total > 2147483647) throw new Error('invalid_amount');
+	return { total, legs };
 }

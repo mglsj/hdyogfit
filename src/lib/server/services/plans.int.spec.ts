@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { journalLine, membership } from '../db/schema';
+import { auditEvent, journalLine, membership, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import { applyMarks, openRoster } from './attendance';
 import {
@@ -12,10 +12,10 @@ import {
 import { ForbiddenError, RuleError } from './errors';
 import { lockMonth } from './finance';
 import { balanceOf } from './ledger';
-import { membershipsOf, splitPlans } from './memberships';
+import { endMembership, membershipsOf, splitPlans } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
 import { listNotifications } from './notifications';
-import { seedPackages } from './packages';
+import { planPrices, seedPackages, setPackagePrice } from './packages';
 import { payerSummary, recordPayment } from './payments';
 import { changePlan, planChangeEffect, startPlan } from './plans';
 import { createBatch } from './schedule';
@@ -102,6 +102,32 @@ async function booksBalance() {
 	expect(row.off).toBe(0);
 }
 
+describe('prices shown when choosing a plan', () => {
+	it('quotes the chosen date in both directions and refuses an outdated price', async () => {
+		await setPackagePrice(
+			database,
+			owner,
+			{
+				packageId: 'junior',
+				effectiveFrom: '2026-06-01',
+				perClassPaise: 4000,
+				monthlyPaise: 90000
+			},
+			'2026-05-01'
+		);
+		const quote = async (date: string) =>
+			(await planPrices(database.db, date)).find((p) => p.packageId === 'junior');
+		expect(await quote('2026-06-01')).toMatchObject({ perClassPaise: 4000, monthlyPaise: 90000 });
+		expect(await quote('2026-05-31')).toMatchObject({ perClassPaise: 3000, monthlyPaise: 80000 });
+		const plan = monthly('2026-06-01');
+		await expect(startPlan(database, owner, { ...plan, quotedPaise: 80000 })).rejects.toEqual(
+			new RuleError('plan_price_changed', 'packageId')
+		);
+		await startPlan(database, owner, { ...plan, quotedPaise: 90000 });
+		expect(await live()).toEqual([['2026-06-01', 'month', 90000]]);
+	});
+});
+
 describe('coming without a plan', () => {
 	it('charges nothing and asks the owner to set up a plan', async () => {
 		await came(kidId, '2026-06-01');
@@ -170,7 +196,160 @@ describe('coming without a plan', () => {
 	});
 });
 
+describe('single classes later covered by a month', () => {
+	it.each(['renew_from_expiry', 'restart'] as const)(
+		'settles both siblings on %s',
+		async (decision) => {
+			await startPlan(
+				database,
+				owner,
+				monthly('2026-05-01', [kidId, siblingId], 'junior_siblings')
+			);
+			await came(kidId, '2026-06-02');
+			await came(siblingId, '2026-06-02');
+			for (const review of await openRenewalReviews(database.db, owner)) {
+				await resolveRenewal(database, owner, review.id, { decision: 'charge_once' });
+			}
+			await recordPayment(database, owner, {
+				opId: crypto.randomUUID(),
+				party: family,
+				receivedOn: '2026-06-02',
+				cashPaise: 146000,
+				upiPaise: 0
+			});
+			await came(kidId, '2026-06-01');
+			const [review] = await openRenewalReviews(database.db, owner);
+			await resolveRenewal(database, owner, review.id, { decision });
+			expect((await summary()).due).toBe(134000);
+			const singles = await database.db
+				.select()
+				.from(renewalReview)
+				.where(eq(renewalReview.decision, 'charge_once'));
+			expect(singles).toEqual([]);
+			await came(siblingId, '2026-06-02', 'absent');
+			await came(siblingId, '2026-06-02');
+			expect(await live()).toEqual([
+				['2026-05-01', 'month', 140000],
+				['2026-06-01', 'month', 140000]
+			]);
+			await booksBalance();
+		}
+	);
+
+	it('ignores an old charge decision even if it survived the renewal', async () => {
+		const { id } = await startPlan(database, owner, monthly('2026-06-01'));
+		await database.db.insert(renewalReview).values({
+			membershipId: id,
+			memberId: kidId,
+			date: '2026-06-02',
+			status: 'resolved',
+			decision: 'charge_once'
+		});
+		await came(kidId, '2026-06-02');
+		expect(await live()).toEqual([['2026-06-01', 'month', 80000]]);
+	});
+
+	it('corrects a locked visit in the open month of the restart', async () => {
+		await startPlan(database, owner, monthly('2026-04-01'));
+		await came(kidId, '2026-06-02');
+		const [single] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, single.id, { decision: 'charge_once' });
+		await lockMonth(database, owner, '2026-06');
+		await came(kidId, '2026-05-25');
+		const [restart] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, restart.id, { decision: 'restart' });
+		expect(await balanceOf(database.db, 'fee_income', { upTo: '2026-05-31' })).toBe(-157000);
+		expect(await balanceOf(database.db, 'fee_income')).toBe(-160000);
+		await booksBalance();
+	});
+
+	it('never shows an advance before the money for it came in', async () => {
+		await startPlan(database, owner, monthly('2026-04-01'));
+		await recordPayment(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			receivedOn: '2026-04-01',
+			cashPaise: 80000,
+			upiPaise: 0
+		});
+		await came(kidId, '2026-06-02');
+		const [single] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, single.id, { decision: 'charge_once' });
+		await recordPayment(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			receivedOn: '2026-06-02',
+			cashPaise: 3000,
+			upiPaise: 0
+		});
+		await lockMonth(database, owner, '2026-06');
+		await came(kidId, '2026-05-25');
+		const [restart] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, restart.id, { decision: 'restart' });
+		const advances = (upTo: string) =>
+			balanceOf(database.db, 'customer_advances', { party: family, upTo });
+		expect(await advances('2026-05-31')).toBe(0);
+		expect(await advances('2026-06-30')).toBe(0);
+		expect((await summary()).due).toBe(77000);
+		await booksBalance();
+	});
+
+	it('keeps the visit in the locked books when changing to a covering plan', async () => {
+		const { id } = await startPlan(database, owner, monthly('2026-04-01'));
+		await came(kidId, '2026-06-02');
+		const [single] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, single.id, { decision: 'charge_once' });
+		await lockMonth(database, owner, '2026-06');
+		await changePlan(database, owner, id, monthly('2026-05-25'));
+		expect(await live()).toEqual([
+			['2026-04-01', 'month', 80000],
+			['2026-05-25', 'month', 80000]
+		]);
+		expect(await balanceOf(database.db, 'fee_income', { upTo: '2026-05-31' })).toBe(-157000);
+		await booksBalance();
+	});
+
+	it('takes off a visit on an ended plan when a new month covers it', async () => {
+		const { id } = await startPlan(database, owner, monthly('2026-05-01'));
+		await came(kidId, '2026-06-02');
+		const [review] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, review.id, { decision: 'charge_once' });
+		await endMembership(database, owner, id, '2026-06-02');
+		await startPlan(database, owner, monthly('2026-06-02'));
+		expect(await live()).toEqual([
+			['2026-05-01', 'month', 80000],
+			['2026-06-02', 'month', 80000]
+		]);
+	});
+});
+
 describe('changing a plan', () => {
+	it('refuses a stale stop after a replacement', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-05-01'));
+		await changePlan(database, owner, id, monthly('2026-06-01'));
+		await expect(endMembership(database, owner, id, '2026-06-10')).rejects.toEqual(
+			new RuleError('plan_already_ended', 'endedOn')
+		);
+		const [, old] = await membershipsOf(database.db, kidId);
+		expect(old.endedOn).toBe('2026-06-01');
+	});
+
+	it('ends once at paid expiry and still allows a change before then', async () => {
+		const { id } = await startPlan(database, owner, monthly('2026-06-01'));
+		await Promise.all([
+			endMembership(database, owner, id, '2026-06-10'),
+			endMembership(database, owner, id, '2026-06-11')
+		]);
+		const ends = await database.db
+			.select()
+			.from(auditEvent)
+			.where(eq(auditEvent.action, 'membership.end'));
+		expect(ends).toHaveLength(1);
+		await changePlan(database, owner, id, perClass('2026-06-15'));
+		const [, old] = await membershipsOf(database.db, kidId);
+		expect(old.endedOn).toBe('2026-06-15');
+	});
+
 	it('moves from per class to monthly from a day, taking the later class fees off', async () => {
 		const { id } = await startPlan(database, owner, perClass('2026-05-25'));
 		for (const day of ['2026-05-29', '2026-06-01', '2026-06-02', '2026-06-03']) {
@@ -391,6 +570,120 @@ describe('changing a plan around earlier decisions', () => {
 		});
 		await Promise.all(work);
 		expect(await live()).toEqual([['2026-06-02', 'day', 2500]]);
+		await booksBalance();
+	});
+});
+
+describe('switching plans on a day already charged', () => {
+	const day = '2026-06-01';
+
+	it('takes the class fee off, and puts money paid on it towards the new month', async () => {
+		const old = await startPlan(database, owner, perClass('2026-05-01'));
+		await came(kidId, day);
+		await recordPayment(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			receivedOn: day,
+			cashPaise: 3000,
+			upiPaise: 0
+		});
+		await endMembership(database, owner, old.id, day);
+		expect(await live()).toEqual([[day, 'day', 3000]]);
+		await startPlan(database, owner, monthly(day));
+		const charged = await live();
+		expect(charged).toHaveLength(1);
+		expect(charged[0][1]).toBe('month');
+		const summary = await payerSummary(database.db, owner, family);
+		expect(summary.credit).toBe(0);
+		expect(summary.due).toBe(Number(charged[0][2]) - 3000);
+		expect(await visitsWithoutPlan(database.db, owner)).toEqual([]);
+		await booksBalance();
+	});
+
+	it('charges once when the new plan is per class too', async () => {
+		const old = await startPlan(database, owner, perClass('2026-05-01'));
+		await came(kidId, day);
+		await endMembership(database, owner, old.id, day);
+		await startPlan(database, owner, { ...perClass(day), customRatePaise: 2500 });
+		expect(await live()).toEqual([[day, 'day', 2500]]);
+	});
+
+	it('charges once after a class charged on its own on an expired month', async () => {
+		const old = await startPlan(database, owner, monthly('2026-05-01'));
+		await came(kidId, '2026-06-02');
+		const [single] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, single.id, { decision: 'charge_once' });
+		await endMembership(database, owner, old.id, '2026-06-02');
+		await startPlan(database, owner, { ...perClass('2026-06-02'), customRatePaise: 2500 });
+		expect((await live()).slice(1)).toEqual([['2026-06-02', 'day', 2500]]);
+		await booksBalance();
+	});
+
+	it('stops asking about a class the new per-class plan charges', async () => {
+		const old = await startPlan(database, owner, monthly('2026-05-01'));
+		await came(kidId, '2026-06-02');
+		await endMembership(database, owner, old.id, '2026-06-02');
+		await startPlan(database, owner, perClass('2026-06-02'));
+		expect(await openRenewalReviews(database.db, owner)).toEqual([]);
+		expect((await live()).slice(1)).toEqual([['2026-06-02', 'day', 3000]]);
+	});
+
+	it('never takes someone back who moved to a plan that has ended too', async () => {
+		const pair = await startPlan(database, owner, {
+			...perClass('2026-05-01'),
+			packageId: 'junior_siblings',
+			memberIds: [kidId, siblingId]
+		});
+		await came(kidId, day);
+		await came(siblingId, day);
+		await endMembership(database, owner, pair.id, day);
+		const own = await startPlan(database, owner, { ...perClass(day), customRatePaise: 2500 });
+		await endMembership(database, owner, own.id, day);
+		await came(siblingId, day, 'absent');
+		expect(await live()).toEqual([[day, 'day', 2500]]);
+		await booksBalance();
+	});
+
+	it('puts a joining sibling’s paid class towards the plan they are added to', async () => {
+		const own = await startPlan(database, owner, perClass('2026-05-01', [siblingId]));
+		await came(siblingId, day);
+		await recordPayment(database, owner, {
+			opId: crypto.randomUUID(),
+			party: family,
+			receivedOn: day,
+			cashPaise: 3000,
+			upiPaise: 0
+		});
+		await endMembership(database, owner, own.id, day);
+		const old = await startPlan(database, owner, perClass('2026-05-01'));
+		await changePlan(database, owner, old.id, monthly(day, [kidId, siblingId], 'junior_siblings'));
+		const { due, credit } = await summary();
+		expect({ due, credit }).toEqual({ due: 137000, credit: 0 });
+		await booksBalance();
+	});
+
+	it('still takes the fee off when the visit is undone after the plan ended', async () => {
+		const old = await startPlan(database, owner, perClass('2026-05-01'));
+		await came(kidId, day);
+		await endMembership(database, owner, old.id, day);
+		await came(kidId, day, 'absent');
+		expect(await live()).toEqual([]);
+		expect(await visitsWithoutPlan(database.db, owner)).toEqual([]);
+		await booksBalance();
+	});
+
+	it('leaves the partner of a pair their own class when only one moves on', async () => {
+		const old = await startPlan(database, owner, {
+			...perClass('2026-05-01'),
+			packageId: 'junior_siblings',
+			memberIds: [kidId, siblingId]
+		});
+		await came(kidId, day);
+		await came(siblingId, day);
+		await endMembership(database, owner, old.id, day);
+		await startPlan(database, owner, monthly(day));
+		expect((await live()).filter(([, kind]) => kind === 'day')).toEqual([[day, 'day', 3000]]);
+		expect(await visitsWithoutPlan(database.db, owner)).toEqual([]);
 		await booksBalance();
 	});
 });

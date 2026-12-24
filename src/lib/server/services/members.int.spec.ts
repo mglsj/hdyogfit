@@ -378,6 +378,39 @@ describe('members service', () => {
 		expect(await database.db.select().from(memberGuardian)).toMatchObject([{ name: 'Ravi V.' }]);
 	});
 
+	it('refuses a form opened before someone else changed the record', async () => {
+		const guardian = {
+			name: 'Ravi',
+			phone: '9000000002',
+			email: 'ravi@example.com',
+			relation: 'father'
+		};
+		const kid = (overrides: Partial<RegisterMemberInput> = {}) =>
+			senior({ category: 'junior', phone: null, guardians: [guardian], ...overrides });
+		const { id } = await registerMember(database, owner, kid());
+		const revision = async () => (await getMember(database.db, owner, id))!.revision!;
+		const opened = await revision();
+		const changed = new RuleError('record_changed');
+
+		// Someone else takes the old email off; the form still open has it.
+		await editMember(database, owner, id, { guardians: [{ ...guardian, email: null }] });
+		await expect(
+			updateMember(database, owner, id, kid({ address: 'Lane 2' }), opened)
+		).rejects.toEqual(changed);
+		const kept = (await getMember(database.db, owner, id))!;
+		expect(kept).toMatchObject({ address: null, guardians: [{ email: null }] });
+
+		// Opened again, it saves; and a health note written meanwhile counts as a change too.
+		const again = await revision();
+		const input = kid({ guardians: [{ ...guardian, email: null }], family: { kind: 'none' } });
+		await updateMember(database, owner, id, { ...input, privateNote: 'Knee pain' }, again);
+		await expect(updateMember(database, owner, id, input, again)).rejects.toEqual(changed);
+		// A form from before this check has nothing to compare, so it is refused as well.
+		await expect(updateMember(database, owner, id, input, '')).rejects.toEqual(changed);
+		await updateMember(database, owner, id, input, await revision());
+		expect((await getMember(database.db, instructor, id))?.revision ?? null).toBeNull();
+	});
+
 	it('lets only owners edit a member, keeping the category they set', async () => {
 		const { id } = await registerMember(database, owner, senior());
 		await updateMember(database, owner, id, {

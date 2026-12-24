@@ -4,12 +4,37 @@ import {
 	coverageOn,
 	dayTarget,
 	nextRenewal,
+	renewalAnchor,
 	renewalSoon,
 	type DailyPlan,
 	type Period
 } from './billing';
 
 describe('monthly renewal dates', () => {
+	it('continues an older run from its first day even after a shorter month', () => {
+		const periods = [
+			{ from: '2025-10-15', to: '2025-11-15' },
+			{ from: '2025-12-31', to: '2026-01-31' },
+			{ from: '2026-01-31', to: '2026-02-28' },
+			{ from: '2026-05-10', to: '2026-06-10' }
+		];
+		const anchor = renewalAnchor(periods, '2026-02-28', '2026-05-10');
+		expect(anchor).toBe('2025-12-31');
+		expect(nextRenewal(anchor, '2026-02-28')).toBe('2026-03-31');
+	});
+
+	it('stops at a month that was restarted, even without a gap before it', () => {
+		const periods = [
+			{ from: '2026-01-31', to: '2026-02-28' },
+			{ from: '2026-02-28', to: '2026-03-28' },
+			{ from: '2026-07-01', to: '2026-08-01' }
+		];
+		const restarts = new Set(['2026-02-28', '2026-07-01']);
+		const anchor = renewalAnchor(periods, '2026-03-28', '2026-07-01', restarts);
+		expect(anchor).toBe('2026-02-28');
+		expect(nextRenewal(anchor, '2026-03-28')).toBe('2026-04-28');
+	});
+
 	it('anchors on the original day, clamping only in shorter months', () => {
 		expect(addMonthsAnchored('2026-01-31', 1)).toBe('2026-02-28');
 		expect(addMonthsAnchored('2026-01-31', 2)).toBe('2026-03-31');

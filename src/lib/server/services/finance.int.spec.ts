@@ -210,6 +210,40 @@ describe('locked months and attendance', () => {
 });
 
 describe('review fixes', () => {
+	it('serializes concurrent saves and refuses changed details from an owner', async () => {
+		const expense = {
+			opId: crypto.randomUUID(),
+			spentOn: '2026-06-05',
+			category: 'expense:rent',
+			amountPaise: 1000,
+			method: 'cash' as const
+		};
+		const spend = () => recordExpense(database, owner, expense);
+		const [one, two] = await Promise.all([spend(), spend()]);
+		expect(two).toEqual(one);
+		await expect(recordExpense(database, owner, { ...expense, note: 'Changed' })).rejects.toEqual(
+			new RuleError('request_used')
+		);
+
+		const movement = {
+			opId: crypto.randomUUID(),
+			date: '2026-06-05',
+			kind: 'deposit' as const,
+			amountPaise: 500
+		};
+		await expect(
+			recordMoneyMovement(database, owner, { ...movement, opId: expense.opId })
+		).rejects.toEqual(new RuleError('request_used'));
+		const move = () => recordMoneyMovement(database, owner, movement);
+		const [first, again] = await Promise.all([move(), move()]);
+		expect(again).toEqual(first);
+		await expect(
+			recordMoneyMovement(database, owner, { ...movement, amountPaise: 800 })
+		).rejects.toEqual(new RuleError('request_used'));
+		expect(await balanceOf(database.db, 'bank')).toBe(500);
+		expect(await balanceOf(database.db, 'cash')).toBe(-1500);
+	});
+
 	it('saves an expense and an owner movement once, however often the phone retries', async () => {
 		const opId = crypto.randomUUID();
 		const spend = () =>

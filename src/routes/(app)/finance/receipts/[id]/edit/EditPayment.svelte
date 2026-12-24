@@ -5,6 +5,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import LeaveGuard from '#lib/components/app/LeaveGuard.svelte';
 	import PaymentAmounts from '#lib/components/app/PaymentAmounts.svelte';
 	import { formatRupees, rupeesToPaise } from '#lib/domain/pricing.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -48,9 +49,12 @@
 			const saved = await editPayment({ opId, paymentId: params.id, receivedOn, cash, upi, note });
 			await goto(`/finance/receipts/${saved.id}`, { replace: true });
 		} catch (e) {
-			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
-			// A rule failure saved nothing; a fresh id keeps the next try independent.
-			if ((e as { status?: number }).status === 400) opId = crypto.randomUUID();
+			const body = (e as { body?: { code?: string; message?: string } }).body;
+			problem = body?.message ?? m.something_wrong();
+			if (body?.code === 'request_used') {
+				opId = crypto.randomUUID();
+				await getReceipt(params.id).refresh();
+			}
 		} finally {
 			busy = false;
 		}
@@ -59,8 +63,13 @@
 
 {#if receipt.voidedAt}
 	<Alert.Root variant="destructive">
-		<Alert.Description class="text-base">{m.err_already_voided()}</Alert.Description>
+		<Alert.Description class="text-base">{problem ?? m.err_already_voided()}</Alert.Description>
 	</Alert.Root>
+	{#if receipt.replacement}
+		<Button href="/finance/receipts/{receipt.replacement.id}">
+			{receipt.replacement.receiptNumber}
+		</Button>
+	{/if}
 {:else}
 	<p class="mb-1 text-lg font-medium">{receipt.snapshot.payer}</p>
 	<p class="mb-6 text-muted-foreground">{m.pay_edit_hint({ number: receipt.receiptNumber })}</p>
@@ -72,6 +81,7 @@
 			void save();
 		}}
 	>
+		<LeaveGuard pending={busy} />
 		<PaymentAmounts bind:cash bind:upi bind:receivedOn />
 
 		<Field.Field>

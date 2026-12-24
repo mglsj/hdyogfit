@@ -1,12 +1,14 @@
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
+	charge,
 	member,
 	membership,
 	membershipMember,
 	membershipPeriod,
 	packagePrice,
-	pkg
+	pkg,
+	renewalReview
 } from '../db/schema';
 import { nextRenewal } from '#lib/domain/billing.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
@@ -14,7 +16,7 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { priceOn } from '#lib/domain/pricing.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
-import { partyOfMember } from './ledger';
+import { isLocked, partyOfMember } from './ledger';
 import { authorize, RuleError } from './errors';
 
 export type MembershipKind = 'per_class' | 'monthly';
@@ -27,6 +29,8 @@ export type MembershipInput = {
 	startDate: StudioDate;
 	/** A negotiated recurring rate replacing the package price. */
 	customRatePaise?: number | null;
+	/** Rate shown on the plan form before saving. */
+	quotedPaise?: number;
 };
 
 /** Memberships that are running on a date: started, and not yet ended. */
@@ -62,6 +66,20 @@ export async function lockMembers(tx: Db, memberIds: string[]) {
 		.orderBy(asc(member.id))
 		// Not a plain update lock: saving attendance already holds a light lock on its member.
 		.for('no key update');
+}
+
+export async function lockMembership(tx: Db, id: string) {
+	const links = await tx
+		.select({ memberId: membershipMember.memberId })
+		.from(membershipMember)
+		.where(eq(membershipMember.membershipId, id));
+	await lockMembers(
+		tx,
+		links.map((l) => l.memberId)
+	);
+	const [plan] = await tx.select().from(membership).where(eq(membership.id, id)).for('update');
+	if (!plan) throw new RuleError('not_found');
+	return plan;
 }
 
 /** Checks and writes a new membership inside the caller's transaction. */
@@ -112,6 +130,15 @@ export async function insertMembership(
 		.limit(1);
 	if (overlap) throw new RuleError('already_has_membership', 'memberIds');
 
+	let firstRate = input.customRatePaise;
+	if (input.quotedPaise != null) {
+		if (firstRate == null) {
+			const price = await packagePriceOn(tx, input.packageId, input.startDate);
+			firstRate = input.kind === 'monthly' ? price.monthlyPaise : price.perClassPaise;
+		}
+		if (firstRate !== input.quotedPaise) throw new RuleError('plan_price_changed', 'packageId');
+	}
+
 	const [created] = await tx
 		.insert(membership)
 		.values({
@@ -133,9 +160,16 @@ export async function insertMembership(
 		await addPeriod(tx, actor, {
 			membershipId: created.id,
 			packageId: input.packageId,
-			customRatePaise: input.customRatePaise ?? null,
+			customRatePaise: firstRate ?? null,
 			anchor: input.startDate,
 			from: input.startDate
+		});
+	} else {
+		await releaseSingles(tx, actor, {
+			memberIds,
+			from: input.startDate,
+			decision: 'planned',
+			reason: null
 		});
 	}
 	await audit(tx, actor, {
@@ -157,6 +191,8 @@ export async function addPeriod(
 		customRatePaise: number | null;
 		anchor: StudioDate;
 		from: StudioDate;
+		decision?: 'renew_from_expiry' | 'restart';
+		reason?: string | null;
 	}
 ) {
 	const amountPaise =
@@ -172,6 +208,18 @@ export async function addPeriod(
 			createdBy: actor.userId
 		})
 		.returning();
+	// Before the new bill, so that it can use what was paid on them.
+	const links = await tx
+		.select({ memberId: membershipMember.memberId })
+		.from(membershipMember)
+		.where(eq(membershipMember.membershipId, p.membershipId));
+	await releaseSingles(tx, actor, {
+		memberIds: links.map((l) => l.memberId),
+		from: p.from,
+		to,
+		decision: p.decision ?? 'planned',
+		reason: p.reason ?? null
+	});
 	await postCharge(tx, actor, {
 		membershipId: p.membershipId,
 		kind: 'month',
@@ -184,6 +232,71 @@ export async function addPeriod(
 	return period;
 }
 
+/**
+ * A plan now covers these days: it answers the open questions about them, and takes off classes
+ * charged one at a time. Those may be on a previous plan, so they are found by person and day.
+ */
+async function releaseSingles(
+	tx: Db,
+	actor: Actor,
+	p: {
+		memberIds: string[];
+		from: StudioDate;
+		/** The day after the last one covered; none for a plan that runs on. */
+		to?: StudioDate;
+		decision: 'renew_from_expiry' | 'restart' | 'planned';
+		reason: string | null;
+	}
+) {
+	await tx
+		.update(renewalReview)
+		.set({
+			status: 'resolved',
+			decision: p.decision,
+			reason: p.reason,
+			decidedBy: actor.userId,
+			decidedAt: new Date()
+		})
+		.where(
+			and(
+				inArray(renewalReview.memberId, p.memberIds),
+				gte(renewalReview.date, p.from),
+				p.to ? lt(renewalReview.date, p.to) : undefined,
+				or(eq(renewalReview.status, 'open'), eq(renewalReview.decision, 'charge_once'))
+			)
+		);
+	const visits = await tx
+		.select({
+			membershipId: charge.membershipId,
+			memberId: charge.note,
+			date: charge.date,
+			amountPaise: sql<number>`sum(${charge.amountPaise})::int`
+		})
+		.from(charge)
+		.where(
+			and(
+				eq(charge.kind, 'visit'),
+				inArray(charge.note, p.memberIds),
+				gte(charge.date, p.from),
+				p.to ? lt(charge.date, p.to) : undefined
+			)
+		)
+		.groupBy(charge.membershipId, charge.note, charge.date)
+		.having(sql`sum(${charge.amountPaise}) <> 0`)
+		.orderBy(asc(charge.date));
+	for (const visit of visits) {
+		await postCharge(tx, actor, {
+			membershipId: visit.membershipId,
+			kind: 'visit',
+			memberId: visit.memberId!,
+			note: visit.memberId,
+			date: visit.date,
+			postOn: (await isLocked(tx, visit.date)) ? p.from : visit.date,
+			amountPaise: -visit.amountPaise
+		});
+	}
+}
+
 export async function endMembership(
 	database: Database,
 	actor: Actor,
@@ -193,8 +306,7 @@ export async function endMembership(
 ) {
 	authorize(actor, 'billing.manage');
 	await database.transaction(async (tx) => {
-		const [found] = await tx.select().from(membership).where(eq(membership.id, id));
-		if (!found) throw new RuleError('not_found');
+		const found = await lockMembership(tx, id);
 		if (endedOn < found.startDate) throw new RuleError('end_before_start', 'endedOn');
 		// A month already paid for runs to its end: the plan stops when the paid time does.
 		const paid = await tx
@@ -202,6 +314,8 @@ export async function endMembership(
 			.from(membershipPeriod)
 			.where(eq(membershipPeriod.membershipId, id));
 		const paidUntil = paid.reduce((latest, p) => (p.to > latest ? p.to : latest), endedOn);
+		if (found.endedOn === paidUntil) return;
+		if (found.endedOn) throw new RuleError('plan_already_ended', 'endedOn');
 		await tx.update(membership).set({ endedOn: paidUntil }).where(eq(membership.id, id));
 		await audit(tx, actor, {
 			action: 'membership.end',

@@ -14,6 +14,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import LeaveGuard from '#lib/components/app/LeaveGuard.svelte';
 	import PaymentAmounts from '#lib/components/app/PaymentAmounts.svelte';
 	import Section from '#lib/components/app/Section.svelte';
 	import { billLabel } from '#lib/components/app/money.ts';
@@ -68,9 +69,15 @@
 			});
 			await goto(`/finance/receipts/${saved.id}`, { replace: true });
 		} catch (e) {
-			problem = (e as { body?: { message?: string } }).body?.message ?? m.something_wrong();
-			// A rule failure saved nothing; a fresh id keeps the next try independent.
-			if ((e as { status?: number }).status === 400) opId = crypto.randomUUID();
+			const body = (e as { body?: { code?: string; message?: string } }).body;
+			problem = body?.message ?? m.something_wrong();
+			if (body?.code === 'request_used') {
+				opId = crypto.randomUUID();
+				chosen = [];
+				choose = false;
+				cash = upi = '';
+				await payerQuery?.refresh();
+			}
 		} finally {
 			busy = false;
 		}
@@ -170,6 +177,7 @@
 			void save();
 		}}
 	>
+		<LeaveGuard pending={busy} />
 		<PaymentAmounts bind:cash bind:upi bind:receivedOn>
 			{#snippet hint()}
 				{#if !payer}<!-- What they owe is still loading. -->

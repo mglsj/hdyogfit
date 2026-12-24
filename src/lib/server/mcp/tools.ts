@@ -1,3 +1,4 @@
+import { logError } from '../error-log';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { sql } from 'drizzle-orm';
 import * as z from 'zod/v4';
@@ -104,7 +105,7 @@ function explain(error: unknown) {
 	if (error instanceof ForbiddenError) return 'This key may not do that.';
 	// Postgres refusing a direct question or change: Claude wrote the SQL, so it needs the reason.
 	if (error instanceof Error && 'severity' in error) return `Postgres: ${error.message}`;
-	console.error('MCP tool failed', error);
+	logError('a tool for Claude failed', error);
 	return 'Something went wrong, and nothing may have been saved. Look before trying again.';
 }
 

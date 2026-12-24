@@ -5,17 +5,31 @@ import {
 	charge,
 	member,
 	membership,
+	membershipMember,
 	membershipPeriod,
 	renewalReview
 } from '../db/schema';
-import { coverageOn, dayTarget, nextRenewal, overlapsAny } from '#lib/domain/billing.ts';
+import {
+	coverageOn,
+	dayTarget,
+	nextRenewal,
+	overlapsAny,
+	renewalAnchor,
+	type Period
+} from '#lib/domain/billing.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
 import { assertOpen } from './ledger';
 import { authorize, RuleError } from './errors';
-import { addPeriod, lockMembers, membershipOn, packagePriceOn } from './memberships';
+import {
+	addPeriod,
+	lockMembers,
+	lockMembership,
+	membershipOn,
+	packagePriceOn
+} from './memberships';
 
 /** A member's own per-class rate on a date: their category's package price. */
 async function individualRate(db: Db, memberId: string, date: StudioDate) {
@@ -102,8 +116,10 @@ export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: St
 	// the one that stands: a change made at this moment either sees this visit or is seen.
 	await lockMembers(tx, [memberId]);
 	const plan = await membershipOn(tx, memberId, date);
-	if (!plan) return askForPlan(tx, memberId, date);
+	const stays = await rebillEndedPlans(tx, actor, [memberId], date, plan ? [memberId] : []);
+	if (!plan && !stays) return askForPlan(tx, memberId, date);
 	await closePlanQuestion(tx, memberId, date, 'planned');
+	if (!plan) return;
 	// Partners may be marked at the same moment: bill one of them at a time.
 	await tx
 		.select({ id: membership.id })
@@ -125,34 +141,10 @@ export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: St
 	const waived = await waivedOn(tx, memberIds, date);
 	const present = new Set(marks.map((m) => m.memberId).filter((id) => !waived.has(id)));
 
-	if (plan.kind === 'per_class') {
-		const isPair = memberIds.length > 1;
-		const rates: Record<string, number> = {};
-		for (const id of memberIds) {
-			rates[id] =
-				!isPair && plan.customRatePaise != null
-					? plan.customRatePaise
-					: await individualRate(tx, id, date);
-		}
-		const pairRatePaise = isPair
-			? (plan.customRatePaise ?? (await packagePriceOn(tx, plan.packageId, date)).perClassPaise)
-			: null;
-		const target = dayTarget({ memberIds, pairRatePaise }, rates, present);
-		const [{ billed }] = await tx
-			.select({ billed: sql<number>`coalesce(sum(${charge.amountPaise}), 0)::int` })
-			.from(charge)
-			.where(and(eq(charge.membershipId, plan.id), eq(charge.date, date), eq(charge.kind, 'day')));
-		await postCharge(tx, actor, {
-			membershipId: plan.id,
-			kind: 'day',
-			date,
-			amountPaise: target - billed
-		});
-		return;
-	}
+	if (plan.kind === 'per_class') return rebillClassDay(tx, actor, plan, date, present);
 
 	const covered = coverageOn(plan.periods, date);
-	await rebillVisit(tx, actor, plan.id, memberId, date, present.has(memberId));
+	await rebillVisit(tx, actor, plan.id, memberId, date, present.has(memberId), plan.periods);
 	if (present.has(memberId) && !covered) {
 		await tx
 			.insert(renewalReview)
@@ -177,6 +169,131 @@ export async function rebillDay(tx: Db, actor: Actor, memberId: string, date: St
 	}
 }
 
+/** Bills the gap between what a per-class plan's day should cost and what was billed. */
+async function rebillClassDay(
+	tx: Db,
+	actor: Actor,
+	plan: {
+		id: string;
+		packageId: string;
+		customRatePaise: number | null;
+		members: { memberId: string }[];
+	},
+	date: StudioDate,
+	present: Set<string>
+) {
+	const memberIds = plan.members.map((m) => m.memberId);
+	const isPair = memberIds.length > 1;
+	const rates: Record<string, number> = {};
+	for (const id of memberIds) {
+		rates[id] =
+			!isPair && plan.customRatePaise != null
+				? plan.customRatePaise
+				: await individualRate(tx, id, date);
+	}
+	const pairRatePaise = isPair
+		? (plan.customRatePaise ?? (await packagePriceOn(tx, plan.packageId, date)).perClassPaise)
+		: null;
+	const target = dayTarget({ memberIds, pairRatePaise }, rates, present);
+	await postCharge(tx, actor, {
+		membershipId: plan.id,
+		kind: 'day',
+		date,
+		amountPaise: target - (await billedForDay(tx, plan.id, date))
+	});
+}
+
+async function billedForDay(tx: Db, membershipId: string, date: StudioDate) {
+	const [{ billed }] = await tx
+		.select({ billed: sql<number>`coalesce(sum(${charge.amountPaise}), 0)::int` })
+		.from(charge)
+		.where(
+			and(eq(charge.membershipId, membershipId), eq(charge.date, date), eq(charge.kind, 'day'))
+		);
+	return billed;
+}
+
+/**
+ * A per-class plan can end on a day it already charged. That class stays on it until a new plan
+ * covers the day (`moved` are the people on one), so nobody pays for it twice and undoing the
+ * visit still takes the fee off. Answers whether anyone asked about still has a class on it.
+ */
+export async function rebillEndedPlans(
+	tx: Db,
+	actor: Actor,
+	memberIds: string[],
+	date: StudioDate,
+	moved: string[]
+) {
+	const ended = await tx
+		.selectDistinct({ id: membership.id })
+		.from(membership)
+		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
+		.where(
+			and(
+				inArray(membershipMember.memberId, memberIds),
+				eq(membership.kind, 'per_class'),
+				eq(membership.endedOn, date)
+			)
+		)
+		.orderBy(asc(membership.id));
+	let stays = false;
+	for (const { id } of ended) {
+		await tx
+			.select({ id: membership.id })
+			.from(membership)
+			.where(eq(membership.id, id))
+			.for('update');
+		// Fees a plan change took off were asked about then, and aren't brought back.
+		if (!(await billedForDay(tx, id, date))) continue;
+		const plan = (await tx.query.membership.findFirst({
+			where: eq(membership.id, id),
+			with: { members: true }
+		}))!;
+		const people = plan.members.map((m) => m.memberId);
+		const marks = await tx
+			.select({ memberId: attendance.memberId })
+			.from(attendance)
+			.where(
+				and(
+					inArray(attendance.memberId, people),
+					eq(attendance.date, date),
+					eq(attendance.status, 'present')
+				)
+			);
+		const waived = await waivedOn(tx, people, date);
+		const gone = new Set([...moved, ...(await movedOn(tx, id, people, date))]);
+		const present = new Set<string>();
+		for (const { memberId } of marks) {
+			if (waived.has(memberId) || gone.has(memberId)) continue;
+			if (await membershipOn(tx, memberId, date)) continue;
+			present.add(memberId);
+		}
+		await rebillClassDay(tx, actor, plan, date, present);
+		if (memberIds.some((m) => present.has(m))) stays = true;
+	}
+	return stays;
+}
+
+/**
+ * Who of an ended plan's people started another plan that day. Their class moved with them for
+ * good, even if that plan has ended too: it keeps its own fee.
+ */
+async function movedOn(tx: Db, membershipId: string, people: string[], date: StudioDate) {
+	const rows = await tx
+		.select({ memberId: membershipMember.memberId })
+		.from(membershipMember)
+		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+		.where(
+			and(
+				inArray(membershipMember.memberId, people),
+				eq(membership.startDate, date),
+				sql`${membership.createdAt} > (select m.created_at from membership m where m.id = ${membershipId})`
+			)
+		);
+	return rows.map((r) => r.memberId);
+}
+
 /**
  * A single class billed on an expired monthly membership (the owner's "charge this one
  * class"). Kept in line with the visit: undoing it takes the charge back, and marking it
@@ -188,7 +305,8 @@ async function rebillVisit(
 	membershipId: string,
 	memberId: string,
 	date: StudioDate,
-	present: boolean
+	present: boolean,
+	periods: Period[]
 ) {
 	const [decided] = await tx
 		.select({ id: renewalReview.id })
@@ -212,7 +330,8 @@ async function rebillVisit(
 				eq(charge.note, memberId)
 			)
 		);
-	const target = present && decided ? await individualRate(tx, memberId, date) : 0;
+	const target =
+		present && decided && !coverageOn(periods, date) ? await individualRate(tx, memberId, date) : 0;
 	await postCharge(tx, actor, {
 		membershipId,
 		kind: 'visit',
@@ -330,11 +449,7 @@ export async function resolveRenewal(
 		// Visits without a plan have their own answers: set one up, or let them go.
 		if (!asked?.membershipId) throw new RuleError('not_found');
 		// The plan before the question, in the order billing and plan changes lock them.
-		const [plan] = await tx
-			.select()
-			.from(membership)
-			.where(eq(membership.id, asked.membershipId))
-			.for('update');
+		const plan = await lockMembership(tx, asked.membershipId);
 		const [review] = await tx
 			.select()
 			.from(renewalReview)
@@ -355,7 +470,17 @@ export async function resolveRenewal(
 		if (answer.decision === 'renew_from_expiry') {
 			// The paid month just before the visit, even if later months were added since.
 			const before = periods.filter((p) => p.to <= review.date).at(-1) ?? periods[0];
-			const to = nextRenewal(plan.anchorDate!, before.to);
+			const restarts = await tx
+				.select({ date: renewalReview.date })
+				.from(renewalReview)
+				.where(and(eq(renewalReview.membershipId, plan.id), eq(renewalReview.decision, 'restart')));
+			const anchor = renewalAnchor(
+				periods,
+				before.to,
+				plan.anchorDate!,
+				new Set(restarts.map((r) => r.date))
+			);
+			const to = nextRenewal(anchor, before.to);
 			// Renewing from expiry must reach the visit; a longer gap is a lapse, so restart instead.
 			if (to <= review.date) throw new RuleError('lapse_too_long', 'decision');
 			if (overlapsAny(periods, { from: before.to, to })) {
@@ -365,57 +490,46 @@ export async function resolveRenewal(
 				membershipId: plan.id,
 				packageId: plan.packageId,
 				customRatePaise: plan.customRatePaise,
-				anchor: plan.anchorDate!,
-				from: before.to
+				anchor,
+				from: before.to,
+				decision: answer.decision,
+				reason
 			});
 		} else if (answer.decision === 'restart') {
 			if (overlapsAny(periods, { from: review.date, to: nextRenewal(review.date, review.date) })) {
 				throw new RuleError('overlaps_paid_month', 'decision');
 			}
-			await tx
-				.update(membership)
-				.set({ anchorDate: review.date })
-				.where(eq(membership.id, plan.id));
+			if (periods.every((p) => p.to <= review.date)) {
+				await tx
+					.update(membership)
+					.set({ anchorDate: review.date })
+					.where(eq(membership.id, plan.id));
+			}
 			await addPeriod(tx, actor, {
 				membershipId: plan.id,
 				packageId: plan.packageId,
 				customRatePaise: plan.customRatePaise,
 				anchor: review.date,
-				from: review.date
+				from: review.date,
+				decision: answer.decision,
+				reason
 			});
 		}
 
-		const decided = {
-			status: 'resolved' as const,
-			decidedBy: actor.userId,
-			decidedAt: new Date(),
-			reason
-		};
-		await tx
-			.update(renewalReview)
-			.set({ ...decided, decision: answer.decision })
-			.where(eq(renewalReview.id, reviewId));
-		if (answer.decision === 'charge_once') {
-			await rebillVisit(tx, actor, plan.id, review.memberId, review.date, true);
-		}
-
-		// A renewal also answers any other open visits the new month now covers.
-		if (answer.decision === 'renew_from_expiry' || answer.decision === 'restart') {
-			const nowPaid = await tx
-				.select()
-				.from(membershipPeriod)
-				.where(eq(membershipPeriod.membershipId, plan.id));
-			const others = await tx
-				.select()
-				.from(renewalReview)
-				.where(and(eq(renewalReview.membershipId, plan.id), eq(renewalReview.status, 'open')));
-			for (const other of others) {
-				if (coverageOn(nowPaid, other.date)) {
-					await tx
-						.update(renewalReview)
-						.set({ ...decided, decision: answer.decision })
-						.where(eq(renewalReview.id, other.id));
-				}
+		// Adding a month already answered all the visits it covers.
+		if (!renews) {
+			await tx
+				.update(renewalReview)
+				.set({
+					status: 'resolved',
+					decision: answer.decision,
+					decidedBy: actor.userId,
+					decidedAt: new Date(),
+					reason
+				})
+				.where(eq(renewalReview.id, reviewId));
+			if (answer.decision === 'charge_once') {
+				await rebillVisit(tx, actor, plan.id, review.memberId, review.date, true, periods);
 			}
 		}
 		await audit(tx, actor, {

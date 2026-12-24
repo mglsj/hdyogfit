@@ -27,6 +27,7 @@
 
 <PageHeader
 	title={m.home_greeting({ name: data.displayName })}
+	tabTitle={m.nav_home()}
 	eyebrow={formatDate(studioToday(), { weekday: 'long', year: undefined })}
 />
 

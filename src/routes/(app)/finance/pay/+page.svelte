@@ -10,4 +10,5 @@
 </script>
 
 <PageHeader title={m.pay_title()} back={party ? '/finance/pay' : '/finance'} />
-<FinancePayContent {party} />
+<!-- Amounts typed for one payer must never carry over to another. -->
+{#key party}<FinancePayContent {party} />{/key}

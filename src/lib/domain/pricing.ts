@@ -27,8 +27,10 @@ export function formatRupees(paise: number): string {
 
 /** Parses what a person types ("1,400", "20.5") into paise, or null if it is not a valid amount. */
 export function rupeesToPaise(input: string): number | null {
-	const cleaned = input.replace(/[₹,\s]/g, '');
-	if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
-	const [whole, fraction = ''] = cleaned.split('.');
-	return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+	const amount = input.trim().replace(/^₹\s*/, '');
+	const valid = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/;
+	if (!valid.test(amount)) return null;
+	const [whole, fraction = ''] = amount.replaceAll(',', '').split('.');
+	const paise = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+	return paise <= 2147483647 ? paise : null;
 }

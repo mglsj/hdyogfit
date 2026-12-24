@@ -38,6 +38,46 @@ test('an owner records a cash and UPI payment and downloads its receipt PDF', as
 	await expect(page.getByText('₹1,000').first()).toBeVisible();
 });
 
+test('a payment whose answer was lost is saved once, with the amount first sent', async ({
+	page
+}, info) => {
+	const name = `Lost Leela ${info.project.name}`;
+	const memberId = await addMember(name, 'Morning');
+	await signIn(page, 'owner');
+	await page.goto(`/finance/pay?party=member:${memberId}`);
+	await page.getByLabel('Cash (₹)').fill('1,50');
+	await expect(page.getByRole('button', { name: /^Save/ })).toBeDisabled();
+	await page.getByLabel('Cash (₹)').fill('500');
+
+	// The studio saves it, but the phone never hears back.
+	let lost = 0;
+	await page.route('**/_app/remote/**', async (route) => {
+		if (lost || route.request().method() !== 'POST') return route.fallback();
+		lost++;
+		await route.fetch();
+		await route.abort();
+	});
+	await page.getByRole('button', { name: 'Save ₹500' }).click();
+	await expect.poll(() => lost).toBe(1);
+
+	await page.getByLabel('Cash (₹)').fill('800');
+	await page.getByRole('button', { name: 'Save ₹800' }).click();
+	await expect(page.getByText(/first try was saved with the earlier details/)).toBeVisible();
+	await page.goto(`/finance/payer/member:${memberId}`);
+	await expect(page.getByText('₹500').first()).toBeVisible();
+	await expect(page.getByText('₹800')).toHaveCount(0);
+});
+
+test('an owner puts cash in the bank', async ({ page }) => {
+	await signIn(page, 'owner');
+	await page.goto('/finance/money');
+	await page.getByRole('radio', { name: /Cash put in the bank|Deposit/i }).check();
+	await page.getByLabel(/Amount/).fill('250');
+	await page.getByRole('button', { name: /^Save/ }).click();
+	await expect(page).toHaveURL(/\/finance(\?.*)?$/);
+	await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+
 test('an owner corrects a payment that was entered wrong', async ({ page }, info) => {
 	const name = `Wrong Wasim ${info.project.name}`;
 	const memberId = await addMember(name, 'Morning');

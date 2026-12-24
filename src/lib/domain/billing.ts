@@ -29,17 +29,33 @@ export function nextRenewal(anchor: StudioDate, from: StudioDate): StudioDate {
 	}
 }
 
+/**
+ * Periods are oldest first. Only the latest run has a stored anchor; an older one goes back to
+ * the first month that followed a gap, or that an owner restarted (`restarts` are those days).
+ */
+export function renewalAnchor(
+	periods: readonly Period[],
+	expiry: StudioDate,
+	latest: StudioDate,
+	restarts: ReadonlySet<StudioDate> = new Set()
+) {
+	let i = periods.findIndex((p) => p.to === expiry);
+	if (i < 0 || i === periods.length - 1) return latest;
+	while (i > 0 && periods[i - 1].to === periods[i].from && !restarts.has(periods[i].from)) i--;
+	return periods[i].from;
+}
+
 /** The paid period that covers a date, if any. Gaps between periods are lapses. */
 export function coverageOn(periods: readonly Period[], date: StudioDate): Period | undefined {
 	return periods.find((p) => p.from <= date && date < p.to);
 }
 
-/** Whole days from one studio date to another. */
 /** True when a proposed period shares any day with one already paid. */
 export function overlapsAny(periods: readonly Period[], proposed: Period): boolean {
 	return periods.some((p) => p.from < proposed.to && proposed.from < p.to);
 }
 
+/** Whole days from one studio date to another. */
 export function daysBetween(from: StudioDate, to: StudioDate): number {
 	return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 }
