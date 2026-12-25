@@ -16,7 +16,8 @@ export function billLabel(b: BillLike) {
 }
 
 /** "1 Dec, 3 Dec and 4 more days": enough to recognise the visits without a wall of dates. */
-export function dayList(dates: StudioDate[]) {
+export function dayList(dates: StudioDate[], all = false) {
+	if (all) return dates.map(short).join(', ');
 	const shown = dates.slice(0, 3).map(short).join(', ');
 	return dates.length > 3 ? `${shown} ${m.home_more_days({ count: dates.length - 3 })}` : shown;
 }

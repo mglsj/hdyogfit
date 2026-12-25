@@ -1,3 +1,4 @@
+import { forgetPages } from './pages';
 import { phoneStore, removeCopies } from './queue';
 
 const active = 'hyf:active-user';
@@ -11,11 +12,7 @@ function forgetCopies(keep?: string) {
 		const match = /^hyf:([^:]+):(?:roster:|last-sync$|queue:ack$)/.exec(key);
 		return !!match && match[1] !== keep;
 	});
-	try {
-		void globalThis.caches?.delete('pages').catch(() => {});
-	} catch {
-		// Private browsing can block the cache too.
-	}
+	forgetPages();
 }
 
 export function clearDevice() {

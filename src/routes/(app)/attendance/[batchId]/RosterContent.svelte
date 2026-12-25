@@ -12,9 +12,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { canReadCopy } from '#lib/attendance/device.ts';
+	import { keepPage } from '#lib/attendance/pages.ts';
 	import { phoneStore, readCache, rosterKey, writeCache } from '#lib/attendance/queue.ts';
 	import { applyOutcomes, forgetDeniedRoster } from '#lib/attendance/roster.ts';
-	import { studioToday } from '#lib/domain/calendar.ts';
 	import { formatTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
@@ -30,10 +30,18 @@
 		data,
 		params,
 		day,
+		today,
+		moved,
+		onday,
 		onname
 	}: PageProps & {
 		/** An earlier day being corrected; left out for today. */
 		day: string | undefined;
+		today: string;
+		/** Midnight passed on this screen: ask for the new day by date, not for the old answer again. */
+		moved: boolean;
+		/** The list turned out to be for another day than this screen shows. */
+		onday: (date: string) => void;
 		/** Tells the page which class this is, once known. */
 		onname: (name: string) => void;
 	} = $props();
@@ -41,9 +49,10 @@
 	// The roster is fetched in the browser only, so the page itself holds no member data
 	// and can be kept for opening offline.
 	const sync = $derived(attendanceSync(data.userId));
-	const today = studioToday();
 
-	const query = $derived(getRoster({ batchId: params.batchId, date: day }));
+	const query = $derived(
+		getRoster({ batchId: params.batchId, date: day ?? (moved ? today : undefined) })
+	);
 	const result = $derived(await readRoster(query, params.batchId, day, getAbortSignal()));
 	let roster = $derived(result.roster);
 	const fromCopy = $derived(result.fromCopy);
@@ -104,18 +113,6 @@
 	}
 
 	/**
-	 * Opening a class from the list is an in-app navigation the service worker never sees,
-	 * so store this page (which holds no member data) for opening offline later.
-	 */
-	function keepPageForOffline() {
-		void globalThis.caches
-			?.open('pages')
-			// Not location: during an in-app navigation it can still show the previous page.
-			.then((cache) => cache.add(`/attendance/${params.batchId}`))
-			.catch(() => {});
-	}
-
-	/**
 	 * Fetches the roster again and shows it. Refreshing the query alone doesn't redraw
 	 * this page: the roster is read through readRoster, which merges pending ticks.
 	 */
@@ -141,8 +138,17 @@
 		if (roster) onname(roster.session.batchName);
 	});
 
+	// Around midnight the phone's clock and the server can disagree about which day it is: a tick must never land on another day than the one shown.
+	$effect(() => {
+		if (!roster || day || fromCopy) return;
+		const { date } = roster.session;
+		// Once moved, the day was asked for by date; the old list can still be here for a moment.
+		if (date > today || (date < today && !moved)) onday(date);
+	});
+
 	onMount(() => {
-		if (roster && !fromCopy) keepPageForOffline();
+		// Not location: during an in-app navigation it can still show the previous page.
+		if (roster && !fromCopy) void keepPage(`/attendance/${params.batchId}`);
 		const unsubscribe = sync.onSynced((marks, outcomes) => {
 			if (!roster || !marks.some((q) => q.sessionId === roster?.session.id)) return;
 			const { entries, refresh } = applyOutcomes(

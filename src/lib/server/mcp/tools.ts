@@ -24,6 +24,7 @@ import {
 } from '../services/members';
 import { listPackages } from '../services/packages';
 import {
+	PayerUnclearError,
 	partyOfMember,
 	payersWithDues,
 	payerSummary,
@@ -100,6 +101,8 @@ function ruleText(code: string) {
 
 /** What went wrong, in words Claude can act on. Anything unexpected stays in the server's log. */
 function explain(error: unknown) {
+	if (error instanceof PayerUnclearError)
+		return `${ruleText(error.code)} ${JSON.stringify(error.payers)}`;
 	if (error instanceof RuleError)
 		return ruleText(error.code) + (error.field ? ` (${error.field})` : '');
 	if (error instanceof ForbiddenError) return 'This key may not do that.';
@@ -325,13 +328,17 @@ export function registerTools(server: McpServer, context: ToolContext) {
 		);
 		change(
 			'record_payment',
-			'Records fees received from a member or their family and makes the receipt. The oldest bills are settled first.',
+			'Records fees received from a member or their family and makes the receipt. The oldest bills are settled first. If another family pays for the member’s plan, nothing is saved until you say whose money it is: ask the person, never guess.',
 			{
 				requestId,
 				memberId: id,
 				receivedOn: day,
 				cash: rupees.default(0),
 				upi: rupees.default(0),
+				payer: z
+					.string()
+					.optional()
+					.describe('Only after being asked which family paid: one of the payers offered'),
 				note: z.string().optional()
 			},
 			async (input) => {
@@ -339,6 +346,7 @@ export function registerTools(server: McpServer, context: ToolContext) {
 				return recordMemberPayment(database, actor, {
 					opId: input.requestId,
 					memberId: input.memberId,
+					payer: input.payer,
 					receivedOn: input.receivedOn,
 					cashPaise: paise(input.cash),
 					upiPaise: paise(input.upi),

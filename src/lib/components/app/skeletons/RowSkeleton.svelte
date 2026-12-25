@@ -36,6 +36,6 @@
 			{#if note}<Skeleton class="my-1 h-4 w-36 max-w-full" />{/if}
 		</Item.Content>
 		{#if amount}<Skeleton class="h-5 w-16" />{/if}
-		{#if action}<Skeleton class="size-10" />{/if}
+		{#if action}<Skeleton class="size-11" />{/if}
 	</Item.Root>
 {/each}

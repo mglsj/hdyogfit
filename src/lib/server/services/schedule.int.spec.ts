@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditEvent, periodLock } from '../db/schema';
+import { auditEvent, classSession, periodLock } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import {
 	addCalendarException,
@@ -11,6 +11,7 @@ import {
 	moveClass,
 	removeCalendarException,
 	setBatchSchedule,
+	updateBatch,
 	type MoveInput
 } from './schedule';
 import { applyMarks, attendanceMonth, closeSession, openRoster } from './attendance';
@@ -139,6 +140,30 @@ describe('schedule service: timetable history', () => {
 		await expect(
 			setBatchSchedule(database, owner, change(crypto.randomUUID(), '2026-07-01'), '2026-06-01')
 		).rejects.toEqual(new RuleError('not_found'));
+	});
+
+	it('stops counting absences of a class the new timetable drops', async () => {
+		const { id } = await createBatch(database, owner, morningInput);
+		const { session } = await openRoster(database, owner, id, '2026-06-04');
+		await setBatchSchedule(database, owner, change(id, '2026-06-04'), '2026-06-04');
+		const [kept] = await database.db
+			.select()
+			.from(classSession)
+			.where(eq(classSession.id, session.id));
+		expect(kept.status).toBe('cancelled');
+	});
+
+	it('won’t end a batch inside a locked month', async () => {
+		const { id } = await createBatch(database, owner, morningInput);
+		await database.db.insert(periodLock).values({ month: '2026-06', lockedBy: owner.userId });
+		const { name, capacity, eligibility, instructorUserId } = morningInput;
+		const input = { name, capacity, eligibility, instructorUserId };
+		await expect(
+			updateBatch(database, owner, id, { ...input, activeUntil: '2026-05-20' }, '2026-07-01')
+		).rejects.toEqual(new RuleError('month_locked'));
+		// Other details can still be changed.
+		await updateBatch(database, owner, id, { ...input, activeUntil: null }, '2026-07-01');
+		await updateBatch(database, owner, id, { ...input, activeUntil: '2026-07-20' }, '2026-07-01');
 	});
 
 	it('records the reason for a timing change', async () => {
@@ -424,7 +449,7 @@ describe('schedule service: timetable history', () => {
 				expect(await absences()).toBe(0);
 			});
 
-			it('leaves a locked month as it was when a holiday in it is lifted', async () => {
+			it('can’t lift a holiday in a locked month, or add one', async () => {
 				await undoneTick(SATURDAY);
 				const holiday = await addCalendarException(database, owner, {
 					date: SATURDAY,
@@ -435,7 +460,15 @@ describe('schedule service: timetable history', () => {
 				await openRoster(database, owner, batchId, SATURDAY);
 				expect(await absences()).toBe(0);
 				await database.db.insert(periodLock).values({ month: '2026-06', lockedBy: owner.userId });
-				await removeCalendarException(database, owner, holiday.id);
+				const locked = new RuleError('month_locked');
+				await expect(removeCalendarException(database, owner, holiday.id)).rejects.toEqual(locked);
+				const another = {
+					date: '2026-06-29',
+					batchId: null,
+					kind: 'holiday' as const,
+					reason: null
+				};
+				await expect(addCalendarException(database, owner, another)).rejects.toEqual(locked);
 				await openRoster(database, owner, batchId, SATURDAY);
 				expect(await absences()).toBe(0);
 			});

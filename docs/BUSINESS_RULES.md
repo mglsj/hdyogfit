@@ -18,7 +18,7 @@ Prevent overlapping pairs. One attendee incurs their individual rate. When both 
 
 ## Coming without a plan
 
-Nothing is charged to someone who has no plan on the day they come. The visit is recorded and an owner is asked to set up a plan or let the visits go with a reason. Setting up a plan applies it to the classes they already attended from its start date. Undoing the visit withdraws the question.
+Nothing is charged to someone who has no plan on the day they come. The visit is recorded and an owner is asked to set up a plan or let the visits go with a reason. Setting up a plan applies it to the classes they already attended from its start date. Undoing the visit withdraws the question. Letting visits go covers only the days shown to the owner, and is refused if one of them is in a locked month.
 
 ## Changing a plan
 
@@ -28,7 +28,7 @@ A class already charged on the day a per-class plan ends stays charged, until a 
 
 Ending a plan keeps any paid months. Repeating the same end has no effect. To change a plan before its scheduled end, use Change Plan.
 
-An owner can change a recorded plan from any date in an open month. From that date the old plan's class fees come off, with every monthly fee whose month runs past it, and the new plan applies, including to classes already attended. Earlier fees stay. Money already paid on fees that come off becomes advance and settles the new plan's bills. The owner sees what will come off before saving. Classes only the removed month had covered are asked about. A replaced plan can't be renewed: those classes are charged singly or let go. A visit an owner let go stays free under any later plan.
+An owner can change a recorded plan from any date in an open month. From that date the old plan's class fees come off, with every monthly fee whose month runs past it, and the new plan applies, including to classes already attended. Earlier fees stay. Money already paid on fees that come off becomes advance and settles the new plan's bills. The owner sees what will come off before saving. If that has changed by the time they save, nothing is saved and the new amounts are shown. Classes only the removed month had covered are asked about. A replaced plan can't be renewed: those classes are charged singly or let go. A visit an owner let go stays free under any later plan.
 
 ## Correcting a payment
 
@@ -47,3 +47,5 @@ When a month covers a class already charged on its own, take that fee off for ea
 If a sibling leaves, existing coverage stays until renewal unless an owner changes the plan from an earlier date. Record the change once for both members. Never infer a renewal from a blank spreadsheet cell.
 
 An owner can hold one class of a batch on another day. The old day shows no class and the new day an extra one, at the usual time unless changed. Refuse a day the batch already has a class, and a class whose attendance was taken (it was finished, or someone is marked present). Removing the change undoes both days, unless attendance was taken on the new one. A day that holds a moved class can't become a holiday until the move is removed.
+
+A holiday or cancelled class stops counting absences as soon as it is added, and counts them again when it is removed. Finished classes keep their attendance. Nobody can be marked present before the day they joined, and nobody can be marked on a day still to come.

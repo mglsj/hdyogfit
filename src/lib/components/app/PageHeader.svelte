@@ -65,7 +65,7 @@
 			variant="ghost"
 			size="icon-lg"
 			aria-label={m.back()}
-			class="-ml-2 md:ml-0"
+			class="-ml-2 size-11 md:ml-0"
 		>
 			<ChevronLeft aria-hidden="true" class="size-6" />
 		</Button>

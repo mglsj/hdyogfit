@@ -8,7 +8,7 @@ Target ₹0–500/month excluding domain. Benchmark cold starts, Worker CPU, dat
 
 ## Safety on the live site
 
-Pages may run only the app's own scripts and can't be shown inside another site (`csp` in `vite.config.ts`, the rest in `src/lib/server/security-headers.ts`). Signed-in pages are never stored by the browser; the service worker keeps only the attendance screens, which hold no member data.
+Pages may run only the app's own scripts and can't be shown inside another site (`csp` in `vite.config.ts`, the rest in `src/lib/server/security-headers.ts`). Signed-in pages are never stored by the browser; the service worker keeps only the attendance screens, which hold no member data (see `OFFLINE_SYNC.md`). The Worker runs next to the database (`placement` in `cloudflare.config.ts`).
 
 Unexpected errors go to Cloudflare's log for the Worker through `logError` (`src/lib/server/error-log.ts`). It writes the kind of error, the Postgres code and where in the code it happened, never the message of a failed query, because that holds the details being saved. Use it instead of `console.error`.
 

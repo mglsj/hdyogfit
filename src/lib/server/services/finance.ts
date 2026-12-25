@@ -17,6 +17,7 @@ import { audit } from './audit';
 import { authorize, RuleError } from './errors';
 import {
 	assertOpen,
+	holdMonth,
 	ensureOwnerAccounts,
 	lockOperation,
 	postJournal,
@@ -30,6 +31,8 @@ export async function lockMonth(database: Database, actor: Actor, month: string)
 	authorize(actor, 'billing.manage');
 	if (!MONTH.test(month)) throw new RuleError('invalid_month', 'month');
 	await database.transaction(async (tx) => {
+		// Waits for whatever is being saved in this month, so its totals are final.
+		await holdMonth(tx, month, 'lock');
 		const [created] = await tx
 			.insert(periodLock)
 			.values({ month, lockedBy: actor.userId })
@@ -45,6 +48,7 @@ export async function reopenMonth(database: Database, actor: Actor, month: strin
 	authorize(actor, 'billing.manage');
 	if (!reason.trim()) throw new RuleError('reason_required', 'reason');
 	await database.transaction(async (tx) => {
+		await holdMonth(tx, month, 'lock');
 		const removed = await tx.delete(periodLock).where(eq(periodLock.month, month)).returning();
 		if (!removed.length) throw new RuleError('month_not_locked');
 		await audit(tx, actor, {

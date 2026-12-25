@@ -15,15 +15,27 @@
 </script>
 
 <div class="flex items-center justify-between gap-2 rounded-xl border bg-card p-1">
-	<Button variant="ghost" size="icon-lg" href={href(shift(-1))} aria-label={m.report_prev_year()}>
+	<Button
+		variant="ghost"
+		size="icon-lg"
+		class="size-11"
+		href={href(shift(-1))}
+		aria-label={m.report_prev_year()}
+	>
 		<ChevronLeft aria-hidden="true" class="size-6" />
 	</Button>
 	<span class="text-lg font-semibold">{m.report_year({ fy })}</span>
 	{#if fy < current}
-		<Button variant="ghost" size="icon-lg" href={href(shift(1))} aria-label={m.report_next_year()}>
+		<Button
+			variant="ghost"
+			size="icon-lg"
+			class="size-11"
+			href={href(shift(1))}
+			aria-label={m.report_next_year()}
+		>
 			<ChevronRight aria-hidden="true" class="size-6" />
 		</Button>
 	{:else}
-		<span class="size-10"></span>
+		<span class="size-11"></span>
 	{/if}
 </div>

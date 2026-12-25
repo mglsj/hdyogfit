@@ -78,6 +78,7 @@
 					<Button
 						variant="destructive"
 						size="icon-lg"
+						class="size-11"
 						aria-label="{m.keys_remove()}: {key.name}"
 						onclick={() => (removing = key)}
 					>

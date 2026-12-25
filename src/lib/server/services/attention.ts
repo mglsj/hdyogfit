@@ -213,6 +213,12 @@ export async function resolveAttendanceReview(
 
 		if (decision === 'apply') {
 			await assertClassHeld(tx, review.sessionId);
+			const [person] = await tx
+				.select({ joiningDate: member.joiningDate })
+				.from(member)
+				.where(eq(member.id, review.memberId));
+			if (review.intended === 'present' && review.date < person.joiningDate)
+				throw new RuleError('before_joining');
 			const [current] = await tx
 				.select()
 				.from(attendance)

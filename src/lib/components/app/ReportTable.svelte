@@ -81,7 +81,7 @@
 						<Button
 							variant="link"
 							type="button"
-							class="inline-flex min-h-12 items-center gap-1 px-0 text-base underline-offset-4 hover:underline"
+							class="inline-flex min-h-12 min-w-11 items-center gap-1 px-0 text-base underline-offset-4 hover:underline"
 							aria-label={m.report_sort({ column: column.label })}
 							onclick={() => sortBy(column.key)}
 						>

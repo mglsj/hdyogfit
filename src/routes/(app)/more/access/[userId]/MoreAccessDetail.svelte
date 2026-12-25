@@ -58,6 +58,7 @@
 						<Button
 							variant="destructive"
 							size="icon-lg"
+							class="size-11"
 							aria-label={m.remove()}
 							disabled={busy}
 							onclick={() =>

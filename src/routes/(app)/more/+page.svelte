@@ -16,7 +16,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { beforeSignOut } from '#lib/components/app/sign-out.ts';
+	import { signOut } from '#lib/components/app/sign-out.ts';
 	import type { PageProps } from '../$types';
 
 	let { data }: PageProps = $props();
@@ -102,12 +102,7 @@
 	{/each}
 </div>
 
-<form
-	method="POST"
-	action="/logout"
-	class="mt-8"
-	onsubmit={(event) => beforeSignOut(event, data.userId)}
->
+<form method="POST" action="/logout" class="mt-8" onsubmit={(event) => signOut(event, data.userId)}>
 	<Button type="submit" variant="destructive" size="xl" class="w-full">
 		<LogOut aria-hidden="true" data-icon="inline-start" />
 		{m.sign_out()}

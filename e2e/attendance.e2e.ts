@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { and, eq } from 'drizzle-orm';
-import { attendance, charge, membershipMember } from '../src/lib/server/db/schema';
+import { attendance, charge, classSession, membershipMember } from '../src/lib/server/db/schema';
+import { studioToday } from '../src/lib/domain/calendar';
+import { addDays } from '../src/lib/format';
 import { addMember, e2eDatabase, givePerClassPlan, isStudioSunday, signIn } from './fixtures';
 
 test.skip(isStudioSunday(), 'The seeded batches have no class on Sundays.');
@@ -10,6 +12,13 @@ async function openMorning(page: Page) {
 	await page.getByRole('link', { name: /Morning/ }).click();
 	await expect(page.getByRole('heading', { name: 'Morning' })).toBeVisible();
 }
+
+/** Whether this phone can open the page without signal. */
+const kept = (page: Page, path: string) =>
+	page.evaluate(async (path) => {
+		await navigator.serviceWorker.ready;
+		return !!(await caches.match(path, { ignoreVary: true }));
+	}, path);
 
 const tick = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(name) });
 
@@ -155,7 +164,114 @@ test('a class opened from the list still opens after a reload without signal', a
 	await expect(page.getByRole('heading', { name: 'Morning' })).toBeVisible();
 	await expect(page.getByText('No internet. Showing the list saved on this phone.')).toBeVisible();
 	await expect(tick(page, 'Meera Mehta')).toBeVisible();
+
+	// The installed app opens at the home page: without signal that is attendance.
+	await expect.poll(() => kept(page, '/attendance')).toBe(true);
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/attendance$/);
+	await expect(page.getByRole('link', { name: /Morning/ })).toBeVisible();
+
+	// Nothing else is kept on the phone, so other pages say why they can't open.
+	await page.goto('/finance');
+	await expect(page.getByRole('heading', { name: /No internet/ })).toBeVisible();
+	await page.getByRole('link', { name: /Take attendance/ }).click();
+	await expect(page.getByRole('link', { name: /Morning/ })).toBeVisible();
+	await page.goto('/finance');
 	await context.setOffline(false);
+	await page.getByRole('link', { name: /Try again/ }).click();
+	await expect(page.getByRole('heading', { name: 'Finance' })).toBeVisible();
+});
+
+test('pages kept by one version of the app survive an update that this phone lacks', async ({
+	page,
+	context
+}) => {
+	await signIn(page, 'owner');
+	await openMorning(page);
+	const path = new URL(page.url()).pathname;
+	await expect.poll(() => kept(page, path)).toBe(true);
+
+	// The server now sends pages that name files only the new version has.
+	const classPage = (url: URL) => url.pathname === path;
+	await context.route(classPage, (route) =>
+		route.fulfill({
+			contentType: 'text/html',
+			body: '<script src="/_app/immutable/entry/start.NEW.js"></script>New version'
+		})
+	);
+	await page.goto(path);
+	await expect(page.getByText('New version')).toBeVisible();
+	await expect
+		.poll(() => page.evaluate(async () => (await caches.keys()).includes('pages-next')))
+		.toBe(true);
+	await context.unroute(classPage);
+
+	await context.setOffline(true);
+	await page.goto(path);
+	await expect(page.getByRole('heading', { name: 'Morning' })).toBeVisible();
+	await expect(tick(page, 'Meera Mehta')).toBeVisible();
+	await context.setOffline(false);
+});
+
+test('a phone whose clock is already on tomorrow still shows today', async ({ page }, info) => {
+	const name = `Early Esha ${info.project.name}`;
+	await addMember(name, 'Morning');
+	const today = studioToday();
+	await page.clock.install({ time: new Date(`${addDays(today, 1)}T00:00:20+05:30`) });
+	await signIn(page, 'owner');
+	await openMorning(page);
+	await expect(tick(page, name)).toBeVisible();
+	await expect(page.getByLabel('Day', { exact: true })).toHaveValue(today);
+	await expect(page.getByText(/past midnight/)).toBeHidden();
+});
+
+test('a list left open past midnight moves to the new day', async ({ page, context }, info) => {
+	const name = `Midnight Mira ${info.project.name}`;
+	await addMember(name, 'Morning');
+	const today = studioToday();
+	const yesterday = addDays(today, -1);
+	const oldClass = crypto.randomUUID();
+	let midnight = false;
+	// Until midnight the server still answers with yesterday's class.
+	await context.route('**/getRoster*', async (route) => {
+		if (midnight) return route.fallback();
+		const response = await route.fetch();
+		const [batch] = new URL(page.url()).pathname.split('/').slice(-1);
+		const [{ id }] = await (
+			await e2eDatabase()
+		).db
+			.select({ id: classSession.id })
+			.from(classSession)
+			.where(and(eq(classSession.batchId, batch), eq(classSession.date, today)));
+		const body = (await response.text()).replaceAll(today, yesterday).replaceAll(id, oldClass);
+		await route.fulfill({ response, body });
+	});
+	// Nothing is sent, so the queue shows which class and day each tick is for.
+	await context.route('**/syncMarks*', (route) => route.abort());
+	await page.clock.install({ time: new Date(`${yesterday}T23:58:00+05:30`) });
+	await signIn(page, 'owner');
+	await openMorning(page);
+	const queued = () =>
+		page.evaluate(() =>
+			Object.keys(localStorage)
+				.filter((key) => /:queue$/.test(key))
+				.flatMap((key) => JSON.parse(localStorage.getItem(key)!) as Record<string, string>[])
+				.map((q) => [q.date, q.sessionId])
+		);
+	await tick(page, name).click();
+	await expect.poll(queued).toEqual([[yesterday, oldClass]]);
+	await expect(page.getByText(/past midnight/)).toBeHidden();
+
+	midnight = true;
+	await page.clock.runFor('04:00');
+	await expect(page.getByText(/past midnight/)).toBeVisible();
+	await expect(tick(page, name)).toHaveAttribute('aria-pressed', 'false');
+	await tick(page, name).click();
+	await expect.poll(async () => (await queued()).length).toBe(2);
+	const [first, second] = await queued();
+	expect(first).toEqual([yesterday, oldClass]);
+	expect(second[0]).toBe(today);
+	expect(second[1]).not.toBe(oldClass);
 });
 
 test('an owner fixes a day on a member’s attendance calendar', async ({ page }, info) => {

@@ -20,13 +20,14 @@ import { can, type Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { rebillDay } from './billing';
 import { authorize, ForbiddenError, RuleError } from './errors';
-import { assertOpen, isLocked } from './ledger';
+import { assertOpen, isLocked, lockedForSave } from './ledger';
 import { runningOn } from './memberships';
 import {
 	classesOn,
 	classesOnDates,
 	classLookup,
 	lockTimetable,
+	reconcile,
 	type StudioClass
 } from './schedule';
 
@@ -85,36 +86,20 @@ async function getSession(db: Db, sessionId: string) {
 	return found ?? null;
 }
 
-type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
-
 /**
- * Keeps a class session in step with the calendar: a holiday or cancellation declared after
- * the roster was opened cancels it, lifting one reopens it, and a new time reaches it.
+ * Reads a class while holding its batch's days (see lockTimetable): what was read before the
+ * hold may have changed while waiting for it.
  */
-async function reconcile(db: Db, session: Session): Promise<Session['status']> {
-	if (session.status === 'closed') return 'closed';
-	const planned = (await classesOn(db, session.date)).find((c) => c.batchId === session.batchId);
-	const status = !planned || planned.status === 'cancelled' ? 'cancelled' : 'open';
-	// Whether a class was held decides if its absences count, which is settled in a locked month.
-	if (status !== session.status && (await isLocked(db, session.date))) return session.status;
-	const { startTime, endTime } = planned ?? session;
-	if (status !== session.status || startTime !== session.startTime || endTime !== session.endTime) {
-		// Someone may have finished the class since it was read; that stands.
-		const [updated] = await db
-			.update(classSession)
-			.set({ status, startTime, endTime })
-			.where(and(eq(classSession.id, session.id), ne(classSession.status, 'closed')))
-			.returning({ id: classSession.id });
-		if (!updated) return 'closed';
-	}
-	return status;
+async function holdSession(tx: Db, sessionId: string, reason: 'mark' | 'change') {
+	const session = await getSession(tx, sessionId);
+	if (session) await lockTimetable(tx, session.batchId, reason);
+	return session && (await getSession(tx, sessionId));
 }
 
 /** Refuses to go on if this class isn't held after all, and keeps it so until the end of `tx`. */
 export async function assertClassHeld(tx: Db, sessionId: string) {
-	const session = await getSession(tx, sessionId);
+	const session = await holdSession(tx, sessionId, 'mark');
 	if (!session) throw new RuleError('not_found');
-	await lockTimetable(tx, session.batchId, 'mark');
 	if ((await reconcile(tx, session)) === 'cancelled') throw new RuleError('class_cancelled');
 }
 
@@ -137,7 +122,13 @@ export async function openRoster(
 	date: StudioDate
 ) {
 	await authorizeClass(database.db, actor, batchId, date);
-	const session = await ensureSession(database.db, batchId, date);
+	const session =
+		(await settledSession(database.db, batchId, date)) ??
+		(await database.transaction(async (tx) => {
+			// Held, so a calendar change or a month being locked can't slip in halfway.
+			await lockTimetable(tx, batchId, 'mark');
+			return ensureSession(tx, batchId, date);
+		}));
 	const sessionId = session.id;
 
 	const marksHere = await database.db
@@ -340,6 +331,24 @@ export async function classesWithMarking(db: Db, date: StudioDate) {
 	}));
 }
 
+/** The class session as it is, when opening it has nothing to create or bring up to date. */
+async function settledSession(db: Db, batchId: string, date: StudioDate) {
+	const [found] = await db
+		.select({ id: classSession.id })
+		.from(classSession)
+		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
+	if (!found) return null;
+	const session = await getSession(db, found.id);
+	if (!session || session.status === 'closed') return session;
+	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
+	const same =
+		planned &&
+		(planned.status === 'cancelled') === (session.status === 'cancelled') &&
+		planned.startTime === session.startTime &&
+		planned.endTime === session.endTime;
+	return same ? session : null;
+}
+
 /** The class session for a batch on a date, created on first use and kept in step with the calendar. */
 async function ensureSession(db: Db, batchId: string, date: StudioDate) {
 	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
@@ -452,6 +461,7 @@ export async function findVisitors(
 				// Correcting a past day, an owner may also add someone who has stopped coming since.
 				or(and(eq(member.status, 'active'), ne(member.defaultBatchId, session.batchId)), left),
 				ilike(member.fullName, `%${text}%`),
+				lte(member.joiningDate, session.date),
 				session.eligibility === 'all' ? undefined : eq(member.category, session.eligibility)
 			)
 		)
@@ -502,7 +512,7 @@ async function applyMark(
 		// One change at a time per person and day, so devices sending together can't both insert.
 		await lockAttendanceDay(tx, op.memberId, date);
 		const [seen] = await tx.select().from(attendanceOp).where(eq(attendanceOp.opId, op.opId));
-		if (seen) return answerFor(tx, seen, op.baseVersion);
+		if (seen) return answerFor(tx, actor, seen, date, op);
 
 		const finish = async (
 			result: Exclude<MarkResult['result'], 'failed'>,
@@ -521,6 +531,7 @@ async function applyMark(
 			if (result === 'review') {
 				await tx.insert(attendanceReview).values({ opId: op.opId, reason: detail ?? 'conflict' });
 			}
+			if (result === 'rejected') return refused(op, detail);
 			const [current] = saved
 				? [saved]
 				: await tx
@@ -543,16 +554,24 @@ async function applyMark(
 		if (!session || session.date !== date) return finish('rejected', 'wrong_session');
 		if (!can(actor, 'attendance.mark', undefined, session.batchId, session.date))
 			return finish('rejected', 'forbidden');
-		await lockTimetable(tx, session.batchId, 'mark');
-		const status = await reconcile(tx, session);
+		if (date > today) return finish('rejected', 'future_day');
+		// Read again: it may have been finished while this waited.
+		const status = await reconcile(tx, (await holdSession(tx, session.id, 'mark')) ?? session);
 		if (status === 'cancelled') return finish('rejected', 'class_cancelled');
 		const [person] = await tx
-			.select({ id: member.id, status: member.status, category: member.category })
+			.select({
+				id: member.id,
+				status: member.status,
+				category: member.category,
+				joiningDate: member.joiningDate
+			})
 			.from(member)
 			.where(eq(member.id, op.memberId));
 		if (!person) return finish('rejected', 'unknown_member');
+		if (op.intended === 'present' && date < person.joiningDate)
+			return finish('rejected', 'before_joining');
 		// A locked month's attendance (and so its bills) can't change until it's reopened.
-		if (await isLocked(tx, date)) return finish('rejected', 'month_locked');
+		if (await lockedForSave(tx, date)) return finish('rejected', 'month_locked');
 
 		const [current] = await tx
 			.select()
@@ -621,21 +640,47 @@ async function applyMark(
 	});
 }
 
+/** A refusal says why, and nothing about what is recorded for that person. */
+const refused = (op: MarkOp, detail: string | null): MarkResult => ({
+	opId: op.opId,
+	result: 'rejected',
+	detail,
+	sessionId: null,
+	status: null,
+	version: 0,
+	followUp: op.baseVersion
+});
+
+/** The first answer again, for whoever sent that same mark and may still see the class. */
 async function answerFor(
 	db: Db,
+	actor: Actor,
 	seen: typeof attendanceOp.$inferSelect,
-	baseVersion: number
+	date: StudioDate,
+	op: MarkOp
 ): Promise<MarkResult> {
-	const [session] = await db
-		.select({ date: classSession.date })
-		.from(classSession)
-		.where(eq(classSession.id, seen.sessionId));
-	const [current] = session
-		? await db
-				.select()
-				.from(attendance)
-				.where(and(eq(attendance.memberId, seen.memberId), eq(attendance.date, session.date)))
-		: [];
+	const { baseVersion } = op;
+	const session = await getSession(db, seen.sessionId);
+	if (
+		!session ||
+		seen.submittedBy !== actor.userId ||
+		seen.memberId !== op.memberId ||
+		seen.sessionId !== op.sessionId ||
+		seen.intended !== op.intended ||
+		session.date !== date
+	)
+		return refused(op, 'forbidden');
+	try {
+		await authorizeClass(db, actor, session.batchId, date);
+	} catch (error) {
+		if (error instanceof ForbiddenError) return refused(op, 'forbidden');
+		throw error;
+	}
+	if (seen.result === 'rejected') return refused(op, seen.detail);
+	const [current] = await db
+		.select()
+		.from(attendance)
+		.where(and(eq(attendance.memberId, seen.memberId), eq(attendance.date, session.date)));
 	return {
 		opId: seen.opId,
 		result: seen.result,
@@ -662,11 +707,13 @@ export async function closeSession(
 	if (!session) throw new RuleError('not_found');
 	authorize(actor, 'attendance.mark', undefined, session.batchId, session.date);
 	if (actor.role !== 'owner' && session.date !== today) throw new RuleError('class_not_today');
-	await assertOpen(database.db, session.date);
+	if (session.date > today) throw new RuleError('future_day');
 
 	await database.transaction(async (tx) => {
-		await lockTimetable(tx, session.batchId, 'mark');
-		if ((await reconcile(tx, session)) !== 'open') throw new RuleError('class_not_open');
+		// Waits for ticks being saved; any that come later see a finished class.
+		const now = await holdSession(tx, session.id, 'change');
+		await assertOpen(tx, session.date);
+		if (!now || (await reconcile(tx, now)) !== 'open') throw new RuleError('class_not_open');
 		const expected = await tx
 			.select({ id: member.id })
 			.from(member)

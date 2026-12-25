@@ -21,7 +21,7 @@
 	href="/notifications"
 	variant="ghost"
 	size="icon-lg"
-	class="relative"
+	class="relative size-11"
 	aria-label={unread ? m.notifications_open({ count: unread }) : m.notifications_title()}
 >
 	<Bell aria-hidden="true" class="size-6" />

@@ -49,7 +49,10 @@
 							<Item.Title class="text-base">{c.batchName}</Item.Title>
 							<Item.Description>
 								{#if c.teacher}
-									<a href="/work/{c.teacher.userId}" class="underline-offset-4 hover:underline">
+									<a
+										href="/work/{c.teacher.userId}"
+										class="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
+									>
 										{c.teacher.name}
 									</a>{#if stateOf(c)}&nbsp;· {stateOf(c)}{/if}
 								{:else}

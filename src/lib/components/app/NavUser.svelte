@@ -5,7 +5,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { beforeSignOut } from './sign-out.ts';
+	import { signOut } from './sign-out.ts';
 
 	/** Who is signed in, at the foot of the sidebar, with a menu to sign out. */
 	let { userId, name, role }: { userId: string; name: string; role: string } = $props();
@@ -18,7 +18,7 @@
 	method="POST"
 	action="/logout"
 	hidden
-	onsubmit={(event) => beforeSignOut(event, userId)}
+	onsubmit={(event) => signOut(event, userId)}
 ></form>
 
 <Sidebar.Menu>

@@ -183,16 +183,37 @@ describe('coming without a plan', () => {
 
 	it('can be let go, with a reason, by an owner only', async () => {
 		await came(kidId, '2026-06-01');
-		await expect(waiveVisitsWithoutPlan(database, owner, kidId, ' ')).rejects.toEqual(
-			new RuleError('reason_required', 'reason')
-		);
 		await expect(
-			waiveVisitsWithoutPlan(database, instructor, kidId, 'Trial')
+			waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], ' ')
+		).rejects.toEqual(new RuleError('reason_required', 'reason'));
+		await expect(
+			waiveVisitsWithoutPlan(database, instructor, kidId, ['2026-06-01'], 'Trial')
 		).rejects.toBeInstanceOf(ForbiddenError);
-		await waiveVisitsWithoutPlan(database, owner, kidId, 'Trial class');
+		await waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], 'Trial class');
 		expect(await visitsWithoutPlan(database.db, owner)).toEqual([]);
 		await came(kidId, '2026-06-02');
 		expect((await visitsWithoutPlan(database.db, owner))[0].dates).toEqual(['2026-06-02']);
+	});
+
+	it('lets go only the visits the owner was shown', async () => {
+		await came(kidId, '2026-06-01');
+		await came(kidId, '2026-06-02');
+		await waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], 'Trial class');
+		expect((await visitsWithoutPlan(database.db, owner))[0].dates).toEqual(['2026-06-02']);
+		await expect(
+			waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], 'Again')
+		).rejects.toEqual(new RuleError('already_resolved'));
+	});
+
+	it('lets nothing go when one of the visits is in a locked month', async () => {
+		await came(kidId, '2026-05-29');
+		await came(kidId, '2026-06-01');
+		await lockMonth(database, owner, '2026-05');
+		await expect(
+			waiveVisitsWithoutPlan(database, owner, kidId, ['2026-05-29', '2026-06-01'], 'Trial')
+		).rejects.toEqual(new RuleError('month_locked'));
+		expect((await visitsWithoutPlan(database.db, owner))[0].dates).toHaveLength(2);
+		await waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], 'Trial');
 	});
 });
 
@@ -324,6 +345,20 @@ describe('single classes later covered by a month', () => {
 });
 
 describe('changing a plan', () => {
+	it('refuses when the fees it takes off are no longer the ones shown', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-05-25'));
+		await came(kidId, '2026-06-01');
+		const shown = await planChangeEffect(database.db, owner, id, '2026-06-01');
+		await came(kidId, '2026-06-02');
+		await expect(
+			changePlan(database, owner, id, monthly('2026-06-01'), JSON.stringify(shown))
+		).rejects.toEqual(new RuleError('plan_fees_changed'));
+		expect(await membershipsOf(database.db, kidId)).toHaveLength(1);
+		const now = await planChangeEffect(database.db, owner, id, '2026-06-01');
+		await changePlan(database, owner, id, monthly('2026-06-01'), JSON.stringify(now));
+		expect(await live()).toEqual([['2026-06-01', 'month', 80000]]);
+	});
+
 	it('refuses a stale stop after a replacement', async () => {
 		const { id } = await startPlan(database, owner, perClass('2026-05-01'));
 		await changePlan(database, owner, id, monthly('2026-06-01'));
@@ -356,6 +391,7 @@ describe('changing a plan', () => {
 			await came(kidId, day);
 		}
 		expect(await planChangeEffect(database.db, owner, id, '2026-06-01')).toEqual({
+			endedOn: null,
 			months: [],
 			classCount: 3,
 			classPaise: 9000
@@ -512,7 +548,7 @@ describe('changing a plan around earlier decisions', () => {
 	it('never charges visits that were let go, also when only a partner’s was', async () => {
 		await came(kidId, '2026-06-01');
 		await came(siblingId, '2026-06-01');
-		await waiveVisitsWithoutPlan(database, owner, kidId, 'Trial class');
+		await waiveVisitsWithoutPlan(database, owner, kidId, ['2026-06-01'], 'Trial class');
 		const { id } = await startPlan(
 			database,
 			owner,
@@ -521,6 +557,65 @@ describe('changing a plan around earlier decisions', () => {
 		expect(await live()).toEqual([['2026-06-01', 'day', 3000]]);
 		await changePlan(database, owner, id, perClass('2026-06-01'));
 		expect(await live()).toEqual([]);
+	});
+
+	it('refuses to start or end a plan inside a locked month', async () => {
+		await lockMonth(database, owner, '2026-05');
+		await expect(startPlan(database, owner, perClass('2026-05-10'))).rejects.toEqual(
+			new RuleError('month_locked', 'startDate')
+		);
+		const { id } = await startPlan(database, owner, perClass('2026-06-01'));
+		await lockMonth(database, owner, '2026-06');
+		await expect(endMembership(database, owner, id, '2026-06-20')).rejects.toEqual(
+			new RuleError('month_locked', 'endedOn')
+		);
+	});
+
+	it('shows a joining partner’s own class fee that comes off too', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-06-01'));
+		const own = await startPlan(database, owner, perClass('2026-06-01', [siblingId]));
+		await came(siblingId, '2026-06-02');
+		await endMembership(database, owner, own.id, '2026-06-02');
+		const both = [kidId, siblingId];
+		expect(
+			await planChangeEffect(database.db, owner, id, '2026-06-02', perClass('2026-06-02'))
+		).toMatchObject({
+			classCount: 0
+		});
+		expect(
+			await planChangeEffect(database.db, owner, id, '2026-06-02', perClass('2026-06-02', both))
+		).toMatchObject({
+			classCount: 1,
+			classPaise: 3000
+		});
+	});
+
+	it('shows a joining partner’s single class that comes off too', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-06-01'));
+		const own = await startPlan(database, owner, monthly('2026-05-01', [siblingId]));
+		await came(siblingId, '2026-06-03');
+		const [review] = await openRenewalReviews(database.db, owner);
+		await resolveRenewal(database, owner, review.id, { decision: 'charge_once' });
+		await endMembership(database, owner, own.id, '2026-06-03');
+		const next = perClass('2026-06-03', [kidId, siblingId], 'junior_siblings');
+		const shown = await planChangeEffect(database.db, owner, id, '2026-06-03', next);
+		expect(shown).toMatchObject({ classCount: 1, classPaise: 3000 });
+		await changePlan(database, owner, id, next, JSON.stringify(shown));
+		await booksBalance();
+	});
+
+	it('refuses a replacement when the old plan was stopped meanwhile', async () => {
+		const { id } = await startPlan(database, owner, perClass('2026-05-25'));
+		const shown = JSON.stringify(await planChangeEffect(database.db, owner, id, '2026-06-02'));
+		await came(kidId, '2026-06-02');
+		await endMembership(database, owner, id, '2026-06-02');
+		await expect(startPlan(database, owner, monthly('2026-06-02'), { id, shown })).rejects.toEqual(
+			new RuleError('plan_fees_changed')
+		);
+		const now = await planChangeEffect(database.db, owner, id, '2026-06-02');
+		expect(now).toMatchObject({ endedOn: '2026-06-02', classCount: 1, classPaise: 3000 });
+		await startPlan(database, owner, monthly('2026-06-02'), { id, shown: JSON.stringify(now) });
+		expect(await live()).toEqual([['2026-06-02', 'month', 80000]]);
 	});
 
 	it('refuses to change a plan from inside a locked month, even with no fees there', async () => {

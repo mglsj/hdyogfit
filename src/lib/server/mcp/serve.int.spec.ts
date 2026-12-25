@@ -484,6 +484,51 @@ describe('the address Claude connects to', () => {
 		expect(saved.party).toBe(`family:${home.id}`);
 	});
 
+	it('asks which family a payment is for when another one pays for the plan', async () => {
+		const { call } = await connect({ change: true });
+		const [other] = await db.insert(schema.family).values({ name: 'Rao' }).returning();
+		await seedPackages(db, '2026-01-01');
+		const [plan] = await db
+			.insert(schema.membership)
+			.values({
+				kind: 'per_class',
+				packageId: 'senior',
+				startDate: '2026-05-01',
+				party: `family:${other.id}`,
+				createdBy: mira.userId
+			})
+			.returning();
+		await db.insert(schema.membershipMember).values({ membershipId: plan.id, memberId });
+		const payment = {
+			requestId: crypto.randomUUID(),
+			memberId,
+			receivedOn: '2026-06-01',
+			cash: 10
+		};
+		const asked = await call('record_payment', payment);
+		expect(asked.failed).toBe(true);
+		expect(asked.text).toContain('Rao family');
+		expect(asked.text).toContain('Asha Test');
+		expect(await db.select().from(schema.payment)).toEqual([]);
+		// Someone who has nothing to do with them can't be chosen.
+		expect(
+			(await call('record_payment', { ...payment, payer: `family:${mira.userId}` })).failed
+		).toBe(true);
+		const answer = { ...payment, payer: `family:${other.id}` };
+		expect((await call('record_payment', answer)).failed).toBe(false);
+		// Sent again after that plan no longer needs paying: still the same payment.
+		await db.update(schema.membership).set({ endedOn: '2026-05-31' });
+		expect((await call('record_payment', answer)).failed).toBe(false);
+		// The same request for someone else is a mistake, not a repeat.
+		const [someone] = await db
+			.insert(schema.member)
+			.values({ ...(await db.select().from(schema.member))[0], id: crypto.randomUUID() })
+			.returning();
+		expect((await call('record_payment', { ...payment, memberId: someone.id })).failed).toBe(true);
+		const saved = await db.select().from(schema.payment);
+		expect(saved.map((p) => p.party)).toEqual([`family:${other.id}`]);
+	});
+
 	it('saves a payment once however often it is sent', async () => {
 		const { call } = await connect({ change: true });
 		const payment = {

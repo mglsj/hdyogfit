@@ -37,7 +37,7 @@ export const getRoster = query(
 		const actor = requireActor();
 		const today = studioToday();
 		// Teachers take today's attendance; other days are for owners correcting records.
-		if (date && date !== today && actor.role !== 'owner') error(403);
+		if (date && (date > today || (date !== today && actor.role !== 'owner'))) error(403);
 		const day = date ?? today;
 		return guardCall(() => openRoster(database, actor, batchId, day));
 	}

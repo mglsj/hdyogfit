@@ -73,6 +73,8 @@ async function billFor(db: Db, input: ChargeInput) {
 	const party = plan.party;
 	const payer = await partyLabel(db, party);
 	const serviceTo = input.serviceTo ?? addDays(input.date, 1);
+	// Always the payer before the bill number, so two saves can't each wait for the other.
+	await lockParty(db, party);
 	const [created] = await db
 		.insert(bill)
 		.values({

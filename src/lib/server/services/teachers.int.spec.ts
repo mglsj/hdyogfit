@@ -276,6 +276,13 @@ describe('a teacher’s own attendance', () => {
 		expect((await month(ravi.userId)).standIns).toHaveLength(1);
 	});
 
+	it('keeps a chosen stand-in when the class is marked missed again', async () => {
+		const missed = { batchId: eveningId, date: TUESDAY, status: 'absent' as const };
+		await markClassTeacher(database, owner, { ...missed, standInUserId: ravi.userId }, TUESDAY);
+		await markClassTeacher(database, owner, missed, TUESDAY);
+		expect((await month(ravi.userId)).standIns).toHaveLength(1);
+	});
+
 	it('keeps a record for an owner who teaches a batch', async () => {
 		await database.db
 			.update(batch)

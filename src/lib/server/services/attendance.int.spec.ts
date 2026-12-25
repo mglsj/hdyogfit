@@ -9,6 +9,7 @@ import {
 	classesWithMarking,
 	closeSession,
 	correctAttendance,
+	findVisitors,
 	markingOn,
 	openRoster,
 	pastRoster,
@@ -19,7 +20,12 @@ import { openRenewalReviews, resolveRenewal, visitsWithoutPlan } from './billing
 import { createMembership, endMembership, membershipsOf } from './memberships';
 import { registerMember, setMemberStatus, type RegisterMemberInput } from './members';
 import { seedPackages } from './packages';
-import { addCalendarException, createBatch, removeCalendarException } from './schedule';
+import {
+	addCalendarException,
+	createBatch,
+	lockTimetable,
+	removeCalendarException
+} from './schedule';
 import { ForbiddenError, RuleError } from './errors';
 import type { Actor } from '#lib/domain/permissions.ts';
 
@@ -155,6 +161,11 @@ describe('roster', () => {
 			endTime: '08:00',
 			reason: null
 		});
+		// Not brought up to date with that yet, as classes opened by earlier versions can be.
+		await database.db
+			.update(classSession)
+			.set({ startTime: '05:45', endTime: '06:45' })
+			.where(eq(classSession.id, session.id));
 		let opening: ReturnType<typeof openRoster>;
 		await database.transaction(async (tx) => {
 			await tx
@@ -240,7 +251,7 @@ describe('roster', () => {
 		const rejected = mark(session.id, parentId);
 		await applyMarks(database, instructor, MONDAY, [rejected], MONDAY);
 		expect(await applyMarks(database, instructor, MONDAY, [rejected], MONDAY)).toMatchObject([
-			{ result: 'rejected', version: 1, followUp: 0 }
+			{ result: 'rejected', version: 0, followUp: 0 }
 		]);
 	});
 
@@ -1120,4 +1131,177 @@ describe('which classes are marked', () => {
 
 		expect(await markingOn(database.db, TUESDAY)).toEqual(new Map());
 	});
+});
+
+const pause = () => new Promise((done) => setTimeout(done, 400));
+
+describe('what a refused mark tells the phone', () => {
+	it('says nothing about the person when it may not be made', async () => {
+		const evening = await openRoster(database, owner, eveningId, MONDAY);
+		const morning = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(morning.session.id, parentId)], MONDAY);
+		const nothing = { result: 'rejected', status: null, sessionId: null, version: 0 };
+
+		const [forbidden] = await applyMarks(
+			database,
+			instructor,
+			MONDAY,
+			[mark(morning.session.id, parentId, 'absent', 1)],
+			MONDAY
+		);
+		expect(forbidden).toMatchObject({ ...nothing, detail: 'forbidden' });
+		const other = mark(evening.session.id, parentId);
+		const [wrongDay] = await applyMarks(database, instructor, TUESDAY, [other], TUESDAY);
+		expect(wrongDay).toMatchObject({ ...nothing, detail: 'wrong_session' });
+	});
+
+	it('gives a saved answer only to whoever sent that mark, while they still may', async () => {
+		const { session } = await openRoster(database, instructor, eveningId, MONDAY);
+		const sent = mark(session.id, childId);
+		await applyMarks(database, instructor, MONDAY, [sent], MONDAY);
+		const denied = { result: 'rejected', detail: 'forbidden', status: null, version: 0 };
+
+		const stranger = await createUserWithRole(database, 'instructor');
+		const wrong: [Actor, MarkOp][] = [
+			[stranger, sent],
+			[{ ...instructor, batchIds: [] }, sent],
+			[instructor, { ...sent, memberId: parentId }],
+			[instructor, { ...sent, intended: 'absent' }]
+		];
+		for (const [who, op] of wrong) {
+			const [answer] = await applyMarks(database, who, MONDAY, [op], MONDAY);
+			expect(answer).toMatchObject(denied);
+		}
+		const [again] = await applyMarks(database, instructor, MONDAY, [sent], MONDAY);
+		expect(again).toMatchObject({ result: 'applied', status: 'present', version: 1 });
+	});
+});
+
+describe('days nobody can have come', () => {
+	it('refuses a mark before someone joined, and leaves them out of the search', async () => {
+		const { id } = await registerMember(database, owner, {
+			fullName: 'Naina Later',
+			joiningDate: TUESDAY,
+			category: 'senior',
+			defaultBatchId: morningId,
+			family: { kind: 'none' },
+			guardians: []
+		});
+		const monday = await openRoster(database, owner, eveningId, MONDAY);
+		const find = (sessionId: string) =>
+			findVisitors(database.db, owner, sessionId, 'Naina', '2026-06-03');
+		expect(await find(monday.session.id)).toEqual([]);
+		const tuesday = await openRoster(database, owner, eveningId, TUESDAY);
+		expect(await find(tuesday.session.id)).toHaveLength(1);
+		const [result] = await applyMarks(database, owner, MONDAY, [mark(monday.session.id, id)]);
+		expect(result).toMatchObject({ result: 'rejected', detail: 'before_joining' });
+	});
+
+	it('refuses marks and finishing on a day still to come, also for owners', async () => {
+		const { session } = await openRoster(database, owner, morningId, TUESDAY);
+		const [result] = await applyMarks(
+			database,
+			owner,
+			TUESDAY,
+			[mark(session.id, parentId)],
+			MONDAY
+		);
+		expect(result).toMatchObject({ result: 'rejected', detail: 'future_day' });
+		await expect(closeSession(database, owner, session.id, MONDAY)).rejects.toEqual(
+			new RuleError('future_day')
+		);
+	});
+});
+
+describe('a class cancelled after people were marked', () => {
+	it('stops counting absences straight away, and counts them again when it is back', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)], MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId, 'absent', 1)], MONDAY);
+		const status = async () =>
+			(
+				await database.db
+					.select({ status: classSession.status })
+					.from(classSession)
+					.where(eq(classSession.id, session.id))
+			)[0].status;
+		for (const [kind, batchId] of [
+			['holiday', null],
+			['cancelled', morningId]
+		] as const) {
+			const { id } = await addCalendarException(database, owner, {
+				date: MONDAY,
+				batchId,
+				kind,
+				reason: null
+			});
+			expect(await status()).toBe('cancelled');
+			await removeCalendarException(database, owner, id);
+			expect(await status()).toBe('open');
+		}
+	});
+});
+
+describe('finishing a class while a tick is on its way', () => {
+	it('waits for marks being saved', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		let finished = false;
+		let closing: Promise<void>;
+		await database.transaction(async (tx) => {
+			await lockTimetable(tx, morningId, 'mark');
+			closing = closeSession(database, owner, session.id, MONDAY).then(() => {
+				finished = true;
+			});
+			await pause();
+			expect(finished).toBe(false);
+		});
+		await closing!;
+		expect(finished).toBe(true);
+	});
+
+	it('asks the owner about a tick that was read before the class was finished', async () => {
+		const { session } = await openRoster(database, instructor, eveningId, MONDAY);
+		let marking: ReturnType<typeof applyMarks>;
+		await database.transaction(async (tx) => {
+			await lockTimetable(tx, eveningId, 'change');
+			marking = applyMarks(database, instructor, MONDAY, [mark(session.id, childId)], MONDAY);
+			await pause();
+			await tx
+				.update(classSession)
+				.set({ status: 'closed' })
+				.where(eq(classSession.id, session.id));
+		});
+		expect((await marking!)[0]).toMatchObject({ result: 'review', detail: 'late_after_close' });
+	});
+});
+
+it('answers a stand-in nothing once the class they took is cancelled', async () => {
+	const helper = await createUserWithRole(database, 'instructor');
+	const standIn: Actor = { ...helper, standIns: [{ batchId: eveningId, date: MONDAY }] };
+	const { session } = await openRoster(database, standIn, eveningId, MONDAY);
+	const sent = mark(session.id, childId);
+	await applyMarks(database, standIn, MONDAY, [sent], MONDAY);
+	await addCalendarException(database, owner, {
+		date: MONDAY,
+		batchId: eveningId,
+		kind: 'cancelled',
+		reason: null
+	});
+	const [again] = await applyMarks(database, standIn, MONDAY, [sent], MONDAY);
+	expect(again).toMatchObject({ result: 'rejected', status: null, version: 0 });
+});
+
+it('opens a class as it stands after a calendar change being saved', async () => {
+	let opening: ReturnType<typeof openRoster>;
+	await database.transaction(async (tx) => {
+		await addCalendarException({ ...database, transaction: (work) => work(tx) }, owner, {
+			date: MONDAY,
+			batchId: null,
+			kind: 'holiday',
+			reason: null
+		});
+		opening = openRoster(database, owner, morningId, MONDAY);
+		await pause();
+	});
+	expect((await opening!).session.status).toBe('cancelled');
 });

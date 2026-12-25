@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
 import { ForbiddenError, RuleError } from './errors';
-import { balanceOf } from './ledger';
+import { assertOpen, balanceOf } from './ledger';
 import {
 	dueReminders,
 	lockMonth,
@@ -367,5 +367,40 @@ describe('review fixes', () => {
 		await expect(resolveAttendanceReview(database, owner, review.id, 'apply')).rejects.toEqual(
 			new RuleError('month_locked')
 		);
+	});
+});
+
+describe('locking a month while something is being saved', () => {
+	const pause = () => new Promise((done) => setTimeout(done, 400));
+
+	it('waits for what is being saved in that month, but not in others', async () => {
+		let locked = false;
+		let locking: Promise<void>;
+		await database.transaction(async (tx) => {
+			await assertOpen(tx, '2026-05-20');
+			await lockMonth(database, owner, '2026-04');
+			locking = lockMonth(database, owner, '2026-05').then(() => {
+				locked = true;
+			});
+			await pause();
+			expect(locked).toBe(false);
+		});
+		await locking!;
+		expect(locked).toBe(true);
+	});
+
+	it('refuses what waited for the month to be locked', async () => {
+		let saving: Promise<unknown>;
+		await database.transaction(async (tx) => {
+			await lockMonth({ ...database, transaction: (work) => work(tx) }, owner, '2026-05');
+			saving = recordExpense(database, owner, {
+				spentOn: '2026-05-10',
+				category: 'expense:rent',
+				amountPaise: 100,
+				method: 'cash'
+			}).catch((e: unknown) => e);
+			await pause();
+		});
+		expect(await saving!).toEqual(new RuleError('month_locked'));
 	});
 });

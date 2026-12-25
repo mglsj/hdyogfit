@@ -78,12 +78,16 @@ export const decideMark = command(
 	}
 );
 
-/** Lets every visit a person made without a plan go uncharged. */
+/** Lets the visits without a plan that the owner was shown go uncharged. */
 export const waivePlanless = command(
-	v.object({ memberId: uuid, reason: v.string() }),
-	async ({ memberId, reason }) => {
+	v.object({
+		memberId: uuid,
+		dates: v.pipe(v.array(v.pipe(v.string(), v.isoDate())), v.minLength(1), v.maxLength(1000)),
+		reason: v.string()
+	}),
+	async ({ memberId, dates, reason }) => {
 		const actor = requireActor();
-		await guardCall(() => waiveVisitsWithoutPlan(database, actor, memberId, reason));
+		await guardCall(() => waiveVisitsWithoutPlan(database, actor, memberId, dates, reason));
 		await getAttention().refresh();
 	}
 );
@@ -141,6 +145,8 @@ const planForm = v.object({
 	partnerId: v.optional(v.string(), ''),
 	startDate: v.pipe(v.string(), v.isoDate()),
 	quotedPaise: v.string(),
+	/** The fees the owner was shown coming off, as getPlanChange gave them. */
+	shownChange: v.optional(v.string()),
 	customRate: v.optional(v.string(), '')
 });
 
@@ -163,14 +169,19 @@ export const startPlan = form(planForm, async (input, issue) => {
 	};
 	await guard(
 		async () => {
+			const shown = input.shownChange;
+			if (input.replaces && shown === undefined) throw new RuleError('plan_fees_changed');
 			const old = input.replaces
 				? (await membershipsOf(db, input.memberId)).find((p) => p.id === input.replaces)
 				: undefined;
 			// A plan already ending by then stays as it is; the new one simply follows it.
 			try {
 				if (old && (!old.endedOn || old.endedOn > input.startDate)) {
-					await plans.changePlan(database, actor, old.id, plan);
-				} else await plans.startPlan(database, actor, plan);
+					await plans.changePlan(database, actor, old.id, plan, shown);
+				} else {
+					const follows = old && shown !== undefined ? { id: old.id, shown } : undefined;
+					await plans.startPlan(database, actor, plan, follows);
+				}
 			} catch (e) {
 				if (e instanceof RuleError && e.code === 'plan_price_changed') {
 					await getPlanPrices(input.startDate).refresh();
@@ -185,9 +196,14 @@ export const startPlan = form(planForm, async (input, issue) => {
 
 /** What changing a plan from a day takes off, shown before saving. */
 export const getPlanChange = query(
-	v.object({ membershipId: uuid, from: v.pipe(v.string(), v.isoDate()) }),
-	({ membershipId, from }) =>
-		guardCall(() => plans.planChangeEffect(db, requireActor(), membershipId, from))
+	v.object({
+		membershipId: uuid,
+		from: v.pipe(v.string(), v.isoDate()),
+		memberIds: v.pipe(v.array(uuid), v.minLength(1), v.maxLength(2)),
+		kind: v.picklist(['per_class', 'monthly'])
+	}),
+	({ membershipId, from, ...next }) =>
+		guardCall(() => plans.planChangeEffect(db, requireActor(), membershipId, from, next))
 );
 
 export const stopPlan = command(

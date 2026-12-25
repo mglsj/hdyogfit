@@ -37,7 +37,8 @@
 
 	let saving = $state(false);
 
-	async function save(value: string, standInUserId: string | null = null) {
+	/** Without `standInUserId`, whoever was chosen to take the class stays, also from another phone. */
+	async function save(value: string, standInUserId?: string | null) {
 		saving = true;
 		onproblem(null);
 		try {

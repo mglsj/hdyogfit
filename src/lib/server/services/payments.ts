@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	allocation,
@@ -6,6 +6,8 @@ import {
 	family,
 	journal,
 	member,
+	membership,
+	membershipMember,
 	moneyMovement,
 	payment,
 	paymentLeg
@@ -22,7 +24,7 @@ import {
 	creditOf,
 	creditsOf,
 	firstOpenDay,
-	isLocked,
+	lockedForSave,
 	lockOperation,
 	nextDocumentNumber,
 	postJournal,
@@ -42,6 +44,8 @@ export type PaymentInput = {
 	/** Explicit splits, including an empty list to keep everything as advance. */
 	allocations?: Allocation[];
 	note?: string | null;
+	/** Whose payment it is, when it was recorded for a person and not for a payer. */
+	memberId?: string;
 };
 
 import { partyLabel, partyLabels } from './parties';
@@ -66,11 +70,40 @@ export async function recordPayment(database: Database, actor: Actor, input: Pay
 	});
 }
 
-/** The same, for whoever pays for this member at the moment it is saved. */
+/** More than one family could mean this payment: whoever records it must say which. */
+export class PayerUnclearError extends RuleError {
+	constructor(readonly payers: { payer: Party; name: string; duePaise: number }[]) {
+		super('payer_unclear', 'payer');
+	}
+}
+
+/** Other families who pay for a plan of this member that still runs or has fees due. */
+async function otherPayers(tx: Db, memberId: string, own: Party, on: StudioDate) {
+	const paid = await tx
+		.select({ id: membership.id, party: membership.party, endedOn: membership.endedOn })
+		.from(membership)
+		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
+		.where(and(eq(membershipMember.memberId, memberId), ne(membership.party, own)));
+	const found = new Set<Party>();
+	for (const plan of paid) {
+		if (found.has(plan.party)) continue;
+		const matters =
+			!plan.endedOn ||
+			plan.endedOn > on ||
+			(await openBills(tx, plan.party)).some((b) => b.membershipId === plan.id);
+		if (matters) found.add(plan.party);
+	}
+	return [...found].sort();
+}
+
+/**
+ * The same, for whoever pays for this member at the moment it is saved. When another family
+ * pays for their plan, `payer` says which of them this money is from.
+ */
 export async function recordMemberPayment(
 	database: Database,
 	actor: Actor,
-	{ memberId, ...input }: Omit<PaymentInput, 'party'> & { memberId: string }
+	{ memberId, payer, ...input }: Omit<PaymentInput, 'party'> & { memberId: string; payer?: Party }
 ) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
@@ -81,9 +114,25 @@ export async function recordMemberPayment(
 			.from(member)
 			.where(eq(member.id, memberId))
 			.for('no key update');
-		const party = await partyOfMember(tx, memberId);
+		// A retry of one already saved needs no answer, and may have settled what made it unclear.
+		const [saved] = await tx
+			.select({ party: payment.party })
+			.from(payment)
+			.where(eq(payment.opId, input.opId));
+		if (saved) return savePayment(tx, actor, { ...input, memberId, party: payer ?? saved.party });
+
+		const own = await partyOfMember(tx, memberId);
+		const parties = [own, ...(await otherPayers(tx, memberId, own, input.receivedOn))];
+		if (!payer && parties.length > 1) {
+			const [names, dues] = [await partyLabels(tx, parties), await summariesOf(tx, parties)];
+			throw new PayerUnclearError(
+				parties.map((p, i) => ({ payer: p, name: names.get(p)!.name, duePaise: dues[i].due }))
+			);
+		}
+		const party = payer ?? own;
+		if (!parties.includes(party)) throw new RuleError('payer_unknown', 'payer');
 		await lockParty(tx, party);
-		return savePayment(tx, actor, { ...input, party });
+		return savePayment(tx, actor, { ...input, memberId, party });
 	});
 }
 
@@ -103,13 +152,16 @@ async function previousPayment(tx: Db, input: PaymentInput | PaymentCorrection, 
 	if (!earlier) return;
 	const legs = await tx.select().from(paymentLeg).where(eq(paymentLeg.paymentId, earlier.id));
 	const paid = (method: string) => legs.find((l) => l.method === method)?.amountPaise ?? 0;
+	const kept = earlier.snapshot as { choice?: string; memberId?: string };
+	const memberId = 'party' in input ? input.memberId : undefined;
 	const same =
+		(!memberId || !kept.memberId || kept.memberId === memberId) &&
 		(!('party' in input) || earlier.party === input.party) &&
 		earlier.receivedOn === input.receivedOn &&
 		earlier.note === (input.note?.trim() || null) &&
 		paid('cash') === input.cashPaise &&
 		paid('upi') === input.upiPaise &&
-		(earlier.snapshot as { choice?: string }).choice === paymentChoice(input, replaces);
+		kept.choice === paymentChoice(input, replaces);
 	if (!same) throw new RuleError('request_used');
 	return earlier;
 }
@@ -249,6 +301,7 @@ async function insertPayment(tx: Db, actor: Actor, input: PaymentInput, earlier?
 	const payer = await partyLabel(tx, input.party);
 	const snapshot = {
 		choice,
+		memberId: input.memberId,
 		receiptNumber,
 		receivedOn: input.receivedOn,
 		payer: payer.name,
@@ -323,7 +376,7 @@ export async function correctPayment(
 		if (earlier) return earlier;
 		const found = await lockPayment(tx, paymentId);
 		// Undone on its own day, so that day's cash is right; today when its month is locked.
-		const on = (await isLocked(tx, found.receivedOn)) ? today : found.receivedOn;
+		const on = (await lockedForSave(tx, found.receivedOn)) ? today : found.receivedOn;
 		const use = await undoPayment(tx, actor, found, 'Corrected', on);
 		const saved = await insertPayment(tx, actor, { ...input, party: found.party }, use);
 		await assertCreditCovered(tx, found.party);

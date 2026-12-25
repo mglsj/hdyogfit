@@ -101,6 +101,7 @@
 						<Button
 							variant="destructive"
 							size="icon-lg"
+							class="size-11"
 							aria-label={m.remove()}
 							disabled={removing === exception.id}
 							onclick={() => remove(exception.id)}

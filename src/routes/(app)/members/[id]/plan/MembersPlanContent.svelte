@@ -57,11 +57,32 @@
 	const start = $derived(f.startDate.value() ?? '');
 	const prices = $derived(/^\d{4}-\d{2}-\d{2}$/.test(start) ? getPlanPrices(start) : null);
 	const previewed = $derived(old && prices ? old.id : null);
-	const effect = $derived(
+	const partner = $derived(f.partnerId.value());
+	const preview = $derived(
 		previewed
-			? await getPlanChange({ membershipId: previewed, from: start }).catch(() => null)
+			? getPlanChange({
+					membershipId: previewed,
+					from: start,
+					memberIds: partner ? [params.id, partner] : [params.id],
+					kind: f.kind.value() ?? 'per_class'
+				})
 			: null
 	);
+	// Not awaited: that would hold back the choice just made, and Save could still send the old
+	// one. Until the fees for it are here, there is nothing to save.
+	const change = $derived(preview?.ready ? preview.current : null);
+
+	// A refused save may mean these fees changed: show them as they are now. (A refusal can't
+	// carry them back.)
+	let saving = false;
+	$effect(() => {
+		const now = form.pending > 0;
+		if (saving && !now)
+			untrack(() => {
+				void preview?.refresh().catch(() => {});
+			});
+		saving = now;
+	});
 
 	function chooseKind(value: 'per_class' | 'monthly') {
 		setField(f.kind)(value);
@@ -101,6 +122,7 @@
 		<input {...f.memberId.as('hidden', params.id)} />
 		<input {...f.replaces.as('hidden', old?.id ?? '')} />
 		<input {...f.quotedPaise.as('hidden', String(quote ?? ''))} />
+		{#if change}<input {...f.shownChange.as('hidden', JSON.stringify(change))} />{/if}
 
 		<ChoiceCards
 			errors={f.kind.issues()}
@@ -199,28 +221,25 @@
 			</Field.Field>
 		</Field.Group>
 
-		{#if previewed && !effect}
+		{#if preview?.error}
 			<Alert.Root variant="destructive">
 				<Alert.Description class="flex flex-col items-start gap-2 text-base">
 					{m.plan_change_unknown()}
 					<Button
 						variant="outline"
 						size="lg"
-						onclick={() =>
-							void getPlanChange({ membershipId: previewed, from: start })
-								.refresh()
-								.catch(() => {})}
+						onclick={() => void preview?.refresh().catch(() => {})}
 					>
 						{m.retry()}
 					</Button>
 				</Alert.Description>
 			</Alert.Root>
 		{/if}
-		{#if effect}
+		{#if change}
 			<Alert.Root role="status">
 				<Alert.Title class="text-base">{m.plan_change_what()}</Alert.Title>
 				<Alert.Description class="flex flex-col gap-1 text-base">
-					{#each effect.months as month (month.from)}
+					{#each change.months as month (month.from)}
 						<p>
 							{m.plan_change_month({
 								from: formatDate(month.from, { weekday: undefined }),
@@ -229,17 +248,17 @@
 							})}
 						</p>
 					{/each}
-					{#if effect.classCount}
+					{#if change.classCount}
 						<p>
-							{effect.classCount === 1
-								? m.plan_change_class_fee_one({ amount: formatRupees(effect.classPaise) })
+							{change.classCount === 1
+								? m.plan_change_class_fee_one({ amount: formatRupees(change.classPaise) })
 								: m.plan_change_class_fees({
-										count: effect.classCount,
-										amount: formatRupees(effect.classPaise)
+										count: change.classCount,
+										amount: formatRupees(change.classPaise)
 									})}
 						</p>
 					{/if}
-					{#if effect.months.length || effect.classCount}
+					{#if change.months.length || change.classCount}
 						<p>{m.plan_change_paid()}</p>
 					{:else}
 						<p>{m.plan_change_nothing()}</p>
@@ -249,7 +268,7 @@
 		{/if}
 
 		<SaveBar
-			disabled={(!!old && !effect) || (!custom && quote == null)}
+			disabled={(!!old && !change) || (!custom && quote == null)}
 			pending={form.pending > 0}
 			issues={f.allIssues()?.filter((i) => !i.path?.length)}
 		/>

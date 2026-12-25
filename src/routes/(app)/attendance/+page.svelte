@@ -3,20 +3,23 @@
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { onMount } from 'svelte';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { page } from '$app/state';
 	import ClassLink from '#lib/components/app/ClassLink.svelte';
 	import DayPicker from '#lib/components/app/DayPicker.svelte';
 	import { addDays, formatDate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import RowSkeleton from '#lib/components/app/skeletons/RowSkeleton.svelte';
-	import { studioToday } from '#lib/domain/calendar.ts';
+	import { keepPage } from '#lib/attendance/pages.ts';
+	import { liveToday } from '#lib/attendance/today.svelte.ts';
 	import { getTodayClasses } from './attendance.remote';
 	import TeachersDay from './TeachersDay.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const today = studioToday();
+	const now = liveToday();
+	const today = $derived(now.day);
 	/** Only owners change an earlier day, or plan a teacher's leave ahead; teachers look back. */
 	const owner = $derived(data.role === 'owner');
 	const last = $derived(owner ? addDays(today, 90) : today);
@@ -28,12 +31,7 @@
 	const ahead = $derived(day > today);
 
 	// Keep this list for opening offline, also when reached by an in-app link.
-	onMount(() => {
-		void globalThis.caches
-			?.open('pages')
-			.then((cache) => cache.add('/attendance'))
-			.catch(() => {});
-	});
+	onMount(() => void keepPage('/attendance'));
 </script>
 
 <PageHeader title={m.attendance_title()} />
@@ -47,12 +45,18 @@
 			: m.attendance_pick_class()}
 </p>
 
+{#if now.moved && day === today}
+	<Alert.Root role="status" class="mb-4">
+		<Alert.Description class="text-base">{m.attendance_new_day()}</Alert.Description>
+	</Alert.Root>
+{/if}
+
 {#if !ahead}
 	<PageBoundary key={day}>
 		{#snippet skeleton()}
 			<div class="flex flex-col gap-2"><RowSkeleton count={2} note /></div>
 		{/snippet}
-		{@const list = await getTodayClasses(past ? day : undefined)}
+		{@const list = await getTodayClasses(past || now.moved ? day : undefined)}
 
 		{#if list.day !== day}
 			<!-- Opened without internet: the list kept from an earlier day. -->

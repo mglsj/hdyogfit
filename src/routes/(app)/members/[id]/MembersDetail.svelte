@@ -120,6 +120,7 @@
 			href={telLink(contactNumber)}
 			variant="outline"
 			size="icon-lg"
+			class="size-11"
 			aria-label={m.member_call()}
 		>
 			<Phone aria-hidden="true" />
@@ -129,7 +130,13 @@
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} variant="outline" size="icon-lg" aria-label={m.member_whatsapp_menu()}>
+					<Button
+						{...props}
+						variant="outline"
+						size="icon-lg"
+						class="size-11"
+						aria-label={m.member_whatsapp_menu()}
+					>
 						<MessageCircle aria-hidden="true" />
 					</Button>
 				{/snippet}
@@ -162,6 +169,7 @@
 			rel="noopener"
 			variant="outline"
 			size="icon-lg"
+			class="size-11"
 			aria-label={m.member_whatsapp()}
 		>
 			<MessageCircle aria-hidden="true" />
@@ -306,7 +314,7 @@
 							href={telLink(phone)}
 							variant="outline"
 							size="icon-lg"
-							class="relative z-10"
+							class="relative z-10 size-11"
 							aria-label={m.contact_call({ name: name ?? formatPhone(phone) })}
 						>
 							<Phone aria-hidden="true" />

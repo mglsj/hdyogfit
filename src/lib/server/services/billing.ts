@@ -182,6 +182,22 @@ async function rebillClassDay(
 	date: StudioDate,
 	present: Set<string>
 ) {
+	const target = await classDayFee(tx, plan, date, present);
+	await postCharge(tx, actor, {
+		membershipId: plan.id,
+		kind: 'day',
+		date,
+		amountPaise: target - (await billedForDay(tx, plan.id, date))
+	});
+}
+
+/** What a per-class plan's day costs with these people present. */
+async function classDayFee(
+	tx: Db,
+	plan: Parameters<typeof rebillClassDay>[2],
+	date: StudioDate,
+	present: Set<string>
+) {
 	const memberIds = plan.members.map((m) => m.memberId);
 	const isPair = memberIds.length > 1;
 	const rates: Record<string, number> = {};
@@ -194,13 +210,7 @@ async function rebillClassDay(
 	const pairRatePaise = isPair
 		? (plan.customRatePaise ?? (await packagePriceOn(tx, plan.packageId, date)).perClassPaise)
 		: null;
-	const target = dayTarget({ memberIds, pairRatePaise }, rates, present);
-	await postCharge(tx, actor, {
-		membershipId: plan.id,
-		kind: 'day',
-		date,
-		amountPaise: target - (await billedForDay(tx, plan.id, date))
-	});
+	return dayTarget({ memberIds, pairRatePaise }, rates, present);
 }
 
 async function billedForDay(tx: Db, membershipId: string, date: StudioDate) {
@@ -225,7 +235,44 @@ export async function rebillEndedPlans(
 	date: StudioDate,
 	moved: string[]
 ) {
-	const ended = await tx
+	const ended = await perClassEndedOn(tx, memberIds, date);
+	let stays = false;
+	for (const { id } of ended) {
+		await tx
+			.select({ id: membership.id })
+			.from(membership)
+			.where(eq(membership.id, id))
+			.for('update');
+		const day = await endedDay(tx, id, date, moved);
+		if (!day) continue;
+		await rebillClassDay(tx, actor, day.plan, date, day.present);
+		if (memberIds.some((m) => day.present.has(m))) stays = true;
+	}
+	return stays;
+}
+
+/** What rebillEndedPlans would take off once these people have a new plan, to show beforehand. */
+export async function endedPlanFees(
+	db: Db,
+	memberIds: string[],
+	date: StudioDate,
+	except: string[]
+) {
+	const fees: number[] = [];
+	for (const { id } of await perClassEndedOn(db, memberIds, date)) {
+		if (except.includes(id)) continue;
+		const day = await endedDay(db, id, date, memberIds);
+		if (!day) continue;
+		const off = day.billed - (await classDayFee(db, day.plan, date, day.present));
+		if (off) fees.push(off);
+	}
+	return fees;
+}
+
+/** Per-class plans of these people that ended on this day. */
+export async function perClassEndedOn(db: Db, memberIds: string[], date: StudioDate) {
+	if (!memberIds.length) return [];
+	return db
 		.selectDistinct({ id: membership.id })
 		.from(membership)
 		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
@@ -237,42 +284,37 @@ export async function rebillEndedPlans(
 			)
 		)
 		.orderBy(asc(membership.id));
-	let stays = false;
-	for (const { id } of ended) {
-		await tx
-			.select({ id: membership.id })
-			.from(membership)
-			.where(eq(membership.id, id))
-			.for('update');
-		// Fees a plan change took off were asked about then, and aren't brought back.
-		if (!(await billedForDay(tx, id, date))) continue;
-		const plan = (await tx.query.membership.findFirst({
-			where: eq(membership.id, id),
-			with: { members: true }
-		}))!;
-		const people = plan.members.map((m) => m.memberId);
-		const marks = await tx
-			.select({ memberId: attendance.memberId })
-			.from(attendance)
-			.where(
-				and(
-					inArray(attendance.memberId, people),
-					eq(attendance.date, date),
-					eq(attendance.status, 'present')
-				)
-			);
-		const waived = await waivedOn(tx, people, date);
-		const gone = new Set([...moved, ...(await movedOn(tx, id, people, date))]);
-		const present = new Set<string>();
-		for (const { memberId } of marks) {
-			if (waived.has(memberId) || gone.has(memberId)) continue;
-			if (await membershipOn(tx, memberId, date)) continue;
-			present.add(memberId);
-		}
-		await rebillClassDay(tx, actor, plan, date, present);
-		if (memberIds.some((m) => present.has(m))) stays = true;
+}
+
+/** A plan's last day, if it charged one, and who still has a class on it. */
+async function endedDay(tx: Db, id: string, date: StudioDate, moved: string[]) {
+	// Fees a plan change took off were asked about then, and aren't brought back.
+	const billed = await billedForDay(tx, id, date);
+	if (!billed) return null;
+	const plan = (await tx.query.membership.findFirst({
+		where: eq(membership.id, id),
+		with: { members: true }
+	}))!;
+	const people = plan.members.map((m) => m.memberId);
+	const marks = await tx
+		.select({ memberId: attendance.memberId })
+		.from(attendance)
+		.where(
+			and(
+				inArray(attendance.memberId, people),
+				eq(attendance.date, date),
+				eq(attendance.status, 'present')
+			)
+		);
+	const waived = await waivedOn(tx, people, date);
+	const gone = new Set([...moved, ...(await movedOn(tx, id, people, date))]);
+	const present = new Set<string>();
+	for (const { memberId } of marks) {
+		if (waived.has(memberId) || gone.has(memberId)) continue;
+		if (await membershipOn(tx, memberId, date)) continue;
+		present.add(memberId);
 	}
-	return stays;
+	return { plan, billed, present };
 }
 
 /**
@@ -384,16 +426,18 @@ export async function visitsWithoutPlan(db: Db, actor: Actor, memberId?: string)
 		.orderBy(sql`min(${renewalReview.date})`, asc(member.fullName));
 }
 
-/** Lets a person's visits without a plan go uncharged, with a reason. */
+/** Lets the visits without a plan that the owner was shown go uncharged, with a reason. */
 export async function waiveVisitsWithoutPlan(
 	database: Database,
 	actor: Actor,
 	memberId: string,
+	dates: StudioDate[],
 	reason: string
 ) {
 	authorize(actor, 'billing.manage');
 	if (!reason.trim()) throw new RuleError('reason_required', 'reason');
 	await database.transaction(async (tx) => {
+		for (const date of [...dates].sort()) await assertOpen(tx, date);
 		const waived = await tx
 			.update(renewalReview)
 			.set({
@@ -407,6 +451,7 @@ export async function waiveVisitsWithoutPlan(
 				and(
 					isNull(renewalReview.membershipId),
 					eq(renewalReview.memberId, memberId),
+					inArray(renewalReview.date, dates),
 					eq(renewalReview.status, 'open')
 				)
 			)

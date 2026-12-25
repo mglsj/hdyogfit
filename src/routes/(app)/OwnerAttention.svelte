@@ -89,12 +89,15 @@
 							>
 								{p.fullName}
 							</Button>
+							<!-- Every day by name before letting them go: exactly these are let go. -->
 							<p class="text-muted-foreground">
-								{m.home_came_without_plan({ dates: dayList(p.dates) })}
+								{m.home_came_without_plan({ dates: dayList(p.dates, waiving === p.memberId) })}
 							</p>
 						</div>
 						{#if waiving === p.memberId}
-							{@render waiver(p.memberId, () => waivePlanless({ memberId: p.memberId, reason }))}
+							{@render waiver(p.memberId, () =>
+								waivePlanless({ memberId: p.memberId, dates: p.dates, reason })
+							)}
 						{:else}
 							<div class="paired-grid grid gap-2">
 								<Button size="lg" href="/members/{p.memberId}/plan">{m.plan_set_up()}</Button>

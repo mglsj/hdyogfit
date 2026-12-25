@@ -120,15 +120,31 @@ export async function isLocked(db: Db, date: StudioDate) {
 	return Boolean(found);
 }
 
+/** Before relying on whether a month is locked, or changing it: holds it so until the end of `tx`. */
+export async function holdMonth(tx: Db, month: string, reason: 'save' | 'lock') {
+	const key = sql`hashtext(${'month:' + month})`;
+	await tx.execute(
+		reason === 'save'
+			? sql`select pg_advisory_xact_lock_shared(${key})`
+			: sql`select pg_advisory_xact_lock(${key})`
+	);
+}
+
+/** For anything that saves: like `isLocked`, and the month can't be locked or reopened meanwhile. */
+export async function lockedForSave(tx: Db, date: StudioDate) {
+	await holdMonth(tx, monthOf(date), 'save');
+	return isLocked(tx, date);
+}
+
 /** The day itself, or the first one after it whose month is not locked. */
 export async function firstOpenDay(tx: Db, date: StudioDate) {
-	while (await isLocked(tx, date)) date = addMonthsAnchored(`${date.slice(0, 7)}-01`, 1);
+	while (await lockedForSave(tx, date)) date = addMonthsAnchored(`${date.slice(0, 7)}-01`, 1);
 	return date;
 }
 
 /** Changes dated in a locked month are refused until an owner reopens it. */
 export async function assertOpen(db: Db, date: StudioDate) {
-	if (await isLocked(db, date)) throw new RuleError('month_locked');
+	if (await lockedForSave(db, date)) throw new RuleError('month_locked');
 }
 
 /** The next bill or receipt number for the date's financial year, never reused. */

@@ -16,7 +16,7 @@ import type { Actor } from '#lib/domain/permissions.ts';
 import { priceOn } from '#lib/domain/pricing.ts';
 import { audit } from './audit';
 import { postCharge } from './bills';
-import { isLocked, partyOfMember } from './ledger';
+import { lockedForSave, partyOfMember } from './ledger';
 import { authorize, RuleError } from './errors';
 
 export type MembershipKind = 'per_class' | 'monthly';
@@ -139,6 +139,8 @@ export async function insertMembership(
 		if (firstRate !== input.quotedPaise) throw new RuleError('plan_price_changed', 'packageId');
 	}
 
+	// Even with no fees yet, a locked month's plans can't be rewritten.
+	if (await lockedForSave(tx, input.startDate)) throw new RuleError('month_locked', 'startDate');
 	const [created] = await tx
 		.insert(membership)
 		.values({
@@ -232,6 +234,32 @@ export async function addPeriod(
 	return period;
 }
 
+/** Classes charged one at a time that a plan covering these days takes off. */
+export async function singleCharges(
+	db: Db,
+	p: { memberIds: string[]; from: StudioDate; to?: StudioDate }
+) {
+	return db
+		.select({
+			membershipId: charge.membershipId,
+			memberId: charge.note,
+			date: charge.date,
+			amountPaise: sql<number>`sum(${charge.amountPaise})::int`
+		})
+		.from(charge)
+		.where(
+			and(
+				eq(charge.kind, 'visit'),
+				inArray(charge.note, p.memberIds),
+				gte(charge.date, p.from),
+				p.to ? lt(charge.date, p.to) : undefined
+			)
+		)
+		.groupBy(charge.membershipId, charge.note, charge.date)
+		.having(sql`sum(${charge.amountPaise}) <> 0`)
+		.orderBy(asc(charge.date));
+}
+
 /**
  * A plan now covers these days: it answers the open questions about them, and takes off classes
  * charged one at a time. Those may be on a previous plan, so they are found by person and day.
@@ -265,25 +293,7 @@ async function releaseSingles(
 				or(eq(renewalReview.status, 'open'), eq(renewalReview.decision, 'charge_once'))
 			)
 		);
-	const visits = await tx
-		.select({
-			membershipId: charge.membershipId,
-			memberId: charge.note,
-			date: charge.date,
-			amountPaise: sql<number>`sum(${charge.amountPaise})::int`
-		})
-		.from(charge)
-		.where(
-			and(
-				eq(charge.kind, 'visit'),
-				inArray(charge.note, p.memberIds),
-				gte(charge.date, p.from),
-				p.to ? lt(charge.date, p.to) : undefined
-			)
-		)
-		.groupBy(charge.membershipId, charge.note, charge.date)
-		.having(sql`sum(${charge.amountPaise}) <> 0`)
-		.orderBy(asc(charge.date));
+	const visits = await singleCharges(tx, p);
 	for (const visit of visits) {
 		await postCharge(tx, actor, {
 			membershipId: visit.membershipId,
@@ -291,7 +301,7 @@ async function releaseSingles(
 			memberId: visit.memberId!,
 			note: visit.memberId,
 			date: visit.date,
-			postOn: (await isLocked(tx, visit.date)) ? p.from : visit.date,
+			postOn: (await lockedForSave(tx, visit.date)) ? p.from : visit.date,
 			amountPaise: -visit.amountPaise
 		});
 	}
@@ -316,6 +326,7 @@ export async function endMembership(
 		const paidUntil = paid.reduce((latest, p) => (p.to > latest ? p.to : latest), endedOn);
 		if (found.endedOn === paidUntil) return;
 		if (found.endedOn) throw new RuleError('plan_already_ended', 'endedOn');
+		if (await lockedForSave(tx, paidUntil)) throw new RuleError('month_locked', 'endedOn');
 		await tx.update(membership).set({ endedOn: paidUntil }).where(eq(membership.id, id));
 		await audit(tx, actor, {
 			action: 'membership.end',

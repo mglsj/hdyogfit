@@ -68,7 +68,9 @@
 						? m.attendance_review({ name: p.fullName ?? '' })
 						: p.detail === 'month_locked'
 							? m.attendance_locked({ name: p.fullName ?? '' })
-							: m.attendance_rejected({ name: p.fullName ?? '' })}
+							: p.detail === 'before_joining' || p.detail === 'future_day'
+								? `${m.attendance_rejected({ name: p.fullName ?? '' })} ${p.detail === 'future_day' ? m.err_future_day() : m.err_before_joining()}`
+								: m.attendance_rejected({ name: p.fullName ?? '' })}
 				</p>
 			{/each}
 			<Button variant="outline" class="self-start" onclick={() => sync.dismissProblems()}>

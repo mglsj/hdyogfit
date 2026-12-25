@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -8,6 +8,8 @@ import {
 	classSession,
 	classTeacher
 } from '../db/schema';
+import { addMonthsAnchored } from '#lib/domain/billing.ts';
+import { addDays } from '#lib/format.ts';
 import {
 	sessionsOn,
 	type BatchPlan,
@@ -18,7 +20,7 @@ import {
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
 import { authorize, RuleError } from './errors';
-import { assertOpen } from './ledger';
+import { assertOpen, lockedForSave } from './ledger';
 
 export type { Eligibility } from '#lib/domain/calendar.ts';
 import type { Eligibility } from '#lib/domain/calendar.ts';
@@ -108,10 +110,16 @@ export async function updateBatch(
 	id: string,
 	input: Pick<BatchInput, 'name' | 'capacity' | 'eligibility' | 'instructorUserId'> & {
 		activeUntil: StudioDate | null;
-	}
+	},
+	today: StudioDate = studioToday()
 ) {
 	authorize(actor, 'schedule.manage');
 	await database.transaction(async (tx) => {
+		await lockCalendar(tx, id);
+		const [before] = await tx
+			.select({ activeUntil: batch.activeUntil })
+			.from(batch)
+			.where(eq(batch.id, id));
 		await tx
 			.update(batch)
 			.set({
@@ -122,6 +130,18 @@ export async function updateBatch(
 				activeUntil: input.activeUntil
 			})
 			.where(eq(batch.id, id));
+		if (before && before.activeUntil !== input.activeUntil) {
+			// The days between the old and the new end gain or lose their classes.
+			const [end, later] = [before.activeUntil, input.activeUntil].filter((d) => d !== null).sort();
+			const from = addDays(end, 1);
+			const last = later && later < today ? later : today;
+			let day = from;
+			do {
+				await assertOpen(tx, day);
+				day = addMonthsAnchored(`${day.slice(0, 7)}-01`, 1);
+			} while (day <= last);
+			await reconcileFrom(tx, id, from);
+		}
 		await audit(tx, actor, { action: 'batch.update', entity: 'batch', entityId: id, data: input });
 	});
 }
@@ -141,6 +161,7 @@ export async function setBatchSchedule(
 	checkTimes(input.startTime, input.endTime, input.weekdays);
 	if (input.effectiveFrom < today) throw new RuleError('schedule_date_in_past', 'effectiveFrom');
 	await database.transaction(async (tx) => {
+		await lockCalendar(tx, input.batchId);
 		const [found] = await tx
 			.select({ id: batch.id })
 			.from(batch)
@@ -155,6 +176,7 @@ export async function setBatchSchedule(
 					eq(batchSchedule.effectiveFrom, input.effectiveFrom)
 				)
 			);
+		await assertOpen(tx, input.effectiveFrom);
 		if (started && input.effectiveFrom <= today) {
 			throw new RuleError('schedule_date_in_past', 'effectiveFrom');
 		}
@@ -172,6 +194,7 @@ export async function setBatchSchedule(
 				target: [batchSchedule.batchId, batchSchedule.effectiveFrom],
 				set: values
 			});
+		await reconcileFrom(tx, input.batchId, input.effectiveFrom);
 		const { reason, ...data } = input;
 		await audit(tx, actor, {
 			action: 'batch.schedule',
@@ -199,6 +222,8 @@ export async function addCalendarException(
 	}
 	return database.transaction(async (tx) => {
 		await lockCalendar(tx, input.batchId);
+		// Which classes were held decides absences and teachers' days, settled in a locked month.
+		await assertOpen(tx, input.date);
 		if (input.kind === 'special') {
 			// The timetable ignores an extra class on a day the batch has its usual one, even if
 			// that was cancelled.
@@ -237,6 +262,7 @@ export async function addCalendarException(
 				createdBy: actor.userId
 			})
 			.returning({ id: calendarException.id });
+		await reconcileDay(tx, input.batchId, input.date);
 		await audit(tx, actor, {
 			action: 'calendar.add',
 			entity: 'calendar_exception',
@@ -288,7 +314,59 @@ export async function lockTimetable(tx: Db, batchId: string, reason: 'mark' | 'c
 /** Calendar changes are made one at a time, so two can't each miss the other. */
 async function lockCalendar(tx: Db, batchId: string | null) {
 	await tx.execute(sql`select pg_advisory_xact_lock(hashtext('calendar'))`);
-	if (batchId) await lockTimetable(tx, batchId, 'change');
+	const batches = batchId
+		? [{ id: batchId }]
+		: await tx.select({ id: batch.id }).from(batch).orderBy(asc(batch.id));
+	for (const { id } of batches) await lockTimetable(tx, id, 'change');
+}
+
+/**
+ * Keeps a class session in step with the calendar: a holiday or cancellation cancels it,
+ * lifting one reopens it, and a new time reaches it.
+ */
+export async function reconcile(
+	db: Db,
+	session: Pick<
+		typeof classSession.$inferSelect,
+		'id' | 'batchId' | 'date' | 'status' | 'startTime' | 'endTime'
+	>
+): Promise<typeof session.status> {
+	if (session.status === 'closed') return 'closed';
+	const planned = (await classesOn(db, session.date)).find((c) => c.batchId === session.batchId);
+	const status = !planned || planned.status === 'cancelled' ? 'cancelled' : 'open';
+	// Whether a class was held decides if its absences count, which is settled in a locked month.
+	if (status !== session.status && (await lockedForSave(db, session.date))) return session.status;
+	const { startTime, endTime } = planned ?? session;
+	if (status !== session.status || startTime !== session.startTime || endTime !== session.endTime) {
+		// Someone may have finished the class since it was read; that stands.
+		const [updated] = await db
+			.update(classSession)
+			.set({ status, startTime, endTime })
+			.where(and(eq(classSession.id, session.id), ne(classSession.status, 'closed')))
+			.returning({ id: classSession.id });
+		if (!updated) return 'closed';
+	}
+	return status;
+}
+
+/** After a calendar change: classes already opened that day follow it, so absences count rightly. */
+async function reconcileDay(tx: Db, batchId: string | null, date: StudioDate) {
+	const opened = await tx
+		.select()
+		.from(classSession)
+		.where(
+			and(eq(classSession.date, date), batchId ? eq(classSession.batchId, batchId) : undefined)
+		);
+	for (const session of opened) await reconcile(tx, session);
+}
+
+/** After a timetable change: the batch's classes already opened from this day on follow it. */
+async function reconcileFrom(tx: Db, batchId: string, from: StudioDate) {
+	const opened = await tx
+		.select()
+		.from(classSession)
+		.where(and(eq(classSession.batchId, batchId), gte(classSession.date, from)));
+	for (const session of opened) await reconcile(tx, session);
 }
 
 /** A new class on a day without one starts with no teacher marked, whatever was there before. */
@@ -385,6 +463,8 @@ export async function moveClass(
 		await lockCalendar(tx, batchId);
 		const [found] = await tx.select().from(batch).where(eq(batch.id, batchId));
 		if (!found) throw new RuleError('not_found');
+		await assertOpen(tx, date);
+		await assertOpen(tx, toDate);
 		const planned = await classesOnDates(tx, [date, toDate]);
 		const own = (day: StudioDate) => planned.get(day)!.find((c) => c.batchId === batchId);
 		const old = own(date);
@@ -439,8 +519,10 @@ export async function removeCalendarException(database: Database, actor: Actor, 
 	await database.transaction(async (tx) => {
 		const [found] = await tx.select().from(calendarException).where(eq(calendarException.id, id));
 		if (!found) throw new RuleError('not_found');
+		await lockCalendar(tx, found.batchId);
+		await assertOpen(tx, found.date);
+		if (found.otherDate) await assertOpen(tx, found.otherDate);
 		if (found.otherDate && found.batchId) {
-			await lockCalendar(tx, found.batchId);
 			const newDay = found.kind === 'special' ? found.date : found.otherDate;
 			await clearDay(tx, found.batchId, newDay, new RuleError('move_undo_marked'));
 		}
@@ -462,7 +544,7 @@ export async function removeCalendarException(database: Database, actor: Actor, 
 			// The new day too: its timetable may have gained a class of its own since.
 			await reopenDay(tx, removed.batchId, removed.date);
 			await reopenDay(tx, removed.batchId, removed.otherDate);
-		}
+		} else if (removed) await reconcileDay(tx, removed.batchId, removed.date);
 		await audit(tx, actor, {
 			action: 'calendar.remove',
 			entity: 'calendar_exception',

@@ -23,8 +23,8 @@
 				<Skeleton class="h-6 w-16 rounded-full" />
 				<Skeleton class="h-6 w-16 rounded-full" />
 			</div>
-			<Skeleton class="size-10" />
-			<Skeleton class="size-10" />
+			<Skeleton class="size-11" />
+			<Skeleton class="size-11" />
 		</div>
 		<div class="mb-6 flex flex-col gap-2">
 			{#if data.role === 'owner'}

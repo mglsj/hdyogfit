@@ -9,25 +9,43 @@ import {
 	membershipPeriod,
 	renewalReview
 } from '../db/schema';
+import { nextRenewal } from '#lib/domain/billing.ts';
 import type { StudioDate } from '#lib/domain/calendar.ts';
 import type { Actor } from '#lib/domain/permissions.ts';
 import { audit } from './audit';
-import { rebillDay, rebillEndedPlans } from './billing';
-import { postCharge } from './bills';
+import { endedPlanFees, perClassEndedOn, rebillDay, rebillEndedPlans } from './billing';
+import { lockParty, postCharge } from './bills';
 import { authorize, RuleError } from './errors';
-import { isLocked, partyOfMember } from './ledger';
-import { everRan, insertMembership, lockMembers, type MembershipInput } from './memberships';
+import { lockedForSave, partyOfMember } from './ledger';
+import {
+	everRan,
+	insertMembership,
+	lockMembers,
+	singleCharges,
+	type MembershipInput
+} from './memberships';
 
 /**
  * Sets up a plan and brings the classes already attended since its first day under it: a
  * per-class plan charges them, a monthly one covers them (or asks, past its paid month).
  */
-export async function startPlan(database: Database, actor: Actor, input: MembershipInput) {
+export async function startPlan(
+	database: Database,
+	actor: Actor,
+	input: MembershipInput,
+	/** A plan that ends by then, and what planChangeEffect showed about it, as in changePlan. */
+	follows?: { id: string; shown: string }
+) {
 	authorize(actor, 'billing.manage');
 	return database.transaction(async (tx) => {
 		// A class their old plan charged on its last day moves to the new one. Before the new
 		// bill, so money already paid on it goes towards that.
 		await lockMembers(tx, input.memberIds);
+		await holdPlans(tx, follows ? [follows.id] : [], input, input.memberIds);
+		if (follows) {
+			const now = await planChangeEffect(tx, actor, follows.id, input.startDate, input);
+			if (JSON.stringify(now) !== follows.shown) throw new RuleError('plan_fees_changed');
+		}
 		await rebillEndedPlans(tx, actor, input.memberIds, input.startDate, input.memberIds);
 		const created = await insertMembership(tx, actor, input);
 		await rebillSince(tx, actor, input.memberIds, input.startDate);
@@ -44,42 +62,36 @@ export async function changePlan(
 	database: Database,
 	actor: Actor,
 	membershipId: string,
-	input: MembershipInput
+	input: MembershipInput,
+	/** What planChangeEffect showed, as JSON: anything else being taken off is refused. */
+	shown?: string
 ) {
 	authorize(actor, 'billing.manage');
 	const from = input.startDate;
 	return database.transaction(async (tx) => {
 		// Even with no fees to move, a locked month's plans can't be rewritten.
-		if (await isLocked(tx, from)) throw new RuleError('month_locked', 'startDate');
+		if (await lockedForSave(tx, from)) throw new RuleError('month_locked', 'startDate');
 		const before = await membersOf(tx, await plansReplaced(tx, membershipId, from));
 		const people = [...new Set([...before, ...input.memberIds])];
 		await lockMembers(tx, people);
 		const replaced = await plansReplaced(tx, membershipId, from);
-		const lockedPlans = await tx
-			.select()
-			.from(membership)
-			.where(inArray(membership.id, replaced))
-			.orderBy(asc(membership.id))
-			.for('update');
-		const old = lockedPlans.find((p) => p.id === membershipId);
+		const held = await holdPlans(tx, replaced, input, people);
+		const old = held.find((p) => p.id === membershipId);
 		if (!old) throw new RuleError('not_found');
 		if (old.endedOn && (old.endedOn <= from || old.endedOn <= old.startDate)) {
 			throw new RuleError('plan_already_ended', 'startDate');
 		}
 
-		const { months, classes } = await feesFrom(tx, replaced, from);
+		const fees = await feesFrom(tx, replaced, from);
+		const joining = await feesOfJoining(tx, input, from, replaced);
+		if (shown !== undefined && shown !== JSON.stringify(effectOf(old, fees, joining)))
+			throw new RuleError('plan_fees_changed');
+		const { months, classes } = fees;
 		const since = months[0] && months[0].from < from ? months[0].from : from;
-		// Lock the visits the replacement may answer before corrections lock the payer.
-		await tx
-			.select({ id: renewalReview.id })
-			.from(renewalReview)
-			.where(and(inArray(renewalReview.memberId, people), gte(renewalReview.date, since)))
-			.orderBy(asc(renewalReview.id))
-			.for('update');
 		for (const month of months) {
 			// A paid month that began in a locked month is taken off in the open month of
 			// the change, so the locked books stay as they were.
-			const locked = await isLocked(tx, month.from);
+			const locked = await lockedForSave(tx, month.from);
 			await postCharge(tx, actor, {
 				membershipId: month.membershipId,
 				kind: 'month',
@@ -96,7 +108,7 @@ export async function changePlan(
 				membershipId: c.membershipId,
 				kind: c.kind,
 				date: c.date,
-				postOn: c.kind === 'visit' && (await isLocked(tx, c.date)) ? from : c.date,
+				postOn: c.kind === 'visit' && (await lockedForSave(tx, c.date)) ? from : c.date,
 				// Visit charges carry whose visit it was in the note (see rebillDay).
 				memberId: c.kind === 'visit' ? c.note! : undefined,
 				note: c.kind === 'visit' ? c.note : null,
@@ -160,19 +172,84 @@ export async function changePlan(
 	});
 }
 
+type NewPlan = Pick<MembershipInput, 'memberIds' | 'kind'>;
+
+/** Class fees on plans other than those replaced, which the new plan takes over as well. */
+async function feesOfJoining(db: Db, next: NewPlan, from: StudioDate, replaced: string[]) {
+	const ended = await endedPlanFees(db, next.memberIds, from, replaced);
+	const to = next.kind === 'monthly' ? nextRenewal(from, from) : undefined;
+	const singles = await singleCharges(db, { memberIds: next.memberIds, from, to });
+	return [
+		...ended,
+		...singles.filter((s) => !replaced.includes(s.membershipId)).map((s) => s.amountPaise)
+	];
+}
+
+/**
+ * Holds everything a new plan can take fees off, always in the same order: the plans, the
+ * visits it may answer, then every payer. What is read after this stays true until saved, and
+ * two changes can't each wait for the other.
+ */
+async function holdPlans(
+	tx: Db,
+	replaced: string[],
+	{ memberIds, startDate: from }: MembershipInput,
+	people: string[]
+) {
+	const ended = await perClassEndedOn(tx, memberIds, from);
+	const singles = await singleCharges(tx, { memberIds, from });
+	const ids = new Set([
+		...replaced,
+		...ended.map((e) => e.id),
+		...singles.map((s) => s.membershipId)
+	]);
+	const plans = await tx
+		.select()
+		.from(membership)
+		.where(inArray(membership.id, [...ids]))
+		.orderBy(asc(membership.id))
+		.for('update');
+	const { months } = await feesFrom(tx, replaced, from);
+	const since = months[0] && months[0].from < from ? months[0].from : from;
+	await tx
+		.select({ id: renewalReview.id })
+		.from(renewalReview)
+		.where(and(inArray(renewalReview.memberId, people), gte(renewalReview.date, since)))
+		.orderBy(asc(renewalReview.id))
+		.for('update');
+	const parties = new Set(plans.map((p) => p.party));
+	for (const id of memberIds) parties.add(await partyOfMember(tx, id));
+	for (const party of [...parties].sort()) await lockParty(tx, party);
+	return plans;
+}
+
 /** What changing a plan from a day would take off, to show before saving. */
 export async function planChangeEffect(
 	db: Db,
 	actor: Actor,
 	membershipId: string,
-	from: StudioDate
+	from: StudioDate,
+	/** The new plan: someone joining may bring class fees of their own. */
+	next?: NewPlan
 ) {
 	authorize(actor, 'billing.manage');
-	const { months, classes } = await feesFrom(db, await plansReplaced(db, membershipId, from), from);
+	const replaced = await plansReplaced(db, membershipId, from);
+	const [old] = await db.select().from(membership).where(eq(membership.id, membershipId));
+	const joining = next ? await feesOfJoining(db, next, from, replaced) : [];
+	return effectOf(old, await feesFrom(db, replaced, from), joining);
+}
+
+function effectOf(
+	old: Pick<typeof membership.$inferSelect, 'endedOn'>,
+	{ months, classes }: Awaited<ReturnType<typeof feesFrom>>,
+	joining: number[]
+) {
 	return {
+		/** Someone may stop the plan meanwhile, which changes what the new one does. */
+		endedOn: old.endedOn,
 		months: months.map((m) => ({ from: m.from, to: m.to, amountPaise: m.amountPaise })),
-		classCount: classes.length,
-		classPaise: classes.reduce((sum, c) => sum + c.amountPaise, 0)
+		classCount: classes.length + joining.length,
+		classPaise: [...classes.map((c) => c.amountPaise), ...joining].reduce((a, b) => a + b, 0)
 	};
 }
 

@@ -33,6 +33,8 @@ test('the teacher works with their own batch only: no adding members, no money s
 
 	await page.goto('/finance');
 	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
+	// The menu stays, so there is a way on from here.
+	await expect(mainNav(page).getByRole('link', { name: 'Attendance' })).toBeVisible();
 	await page.goto('/more/access');
 	await expect(page.getByText("You don't have permission to do this.")).toBeVisible();
 });

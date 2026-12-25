@@ -113,6 +113,7 @@
 	<Button
 		variant="ghost"
 		size="icon-lg"
+		class="size-11"
 		href="/finance?month={shift(-1)}"
 		aria-label={m.money_prev_month()}
 	>
@@ -126,11 +127,12 @@
 		{monthName}
 	</span>
 	{#if isFuture}
-		<span class="size-10"></span>
+		<span class="size-11"></span>
 	{:else}
 		<Button
 			variant="ghost"
 			size="icon-lg"
+			class="size-11"
 			href="/finance?month={shift(1)}"
 			aria-label={m.money_next_month()}
 		>

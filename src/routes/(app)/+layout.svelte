@@ -104,7 +104,7 @@
 
 {#snippet sidebarToggle()}
 	<div class="hidden items-center gap-2 md:flex">
-		<Sidebar.Trigger class="-ms-1 size-10" aria-label={m.sidebar_toggle()} />
+		<Sidebar.Trigger class="-ms-1 size-11" aria-label={m.sidebar_toggle()} />
 		<Separator orientation="vertical" class="me-1 data-vertical:h-4 data-vertical:self-auto" />
 	</div>
 {/snippet}

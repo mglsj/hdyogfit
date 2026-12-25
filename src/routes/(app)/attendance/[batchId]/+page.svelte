@@ -5,7 +5,8 @@
 	import PageBoundary from '#lib/components/app/PageBoundary.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { studioToday } from '#lib/domain/calendar.ts';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { liveToday } from '#lib/attendance/today.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import PastRoster from './PastRoster.svelte';
 	import RosterContent from './RosterContent.svelte';
@@ -14,7 +15,8 @@
 
 	let { data, params }: PageProps = $props();
 
-	const today = studioToday();
+	const now = liveToday();
+	const today = $derived(now.day);
 	/** An earlier day's class: owners correct it, teachers look at it. */
 	const day = $derived.by(() => {
 		const asked = page.url.searchParams.get('date');
@@ -32,9 +34,15 @@
 <DayPicker day={day ?? today} {today} />
 {#if browser}<SyncStatus userId={data.userId} />{/if}
 
+{#if now.moved && !day}
+	<Alert.Root role="status" class="mb-4">
+		<Alert.Description class="text-base">{m.attendance_new_day()}</Alert.Description>
+	</Alert.Root>
+{/if}
+
 <!-- Another day is another roster: start it fresh (skeleton) so nobody ticks the
      previous day's list while the new one loads. -->
-<PageBoundary key={`${params.batchId}:${day ?? ''}`} clientOnly>
+<PageBoundary key={`${params.batchId}:${day ?? today}`} clientOnly>
 	{#snippet skeleton()}
 		<div aria-hidden="true">
 			<Skeleton class="mb-4 h-5 w-48" />
@@ -52,6 +60,14 @@
 	{#if day && data.role !== 'owner'}
 		<PastRoster batchId={params.batchId} {day} onname={(name: string) => (batchName = name)} />
 	{:else}
-		<RosterContent {data} {params} {day} onname={(name: string) => (batchName = name)} />
+		<RosterContent
+			{data}
+			{params}
+			{day}
+			{today}
+			moved={now.moved}
+			onday={(date: string) => now.follow(date)}
+			onname={(name: string) => (batchName = name)}
+		/>
 	{/if}
 </PageBoundary>
