@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -71,10 +71,10 @@ export async function changePlan(
 	return database.transaction(async (tx) => {
 		// Even with no fees to move, a locked month's plans can't be rewritten.
 		if (await lockedForSave(tx, from)) throw new RuleError('month_locked', 'startDate');
-		const before = await membersOf(tx, await plansReplaced(tx, membershipId, from));
+		const before = await membersOf(tx, (await plansReplaced(tx, membershipId, from)).ids);
 		const people = [...new Set([...before, ...input.memberIds])];
 		await lockMembers(tx, people);
-		const replaced = await plansReplaced(tx, membershipId, from);
+		const { ids: replaced } = await plansReplaced(tx, membershipId, from);
 		const held = await holdPlans(tx, replaced, input, people);
 		const old = held.find((p) => p.id === membershipId);
 		if (!old) throw new RuleError('not_found');
@@ -176,9 +176,11 @@ type NewPlan = Pick<MembershipInput, 'memberIds' | 'kind'>;
 
 /** Class fees on plans other than those replaced, which the new plan takes over as well. */
 async function feesOfJoining(db: Db, next: NewPlan, from: StudioDate, replaced: string[]) {
-	const ended = await endedPlanFees(db, next.memberIds, from, replaced);
 	const to = next.kind === 'monthly' ? nextRenewal(from, from) : undefined;
-	const singles = await singleCharges(db, { memberIds: next.memberIds, from, to });
+	const [ended, singles] = await Promise.all([
+		endedPlanFees(db, next.memberIds, from, replaced),
+		singleCharges(db, { memberIds: next.memberIds, from, to })
+	]);
 	return [
 		...ended,
 		...singles.filter((s) => !replaced.includes(s.membershipId)).map((s) => s.amountPaise)
@@ -233,10 +235,12 @@ export async function planChangeEffect(
 	next?: NewPlan
 ) {
 	authorize(actor, 'billing.manage');
-	const replaced = await plansReplaced(db, membershipId, from);
-	const [old] = await db.select().from(membership).where(eq(membership.id, membershipId));
-	const joining = next ? await feesOfJoining(db, next, from, replaced) : [];
-	return effectOf(old, await feesFrom(db, replaced, from), joining);
+	const { old, ids } = await plansReplaced(db, membershipId, from);
+	const [fees, joining] = await Promise.all([
+		feesFrom(db, ids, from),
+		next ? feesOfJoining(db, next, from, ids) : []
+	]);
+	return effectOf(old, fees, joining);
 }
 
 function effectOf(
@@ -258,21 +262,29 @@ function effectOf(
  * reaches back into (moving a start date earlier, twice).
  */
 async function plansReplaced(db: Db, membershipId: string, from: StudioDate) {
-	const [old] = await db.select().from(membership).where(eq(membership.id, membershipId));
-	if (!old) throw new RuleError('not_found');
-	const earlier = await db
-		.selectDistinct({ id: membership.id })
-		.from(membership)
-		.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
-		.where(
-			and(
-				inArray(membershipMember.memberId, await membersOf(db, [membershipId])),
-				lt(membership.startDate, old.startDate),
-				or(isNull(membership.endedOn), gt(membership.endedOn, from)),
-				everRan()
+	const itself = eq(membership.id, membershipId);
+	const itsPeople = db
+		.select({ memberId: membershipMember.memberId })
+		.from(membershipMember)
+		.where(eq(membershipMember.membershipId, membershipId));
+	const itsStart = db.select({ startDate: membership.startDate }).from(membership).where(itself);
+	const [[old], earlier] = await Promise.all([
+		db.select().from(membership).where(itself),
+		db
+			.selectDistinct({ id: membership.id })
+			.from(membership)
+			.innerJoin(membershipMember, eq(membershipMember.membershipId, membership.id))
+			.where(
+				and(
+					inArray(membershipMember.memberId, itsPeople),
+					sql`${membership.startDate} < ${itsStart}`,
+					or(isNull(membership.endedOn), gt(membership.endedOn, from)),
+					everRan()
+				)
 			)
-		);
-	return [membershipId, ...earlier.map((e) => e.id)];
+	]);
+	if (!old) throw new RuleError('not_found');
+	return { old, ids: [membershipId, ...earlier.map((e) => e.id)] };
 }
 
 async function membersOf(db: Db, membershipIds: string[]) {
@@ -285,7 +297,7 @@ async function membersOf(db: Db, membershipIds: string[]) {
 
 /** These plans' months that reach past a day, and their class fees from that day on. */
 async function feesFrom(db: Db, membershipIds: string[], from: StudioDate) {
-	const months = await db
+	const readMonths = db
 		.select({
 			id: membershipPeriod.id,
 			membershipId: membershipPeriod.membershipId,
@@ -304,7 +316,7 @@ async function feesFrom(db: Db, membershipIds: string[], from: StudioDate) {
 		)
 		.groupBy(membershipPeriod.id)
 		.orderBy(asc(membershipPeriod.from));
-	const classes = await db
+	const readClasses = db
 		.select({
 			membershipId: charge.membershipId,
 			kind: sql<'day' | 'visit'>`${charge.kind}`,
@@ -323,6 +335,7 @@ async function feesFrom(db: Db, membershipIds: string[], from: StudioDate) {
 		.groupBy(charge.membershipId, charge.kind, charge.date, charge.note)
 		.having(sql`sum(${charge.amountPaise}) <> 0`)
 		.orderBy(asc(charge.date));
+	const [months, classes] = await Promise.all([readMonths, readClasses]);
 	return { months, classes };
 }
 

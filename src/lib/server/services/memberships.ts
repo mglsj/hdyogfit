@@ -356,16 +356,12 @@ export function splitPlans<T extends { startDate: StudioDate; endedOn: StudioDat
 
 /** A member's memberships, newest first, with partners, package and paid months. */
 export async function membershipsOf(db: Db, memberId: string) {
-	const links = await db
+	const theirs = db
 		.select({ membershipId: membershipMember.membershipId })
 		.from(membershipMember)
 		.where(eq(membershipMember.memberId, memberId));
-	if (links.length === 0) return [];
 	return db.query.membership.findMany({
-		where: inArray(
-			membership.id,
-			links.map((l) => l.membershipId)
-		),
+		where: inArray(membership.id, theirs),
 		orderBy: (m, { desc }) => [desc(m.startDate), desc(m.createdAt)],
 		with: {
 			package: true,

@@ -1,6 +1,6 @@
 import { logError } from '../error-log';
 import { error } from '@sveltejs/kit';
-import { and, asc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, ilike, inArray, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Database, Db } from '../db/client';
 import {
 	attendance,
@@ -68,7 +68,9 @@ export async function lockAttendanceDay(tx: Db, memberId: string, date: StudioDa
 	await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${memberId} || ${date}))`);
 }
 
-async function getSession(db: Db, sessionId: string) {
+const getSession = (db: Db, sessionId: string) => findSession(db, eq(classSession.id, sessionId));
+
+async function findSession(db: Db, where: SQL | undefined) {
 	const [found] = await db
 		.select({
 			id: classSession.id,
@@ -82,7 +84,7 @@ async function getSession(db: Db, sessionId: string) {
 		})
 		.from(classSession)
 		.innerJoin(batch, eq(batch.id, classSession.batchId))
-		.where(eq(classSession.id, sessionId));
+		.where(where);
 	return found ?? null;
 }
 
@@ -122,72 +124,21 @@ export async function openRoster(
 	date: StudioDate
 ) {
 	await authorizeClass(database.db, actor, batchId, date);
-	const session =
-		(await settledSession(database.db, batchId, date)) ??
-		(await database.transaction(async (tx) => {
+	let [session, list] = await Promise.all([
+		settledSession(database.db, batchId, date),
+		classList(database.db, batchId, date)
+	]);
+	if (!session) {
+		session = await database.transaction(async (tx) => {
 			// Held, so a calendar change or a month being locked can't slip in halfway.
 			await lockTimetable(tx, batchId, 'mark');
 			return ensureSession(tx, batchId, date);
-		}));
+		});
+		// Read before the class was brought up to date.
+		list = await classList(database.db, batchId, date);
+	}
 	const sessionId = session.id;
-
-	const marksHere = await database.db
-		.select({ memberId: attendance.memberId })
-		.from(attendance)
-		.where(eq(attendance.sessionId, sessionId));
-	const people = await database.db
-		.select({
-			id: member.id,
-			fullName: member.fullName,
-			category: member.category,
-			defaultBatchId: member.defaultBatchId
-		})
-		.from(member)
-		.where(
-			or(
-				and(
-					eq(member.defaultBatchId, batchId),
-					eq(member.status, 'active'),
-					lte(member.joiningDate, date)
-				),
-				marksHere.length
-					? inArray(
-							member.id,
-							marksHere.map((m) => m.memberId)
-						)
-					: sql`false`
-			)
-		)
-		.orderBy(asc(sql`lower(${member.fullName})`));
-
-	const marks = people.length
-		? await database.db
-				.select({
-					memberId: attendance.memberId,
-					sessionId: attendance.sessionId,
-					status: attendance.status,
-					version: attendance.version,
-					batchName: batch.name
-				})
-				.from(attendance)
-				.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
-				.innerJoin(batch, eq(batch.id, classSession.batchId))
-				.where(
-					and(
-						inArray(
-							attendance.memberId,
-							people.map((p) => p.id)
-						),
-						eq(attendance.date, date)
-					)
-				)
-		: [];
-
-	const flags = await renewalFlags(
-		database.db,
-		people.map((p) => p.id),
-		date
-	);
+	const { people, marks, flags } = list;
 	const entries = [];
 	for (const person of people) {
 		const markRow = marks.find((m) => m.memberId === person.id);
@@ -206,6 +157,65 @@ export async function openRoster(
 		});
 	}
 	return { session, entries };
+}
+
+/**
+ * Who is on a class's list, their marks that day and what their plans need. Asked all at once
+ * rather than one after another: every wait is a trip to the database.
+ */
+async function classList(db: Db, batchId: string, date: StudioDate) {
+	const markedHere = db
+		.select({ memberId: attendance.memberId })
+		.from(attendance)
+		.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
+		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
+	const listed = or(
+		and(
+			eq(member.defaultBatchId, batchId),
+			eq(member.status, 'active'),
+			lte(member.joiningDate, date)
+		),
+		inArray(member.id, markedHere)
+	);
+	const listedIds = db.select({ id: member.id }).from(member).where(listed);
+	const [people, marks, plans] = await Promise.all([
+		db
+			.select({
+				id: member.id,
+				fullName: member.fullName,
+				category: member.category,
+				defaultBatchId: member.defaultBatchId
+			})
+			.from(member)
+			.where(listed)
+			.orderBy(asc(sql`lower(${member.fullName})`)),
+		db
+			.select({
+				memberId: attendance.memberId,
+				sessionId: attendance.sessionId,
+				status: attendance.status,
+				version: attendance.version,
+				batchName: batch.name
+			})
+			.from(attendance)
+			.innerJoin(classSession, eq(classSession.id, attendance.sessionId))
+			.innerJoin(batch, eq(batch.id, classSession.batchId))
+			.where(and(inArray(attendance.memberId, listedIds), eq(attendance.date, date))),
+		// One row per paid month, and one for a plan without any.
+		db
+			.select({
+				memberId: membershipMember.memberId,
+				membershipId: membership.id,
+				kind: membership.kind,
+				from: membershipPeriod.from,
+				to: membershipPeriod.to
+			})
+			.from(membershipMember)
+			.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
+			.leftJoin(membershipPeriod, eq(membershipPeriod.membershipId, membership.id))
+			.where(and(inArray(membershipMember.memberId, listedIds), runningOn(date)))
+	]);
+	return { people, marks, flags: renewalFlags(people, plans, date) };
 }
 
 /**
@@ -333,14 +343,12 @@ export async function classesWithMarking(db: Db, date: StudioDate) {
 
 /** The class session as it is, when opening it has nothing to create or bring up to date. */
 async function settledSession(db: Db, batchId: string, date: StudioDate) {
-	const [found] = await db
-		.select({ id: classSession.id })
-		.from(classSession)
-		.where(and(eq(classSession.batchId, batchId), eq(classSession.date, date)));
-	if (!found) return null;
-	const session = await getSession(db, found.id);
+	const [session, classes] = await Promise.all([
+		findSession(db, and(eq(classSession.batchId, batchId), eq(classSession.date, date))),
+		classesOn(db, date)
+	]);
 	if (!session || session.status === 'closed') return session;
-	const planned = (await classesOn(db, date)).find((c) => c.batchId === batchId);
+	const planned = classes.find((c) => c.batchId === batchId);
 	const same =
 		planned &&
 		(planned.status === 'cancelled') === (session.status === 'cancelled') &&
@@ -389,36 +397,25 @@ async function ensureSession(db: Db, batchId: string, date: StudioDate) {
  * A gentle reminder for staff, for everyone on a roster at once: the monthly membership
  * has run out, or renews within a week, or they have no plan at all.
  */
-async function renewalFlags(db: Db, memberIds: string[], date: StudioDate) {
+function renewalFlags(
+	people: { id: string }[],
+	plans: {
+		memberId: string;
+		membershipId: string;
+		kind: 'per_class' | 'monthly';
+		from: StudioDate | null;
+		to: StudioDate | null;
+	}[],
+	date: StudioDate
+) {
 	const flags = new Map<string, 'expired' | 'soon' | 'no_plan'>();
-	if (memberIds.length === 0) return flags;
-	const running = await db
-		.select({
-			memberId: membershipMember.memberId,
-			membershipId: membership.id,
-			kind: membership.kind
-		})
-		.from(membershipMember)
-		.innerJoin(membership, eq(membership.id, membershipMember.membershipId))
-		.where(and(inArray(membershipMember.memberId, memberIds), runningOn(date)));
-	const planned = new Set(running.map((p) => p.memberId));
-	for (const id of memberIds) if (!planned.has(id)) flags.set(id, 'no_plan');
-	const plans = running.filter((p) => p.kind === 'monthly');
-	if (plans.length === 0) return flags;
-	const periods = await db
-		.select()
-		.from(membershipPeriod)
-		.where(
-			inArray(
-				membershipPeriod.membershipId,
-				plans.map((p) => p.membershipId)
-			)
+	const planned = new Set(plans.map((p) => p.memberId));
+	for (const { id } of people) if (!planned.has(id)) flags.set(id, 'no_plan');
+	for (const plan of plans.filter((p) => p.kind === 'monthly')) {
+		const months = plans.flatMap((p) =>
+			p.membershipId === plan.membershipId && p.from && p.to ? [{ from: p.from, to: p.to }] : []
 		);
-	for (const plan of plans) {
-		const covered = coverageOn(
-			periods.filter((p) => p.membershipId === plan.membershipId),
-			date
-		);
+		const covered = coverageOn(months, date);
 		if (!covered) flags.set(plan.memberId, 'expired');
 		else if (renewalSoon(covered.to, date)) flags.set(plan.memberId, 'soon');
 	}

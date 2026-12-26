@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { attendance, charge, classSession, packagePrice, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { countRounds } from '../testing/rounds';
 import {
 	applyMarks,
 	assertQueueUser,
@@ -509,6 +510,26 @@ describe('renewal review', () => {
 		await applyMarks(database, owner, MONDAY, [mark(session.id, parentId)]);
 		return (await openRenewalReviews(database.db, owner))[0];
 	}
+
+	it('opens a class again with one round of questions, visitors and renewals included', async () => {
+		const { session } = await openRoster(database, owner, morningId, MONDAY);
+		await applyMarks(database, owner, MONDAY, [mark(session.id, childId)]);
+
+		let roster!: Awaited<ReturnType<typeof openRoster>>;
+		const rounds = await countRounds(async () => {
+			roster = await openRoster(database, owner, morningId, MONDAY);
+		});
+		expect(rounds).toBe(1);
+		expect(roster.session.id).toBe(session.id);
+		expect(roster.entries).toMatchObject([
+			{ memberId: childId, visitor: true, status: 'present', here: true, renewal: 'no_plan' },
+			{ memberId: parentId, visitor: false, status: null, here: false, renewal: 'expired' }
+		]);
+
+		// Paid until 15 May, so a week before that it is about to run out.
+		const earlier = await openRoster(database, owner, morningId, '2026-05-11');
+		expect(earlier.entries).toMatchObject([{ memberId: parentId, renewal: 'soon' }]);
+	});
 
 	it('keeps attendance after expiry and asks an owner what to do, without creating debt', async () => {
 		const review = await attendAfterExpiry();

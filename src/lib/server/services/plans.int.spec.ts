@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { auditEvent, journalLine, membership, renewalReview } from '../db/schema';
 import { createUserWithRole, resetDatabase, testDatabase } from '../testing/database';
+import { countRounds } from '../testing/rounds';
 import { applyMarks, openRoster } from './attendance';
 import {
 	openRenewalReviews,
@@ -357,6 +358,24 @@ describe('changing a plan', () => {
 		const now = await planChangeEffect(database.db, owner, id, '2026-06-01');
 		await changePlan(database, owner, id, monthly('2026-06-01'), JSON.stringify(now));
 		expect(await live()).toEqual([['2026-06-01', 'month', 80000]]);
+	});
+
+	it('shows what comes off after two rounds of questions, also for two people', async () => {
+		const first = await startPlan(database, owner, monthly('2026-05-01'));
+		const { id } = await changePlan(database, owner, first.id, perClass('2026-05-25'));
+		await came(kidId, '2026-05-29');
+		await came(kidId, '2026-06-01');
+
+		let shown!: Awaited<ReturnType<typeof planChangeEffect>>;
+		const rounds = await countRounds(async () => {
+			shown = await planChangeEffect(database.db, owner, id, '2026-05-20', {
+				memberIds: [kidId, siblingId],
+				kind: 'monthly'
+			});
+		});
+		expect(rounds).toBe(2);
+		// The start reaches back past the day the first plan ended, so that one is in it too.
+		expect(shown).toMatchObject({ endedOn: null, classCount: 2, classPaise: 6000 });
 	});
 
 	it('refuses a stale stop after a replacement', async () => {
